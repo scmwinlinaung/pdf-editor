@@ -1,0 +1,143 @@
+// Shared model + burn logic for the Sign and Edit editors.
+// Items are positioned in fractions of the page (0..1, top-left origin) so
+// they survive window resizes; burning maps fractions to PDF points.
+
+import { getPdfLib, loadPdf } from '../pdf/pdfLib';
+import { getFontFor } from '../pdf/fonts';
+import { fileToUint8Array } from '../files';
+import type { OutputFile, ToolContext } from './types';
+
+export interface EditorTextItem {
+  id: string;
+  type: 'text';
+  pageIndex: number;
+  /** top-left anchor, fraction of page width/height (0..1) */
+  xFrac: number;
+  yFrac: number;
+  text: string;
+  /** font size as a fraction of page width */
+  fontSizeFrac: number;
+  color: string; // hex
+  /** optional opaque backdrop (e.g. #ffffff to white-out text underneath) */
+  backgroundColor?: string;
+}
+
+export interface EditorImageItem {
+  id: string;
+  type: 'image';
+  pageIndex: number;
+  xFrac: number;
+  yFrac: number;
+  /** width as a fraction of page width */
+  wFrac: number;
+  /** natural aspect ratio h/w of the source image */
+  aspect: number;
+  src: string; // data URL (png or jpeg)
+}
+
+export type EditorItem = EditorTextItem | EditorImageItem;
+
+export interface AnnotateOptions {
+  items: EditorItem[];
+  /** output filename suffix, e.g. "signed" | "edited" */
+  outputSuffix: string;
+}
+
+export async function annotatePdf({ files, options, report, signal }: ToolContext): Promise<OutputFile[]> {
+  const opts = options as unknown as AnnotateOptions;
+  const items = opts.items ?? [];
+  const { rgb } = await getPdfLib();
+  const doc = await loadPdf(await fileToUint8Array(files[0]));
+  const pageCount = doc.getPageCount();
+  const base = files[0].name.replace(/\.pdf$/i, '');
+
+  // embed image data URLs once, reuse per item
+  const embedded = new Map<string, Awaited<ReturnType<typeof doc.embedPng>>>();
+  const imageItems = items.filter((i): i is EditorImageItem => i.type === 'image');
+  for (const [i, item] of imageItems.entries()) {
+    signal.throwIfAborted();
+    report({ percent: (i / Math.max(items.length, 1)) * 60, label: 'Preparing placed images' });
+    const res = await fetch(item.src);
+    const buffer = await res.arrayBuffer();
+    const isPng = item.src.includes('data:image/png');
+    const embeddedImage = isPng ? await doc.embedPng(new Uint8Array(buffer)) : await doc.embedJpg(new Uint8Array(buffer));
+    embedded.set(item.id, embeddedImage);
+  }
+
+  for (let pageIdx = 0; pageIdx < pageCount; pageIdx++) {
+    const pageItems = items.filter((it) => it.pageIndex === pageIdx);
+    if (pageItems.length === 0) continue;
+    signal.throwIfAborted();
+    report({ percent: 60 + (pageIdx / pageCount) * 30, label: `Applying items to page ${pageIdx + 1}` });
+    const page = doc.getPage(pageIdx);
+    const { width: pageW, height: pageH } = page.getSize();
+
+    for (const item of pageItems) {
+      const xPt = item.xFrac * pageW;
+      const yTopPt = item.yFrac * pageH;
+
+      if (item.type === 'text') {
+        const fontSizePt = item.fontSizeFrac * pageW;
+        const font = await getFontFor(doc, item.text);
+        const { r, g, b } = hexToRgb(item.color);
+        const lines = item.text.split('\n');
+        const lineHeight = fontSizePt * 1.25;
+        let baselineY = pageH - yTopPt - fontSizePt;
+
+        // optional opaque backdrop — lets users white-out text underneath
+        if (item.backgroundColor) {
+          const widest = Math.max(...lines.map((l) => font.widthOfTextAtSize(l, fontSizePt)), 1);
+          const blockH = lines.length * lineHeight + fontSizePt * 0.4;
+          const bg = hexToRgb(item.backgroundColor);
+          page.drawRectangle({
+            x: xPt - fontSizePt * 0.15,
+            y: pageH - yTopPt - blockH,
+            width: widest + fontSizePt * 0.3,
+            height: blockH,
+            color: rgb(bg.r, bg.g, bg.b),
+          });
+        }
+
+        for (const line of lines) {
+          page.drawText(line, {
+            x: xPt,
+            y: Math.max(baselineY, 0),
+            size: fontSizePt,
+            font,
+            color: rgb(r, g, b),
+          });
+          baselineY -= lineHeight;
+        }
+      } else {
+        const image = embedded.get(item.id);
+        if (!image) continue;
+        const wPt = item.wFrac * pageW;
+        const hPt = wPt * item.aspect;
+        page.drawImage(image, {
+          x: xPt,
+          y: Math.max(pageH - yTopPt - hPt, 0),
+          width: wPt,
+          height: hPt,
+        });
+      }
+    }
+  }
+
+  signal.throwIfAborted();
+  report({ percent: 95, label: 'Saving' });
+  const bytes = await doc.save();
+  report({ percent: 100 });
+  return [
+    {
+      name: `${base}-${opts.outputSuffix || 'edited'}.pdf`,
+      blob: new Blob([bytes], { type: 'application/pdf' }),
+    },
+  ];
+}
+
+function hexToRgb(hex: string): { r: number; g: number; b: number } {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return { r: 0.1, g: 0.1, b: 0.1 };
+  const int = parseInt(m[1], 16);
+  return { r: ((int >> 16) & 255) / 255, g: ((int >> 8) & 255) / 255, b: (int & 255) / 255 };
+}

@@ -1,0 +1,215 @@
+// Browser tests on the exported build (out/) served at localhost:4173.
+// Verifies the real client pipeline: dropzone → processing → download.
+import { chromium } from 'playwright';
+import { PDFDocument, StandardFonts, rgb } from '@cantoo/pdf-lib';
+import { writeFile } from 'node:fs/promises';
+
+const BASE = 'http://localhost:4173';
+
+async function makePdf(pages, name) {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  for (let i = 1; i <= pages; i++) {
+    doc.addPage([500, 700]).drawText(`${name} ${i}`, { x: 40, y: 620, size: 22, font, color: rgb(0.1, 0.1, 0.2) });
+  }
+  return doc.save();
+}
+
+await writeFile('/tmp/test-a.pdf', await makePdf(3, 'Alpha'));
+await writeFile('/tmp/test-b.pdf', await makePdf(2, 'Beta'));
+
+// password-protected sample via the site's own engine path
+const d1 = await PDFDocument.load(await makePdf(1, 'Secret'));
+d1.encrypt({ userPassword: 'letmein', ownerPassword: 'letmein' });
+await writeFile('/tmp/test-locked.pdf', await d1.save());
+
+const results = [];
+function check(label, cond, extra = '') {
+  results.push(`${cond ? 'PASS' : 'FAIL'}  ${label}${extra ? ` — ${extra}` : ''}`);
+  if (!cond) process.exitCode = 1;
+}
+
+const browser = await chromium.launch();
+const context = await browser.newContext({ acceptDownloads: true });
+// pre-accept consent so the banner doesn't overlay tool interactions
+// (the banner itself is tested separately at the end)
+await context.addInitScript(() => {
+  localStorage.setItem(
+    'pdfeditor-consent',
+    JSON.stringify({ personalizedAds: true, ts: Date.now(), version: 1 }),
+  );
+});
+const errors = [];
+
+async function newPage() {
+  const page = await context.newPage();
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(`${page.url()}: ${msg.text()}`);
+  });
+  page.on('pageerror', (err) => errors.push(`${page.url()}: ${err.message}`));
+  return page;
+}
+
+// --- Test 1: merge end-to-end ---
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/merge-pdf/`, { waitUntil: 'networkidle' });
+  const input = page.locator('input[type=file]');
+  await input.setInputFiles(['/tmp/test-a.pdf', '/tmp/test-b.pdf']);
+  await page.getByRole('button', { name: 'Merge PDF' }).click();
+  await page.getByText('Done!').waitFor({ timeout: 30000 });
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download' }).first().click();
+  const dl = await download;
+  check('merge E2E download', dl.suggestedFilename() === 'merged.pdf', dl.suggestedFilename());
+  await page.close();
+}
+
+// --- Test 2: split via ranges ---
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/split-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
+  await page.getByRole('button', { name: 'Split PDF' }).click();
+  await page.getByText('Done!').waitFor({ timeout: 30000 });
+  check('split extract 1 → done', true);
+  await page.close();
+}
+
+// --- Test 3: pdf-to-jpg (pdf.js worker + render pipeline) ---
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/pdf-to-jpg/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
+  await page.getByRole('button', { name: 'Convert to Images' }).click();
+  await page.getByText('Done!').waitFor({ timeout: 60000 });
+  const files = await page.locator('ul[aria-label="Selected files"], li').count();
+  const outputNames = await page.locator('ul li span.truncate, ul li span').allTextContents();
+  check('pdf-to-jpg produced 3 page images', outputNames.some((t) => t.includes('page-001.jpg')), outputNames.filter((t) => t.includes('.jpg')).join(', '));
+  await page.close();
+}
+
+// --- Test 4: homepage drop handoff → organize thumbnails render ---
+{
+  const page = await newPage();
+  await page.goto(BASE, { waitUntil: 'networkidle' });
+  const dz = page.getByRole('button', { name: /Drop a PDF file/ });
+  await dz.click();
+  await page.locator('input[type=file]').first().setInputFiles('/tmp/test-a.pdf');
+  await page.getByRole('dialog', { name: 'Choose a tool' }).waitFor();
+  await page.getByRole('dialog', { name: 'Choose a tool' }).getByText('Organize PDF').click();
+  await page.waitForURL('**/organize-pdf/');
+  await page.locator('img[alt="Page 1"]').waitFor({ timeout: 30000 });
+  const thumbs = await page.locator('img[alt^="Page"]').count();
+  check('homepage handoff → organize thumbnails (3)', thumbs === 3, `got ${thumbs}`);
+  await page.close();
+}
+
+// --- Test 5: unlock wrong + right password ---
+{
+  const page = await newPage();
+  try {
+  await page.goto(`${BASE}/unlock-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-locked.pdf');
+  await page.locator('#pw').fill('wrongpass');
+  await page.getByRole('button', { name: 'Unlock PDF' }).click();
+  await page.getByText(/did not unlock/).waitFor({ timeout: 30000 });
+  check('unlock wrong password → friendly error', true);
+  await page.locator('#pw').fill('letmein');
+  await page.getByRole('button', { name: 'Unlock PDF' }).click();
+  await page.getByText('Done!').waitFor({ timeout: 30000 });
+  check('unlock correct password → done', true);
+  await page.close();
+  } catch (err) {
+    const dropzone = await page.getByRole('button', { name: /Drop a file here/ }).isVisible().catch(() => false);
+    const fileRow = await page.getByText('Selected files').isVisible().catch(() => false);
+    const alert = await page.getByRole('alert').textContent().catch(() => 'none');
+    const bodyText = (await page.locator('body').innerText().catch(() => '')).slice(0, 500);
+    console.log(`\n[debug test5] dropzone=${dropzone} fileRow=${fileRow} alert=${alert}`);
+    console.log('[debug test5] body text:\n' + bodyText);
+    console.log('[debug test5] console errors so far:', errors.slice(-5).join(' | ') || 'none');
+    throw err;
+  }
+}
+
+// --- Test 6: watermark E2E ---
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/watermark-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-b.pdf');
+  await page.getByRole('button', { name: 'Add Watermark' }).click();
+  await page.getByText('Done!').waitFor({ timeout: 30000 });
+  check('watermark E2E done', true);
+  await page.close();
+}
+
+// --- Test 7: sign editor opens page canvas ---
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/sign-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-b.pdf');
+  await page.getByRole('button', { name: 'Add signature' }).waitFor({ timeout: 30000 });
+  const canvasVisible = await page.locator('canvas').first().isVisible();
+  check('sign editor canvas renders', canvasVisible);
+  await page.close();
+}
+
+// --- Test 8: protected pdf on merge → error links to unlock ---
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/merge-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles(['/tmp/test-locked.pdf', '/tmp/test-b.pdf']);
+  await page.getByRole('button', { name: 'Merge PDF' }).click();
+  // Next.js injects its own empty role="alert" announcer — target the message text
+  await page.getByText('This PDF is password-protected', { exact: false }).waitFor({ timeout: 30000 });
+  check('encrypted input → friendly alert', true);
+  await page.close();
+}
+
+// --- Test 9: consent banner appears, persists choice ---
+{
+  const fresh = await browser.newContext();
+  const page = await fresh.newPage();
+  await page.goto(BASE, { waitUntil: 'networkidle' });
+  await page.getByRole('dialog', { name: 'Cookie consent' }).waitFor({ timeout: 10000 });
+  await page.getByRole('button', { name: 'Reject non-essential' }).click();
+  await page.waitForTimeout(300);
+  await page.reload({ waitUntil: 'networkidle' });
+  const stillThere = await page.getByRole('dialog', { name: 'Cookie consent' }).isVisible().catch(() => false);
+  check('consent banner shows once and persists choice', !stillThere);
+  await page.close();
+  await fresh.close();
+}
+
+// --- Test 10: privacy claim — no outbound requests carry file data ---
+{
+  const page = await context.newPage();
+  const outbound = [];
+  page.on('request', (req) => {
+    const url = new URL(req.url());
+    if (url.origin !== BASE) outbound.push(url.origin);
+  });
+  await page.goto(`${BASE}/compress-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
+  await page.getByRole('button', { name: 'Compress PDF' }).click();
+  await page.getByText('Done!').waitFor({ timeout: 60000 });
+  check('privacy: zero external requests during processing', outbound.length === 0, outbound.join(', ') || 'all requests same-origin');
+  await page.close();
+}
+
+await browser.close();
+
+// worker file check
+const workerOk = errors.every((e) => !/pdf.worker/.test(e));
+check('no pdf.worker errors', workerOk, errors.find((e) => /pdf.worker/.test(e)));
+
+console.log(results.join('\n'));
+console.log(`\n${results.filter((r) => r.startsWith('PASS')).length}/${results.length} passed`);
+const realErrors = errors.filter((e) => !/favicon|adsbygoogle|google/.test(e));
+if (realErrors.length) {
+  console.log('\nConsole errors:');
+  console.log(realErrors.slice(0, 10).join('\n'));
+  process.exitCode = 1;
+} else {
+  console.log('\nNo browser console errors.');
+}

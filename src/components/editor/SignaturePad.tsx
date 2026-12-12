@@ -1,0 +1,187 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { Eraser, PenLine, Type } from 'lucide-react';
+import { Button, TextInput } from '@/components/ui';
+
+interface SignaturePadProps {
+  onInsert: (dataUrl: string) => void;
+  onClose: () => void;
+}
+
+type Mode = 'draw' | 'type';
+
+const CAVEAT_FAMILY = 'CaveatEditor';
+
+async function ensureCaveat(): Promise<string> {
+  if (document.fonts.check(`30px ${CAVEAT_FAMILY}`)) return CAVEAT_FAMILY;
+  const res = await fetch('/fonts/Caveat-Regular.ttf');
+  const buf = await res.arrayBuffer();
+  const face = new FontFace(CAVEAT_FAMILY, buf);
+  await face.load();
+  document.fonts.add(face);
+  return CAVEAT_FAMILY;
+}
+
+/** Draw-or-type signature modal. Returns a transparent PNG data URL. */
+export function SignaturePad({ onInsert, onClose }: SignaturePadProps) {
+  const [mode, setMode] = useState<Mode>('draw');
+  const [name, setName] = useState('');
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const drawingRef = useRef(false);
+  const lastRef = useRef<{ x: number; y: number } | null>(null);
+  const [hasInk, setHasInk] = useState(false);
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') onClose();
+    }
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  function pos(e: React.PointerEvent<HTMLCanvasElement>) {
+    const canvas = canvasRef.current!;
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: ((e.clientX - rect.left) / rect.width) * canvas.width,
+      y: ((e.clientY - rect.top) / rect.height) * canvas.height,
+    };
+  }
+
+  function startDraw(e: React.PointerEvent<HTMLCanvasElement>) {
+    drawingRef.current = true;
+    lastRef.current = pos(e);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
+
+  function drawMove(e: React.PointerEvent<HTMLCanvasElement>) {
+    if (!drawingRef.current) return;
+    const canvas = canvasRef.current!;
+    const ctx = canvas.getContext('2d')!;
+    const p = pos(e);
+    ctx.strokeStyle = '#111827';
+    ctx.lineWidth = 2.5;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    const last = lastRef.current ?? p;
+    ctx.moveTo(last.x, last.y);
+    ctx.lineTo(p.x, p.y);
+    ctx.stroke();
+    lastRef.current = p;
+    setHasInk(true);
+  }
+
+  function endDraw() {
+    drawingRef.current = false;
+    lastRef.current = null;
+  }
+
+  function clearCanvas() {
+    const canvas = canvasRef.current!;
+    canvas.getContext('2d')!.clearRect(0, 0, canvas.width, canvas.height);
+    setHasInk(false);
+  }
+
+  async function insertTyped() {
+    const text = name.trim();
+    if (!text) return;
+    const family = await ensureCaveat();
+    const fontSize = 64;
+    const measure = document.createElement('canvas').getContext('2d')!;
+    measure.font = `${fontSize}px ${family}`;
+    const width = Math.ceil(measure.measureText(text).width) + 40;
+    const height = fontSize + 40;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d')!;
+    ctx.font = `${fontSize}px ${family}`;
+    ctx.fillStyle = '#111827';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, 20, height / 2);
+    onInsert(canvas.toDataURL('image/png'));
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-slate-900/50" onClick={onClose} aria-hidden="true" />
+      <div role="dialog" aria-modal="true" aria-label="Create signature" className="relative w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl">
+        <div className="flex gap-2" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'draw'}
+            onClick={() => setMode('draw')}
+            className={`flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold ${mode === 'draw' ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-600'}`}
+          >
+            <PenLine className="h-4 w-4" aria-hidden="true" />
+            Draw
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'type'}
+            onClick={() => setMode('type')}
+            className={`flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold ${mode === 'type' ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-600'}`}
+          >
+            <Type className="h-4 w-4" aria-hidden="true" />
+            Type
+          </button>
+        </div>
+
+        {mode === 'draw' ? (
+          <div className="mt-4">
+            <canvas
+              ref={canvasRef}
+              width={680}
+              height={260}
+              onPointerDown={startDraw}
+              onPointerMove={drawMove}
+              onPointerUp={endDraw}
+              onPointerLeave={endDraw}
+              className="w-full touch-none rounded-xl border-2 border-dashed border-slate-300 bg-slate-50"
+              aria-label="Draw your signature"
+            />
+            <div className="mt-4 flex items-center justify-between">
+              <Button variant="ghost" onClick={clearCanvas} disabled={!hasInk}>
+                <Eraser className="h-4 w-4" aria-hidden="true" />
+                Clear
+              </Button>
+              <div className="flex gap-2">
+                <Button variant="secondary" onClick={onClose}>Cancel</Button>
+                <Button onClick={() => hasInk && canvasRef.current && onInsert(canvasRef.current.toDataURL('image/png'))} disabled={!hasInk}>
+                  Insert signature
+                </Button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="mt-4">
+            <TextInput
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Type your name"
+              aria-label="Your name for the signature"
+              autoFocus
+            />
+            <div
+              className="mt-4 flex h-32 items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 text-4xl text-slate-800"
+              style={{ fontFamily: 'var(--font-caveat, cursive)' }}
+              aria-hidden="true"
+            >
+              {name.trim() || 'Preview'}
+            </div>
+            <div className="mt-4 flex items-center justify-end gap-2">
+              <Button variant="secondary" onClick={onClose}>Cancel</Button>
+              <Button onClick={() => void insertTyped()} disabled={!name.trim()}>
+                Insert signature
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

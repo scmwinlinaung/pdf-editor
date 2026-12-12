@@ -1,0 +1,512 @@
+import type { ToolCategory, ToolConfig } from './tools/types';
+import { CATEGORY_ORDER } from './tools/types';
+
+export type { ToolCategory, ToolConfig, Faq } from './tools/types';
+export { CATEGORY_LABELS, CATEGORY_ORDER } from './tools/types';
+
+/**
+ * The single source of truth for every tool on the site.
+ * Header menu, footer links, homepage grid, sitemap, per-page metadata
+ * and JSON-LD all derive from this registry.
+ */
+export const TOOLS: ToolConfig[] = [
+  {
+    slug: 'merge-pdf',
+    name: 'Merge PDF',
+    h1: 'Merge PDF files online',
+    tagline: 'Combine multiple PDFs into one document — in your order, in seconds.',
+    metaDescription:
+      'Merge PDF files online for free. Combine multiple PDFs into a single document right in your browser — no upload, no signup, files never leave your device.',
+    icon: 'combine',
+    category: 'organize',
+    accept: 'application/pdf',
+    extensions: ['.pdf'],
+    minFiles: 2,
+    maxFiles: 20,
+    maxFileMb: 100,
+    reorderable: true,
+    faqs: [
+      {
+        q: 'How many PDF files can I merge at once?',
+        a: 'You can merge up to 20 PDFs in a single job. Drag files into the dropzone or click to select them, then arrange them in the exact order you want before merging.',
+      },
+      {
+        q: 'Is there a file size limit?',
+        a: 'Each file can be up to 100 MB. Because merging happens locally in your browser, very large files still work — the only limit is your device memory.',
+      },
+      {
+        q: 'Will merging affect the quality of my PDF?',
+        a: 'No. Pages are copied byte-for-byte into the new document, so text stays selectable, images keep their resolution, and links keep working.',
+      },
+      {
+        q: 'Can I control the order of the pages?',
+        a: 'Yes. Files are merged in the order shown in the list, and you can drag to reorder them before merging.',
+      },
+      {
+        q: 'Are my files uploaded to a server?',
+        a: 'Never. PDF Editor Asia does all processing inside your browser. Your documents never leave your device, which makes it safe even for confidential files.',
+      },
+    ],
+    howTo: [
+      'Select or drag two or more PDF files into the dropzone.',
+      'Drag the files to arrange them in the order you want them merged.',
+      'Click Merge PDF and download your combined document.',
+    ],
+    related: ['split-pdf', 'organize-pdf', 'compress-pdf'],
+  },
+  {
+    slug: 'split-pdf',
+    name: 'Split PDF',
+    h1: 'Split a PDF online',
+    tagline: 'Extract specific pages or split a PDF into single pages.',
+    metaDescription:
+      'Split PDF files online for free. Extract page ranges or split every page into its own file — all locally in your browser, nothing is uploaded.',
+    icon: 'scissors',
+    category: 'organize',
+    accept: 'application/pdf',
+    extensions: ['.pdf'],
+    minFiles: 1,
+    maxFiles: 1,
+    maxFileMb: 100,
+    reorderable: false,
+    faqs: [
+      {
+        q: 'How do I extract specific pages from a PDF?',
+        a: 'Choose "Extract pages" and enter the pages you want, for example 1-3,5,8-10. You will get a single PDF containing just those pages in that order.',
+      },
+      {
+        q: 'What does "Split every page" do?',
+        a: 'It creates a separate PDF file for every page in the document — a 30-page PDF becomes 30 single-page PDFs, delivered together in a convenient ZIP file.',
+      },
+      {
+        q: 'Does splitting damage or re-compress my PDF?',
+        a: 'No. Pages are copied losslessly into the new files. Text, images, and vector graphics are preserved exactly as they were.',
+      },
+      {
+        q: 'Can I split a password-protected PDF?',
+        a: 'You need to unlock it first. Use our free Unlock PDF tool to remove the password (you must know it), then split the file here.',
+      },
+      {
+        q: 'Is it safe to split confidential documents?',
+        a: 'Yes. Splitting runs entirely in your browser — the file is never sent anywhere, so contracts, medical records, and financial documents stay private.',
+      },
+    ],
+    howTo: [
+      'Select the PDF you want to split.',
+      'Choose to extract specific page ranges or split every page into its own file.',
+      'Click Split PDF and download the result — multiple files arrive as a ZIP.',
+    ],
+    related: ['merge-pdf', 'organize-pdf', 'pdf-to-jpg'],
+  },
+  {
+    slug: 'organize-pdf',
+    name: 'Organize PDF',
+    h1: 'Organize PDF pages',
+    tagline: 'Reorder, rotate, and delete pages with a visual page overview.',
+    metaDescription:
+      'Organize PDF pages online. Visually reorder, rotate, and delete pages in your PDF — free, instant, and 100% private in your browser.',
+    icon: 'layout-grid',
+    category: 'organize',
+    accept: 'application/pdf',
+    extensions: ['.pdf'],
+    minFiles: 1,
+    maxFiles: 1,
+    maxFileMb: 100,
+    reorderable: false,
+    faqs: [
+      {
+        q: 'How do I reorder pages in a PDF?',
+        a: 'After loading your PDF you will see a thumbnail of every page. Drag any page to a new position, then download the rearranged document.',
+      },
+      {
+        q: 'Can I rotate individual pages?',
+        a: 'Yes. Each thumbnail has a rotate button that turns the page 90° per click, so you can fix scans that came in sideways or upside down.',
+      },
+      {
+        q: 'How do I delete pages I do not need?',
+        a: 'Hover over a page thumbnail and click the delete button. Deleted pages can be restored with undo before you save.',
+      },
+      {
+        q: 'Does organizing change the content of my pages?',
+        a: 'No. Page content is untouched — only the page order, rotation, or presence in the final document changes.',
+      },
+    ],
+    howTo: [
+      'Select the PDF you want to organize.',
+      'Drag to reorder pages, rotate sideways scans, or delete pages you do not need.',
+      'Click Apply and download your reorganized PDF.',
+    ],
+    related: ['split-pdf', 'merge-pdf', 'compress-pdf'],
+  },
+  {
+    slug: 'compress-pdf',
+    name: 'Compress PDF',
+    h1: 'Compress PDF online',
+    tagline: 'Shrink PDF file size while keeping documents sharp and readable.',
+    metaDescription:
+      'Compress PDF files online for free. Reduce PDF file size with quality presets — processed entirely in your browser, no uploads required.',
+    icon: 'minimize-2',
+    category: 'optimize',
+    accept: 'application/pdf',
+    extensions: ['.pdf'],
+    minFiles: 1,
+    maxFiles: 1,
+    maxFileMb: 100,
+    reorderable: false,
+    faqs: [
+      {
+        q: 'How much can I reduce a PDF file size?',
+        a: 'It depends on the content. Scanned and image-heavy PDFs often shrink by 50–90% in Strong mode. Text-based PDFs may already be well optimized — try Light mode first to preserve full quality.',
+      },
+      {
+        q: 'What is the difference between the compression modes?',
+        a: 'Lossless mode re-saves the file efficiently without touching content. The rasterize modes re-render each page as a high-quality image at your chosen resolution — much smaller, but text becomes non-selectable.',
+      },
+      {
+        q: 'Will compressed PDFs still look sharp?',
+        a: 'Balanced mode renders at about 120 DPI, which looks crisp on screen and in most prints. Use Light mode if you plan to professionally print the document.',
+      },
+      {
+        q: 'Is my document uploaded for compression?',
+        a: 'No — compression runs locally in your browser. Files with sensitive content never leave your device.',
+      },
+    ],
+    howTo: [
+      'Select the PDF you want to compress.',
+      'Pick a compression level: Lossless, Light, Balanced, or Strong.',
+      'Click Compress and download the smaller file.',
+    ],
+    related: ['merge-pdf', 'split-pdf', 'organize-pdf'],
+  },
+  {
+    slug: 'pdf-to-jpg',
+    name: 'PDF to JPG',
+    h1: 'Convert PDF to JPG images',
+    tagline: 'Turn every PDF page into a high-quality JPG image.',
+    metaDescription:
+      'Convert PDF to JPG online for free. Render each PDF page as a high-quality image at up to 300 DPI — private and instant in your browser.',
+    icon: 'image',
+    category: 'convert',
+    accept: 'application/pdf',
+    extensions: ['.pdf'],
+    minFiles: 1,
+    maxFiles: 1,
+    maxFileMb: 100,
+    reorderable: false,
+    faqs: [
+      {
+        q: 'Which resolution should I choose?',
+        a: '72 DPI is fine for quick screen sharing, 150 DPI is the sweet spot for most uses, and 300 DPI is print quality. Higher DPI means larger images and slower conversion.',
+      },
+      {
+        q: 'What happens to multi-page PDFs?',
+        a: 'Every page becomes its own JPG image, named page-001, page-002, and so on. When there is more than one image you get them all in a single ZIP download.',
+      },
+      {
+        q: 'Can I convert PDF pages to PNG instead?',
+        a: 'Yes — choose PNG in the format option. PNG is lossless and supports sharp text, while JPG gives smaller files.',
+      },
+      {
+        q: 'Do you store the converted images?',
+        a: 'No. Conversion happens in your browser and the images are generated on your device. Nothing is uploaded or stored anywhere.',
+      },
+    ],
+    howTo: [
+      'Select the PDF you want to convert.',
+      'Choose the output format (JPG or PNG) and resolution.',
+      'Click Convert and download your images — multi-page files come as a ZIP.',
+    ],
+    related: ['jpg-to-pdf', 'compress-pdf', 'split-pdf'],
+  },
+  {
+    slug: 'jpg-to-pdf',
+    name: 'JPG to PDF',
+    h1: 'Convert JPG images to PDF',
+    tagline: 'Combine JPG and PNG images into a single, tidy PDF document.',
+    metaDescription:
+      'Convert JPG and PNG images to PDF online for free. Combine multiple photos into one PDF with page size and margin options — fully in your browser.',
+    icon: 'file-image',
+    category: 'convert',
+    accept: 'image/jpeg,image/png',
+    extensions: ['.jpg', '.jpeg', '.png'],
+    minFiles: 1,
+    maxFiles: 100,
+    maxFileMb: 50,
+    reorderable: true,
+    faqs: [
+      {
+        q: 'Which image formats are supported?',
+        a: 'JPG/JPEG and PNG files. If you have WebP or HEIC images, convert them to JPG with your device tools first.',
+      },
+      {
+        q: 'Can I combine many images into one PDF?',
+        a: 'Yes — up to 100 images. Drag the files in the list to set the page order; each image becomes one page.',
+      },
+      {
+        q: 'What page sizes can I choose?',
+        a: 'A4 or US Letter with automatic margins, or "Fit to image" which makes each page exactly the size of the image — great for photo albums and scans.',
+      },
+      {
+        q: 'Will the image quality drop?',
+        a: 'No. Images are embedded in their original resolution. The PDF simply wraps them into a portable document.',
+      },
+    ],
+    howTo: [
+      'Select or drag your JPG/PNG images into the dropzone.',
+      'Arrange the image order and pick a page size.',
+      'Click Convert and download your PDF.',
+    ],
+    related: ['pdf-to-jpg', 'merge-pdf', 'compress-pdf'],
+  },
+  {
+    slug: 'protect-pdf',
+    name: 'Protect PDF',
+    h1: 'Password-protect a PDF',
+    tagline: 'Add a password and permissions to keep your document private.',
+    metaDescription:
+      'Protect PDF files with a password online for free. Strong AES-256 encryption applied locally in your browser — your file is never uploaded.',
+    icon: 'lock',
+    category: 'secure',
+    accept: 'application/pdf',
+    extensions: ['.pdf'],
+    minFiles: 1,
+    maxFiles: 1,
+    maxFileMb: 100,
+    reorderable: false,
+    faqs: [
+      {
+        q: 'What encryption is used?',
+        a: 'AES-256, the strongest standard PDF encryption (revision 6). Your password never leaves your browser — encryption happens on your device.',
+      },
+      {
+        q: 'What is the difference between the user and owner password?',
+        a: 'The user password is needed to open the document. The optional owner password controls permissions (printing, copying) and can change restrictions without knowing the user password.',
+      },
+      {
+        q: 'Can I restrict printing or copying text?',
+        a: 'Yes. After setting a password you can toggle permissions for printing, text copying, and modification. Note that PDF permissions are advisory — determined readers may bypass them.',
+      },
+      {
+        q: 'I forgot my password. Can you recover it?',
+        a: 'No. There is no backdoor — and because files are processed on your own device, nobody can "reset" the password for you. Keep your password safe.',
+      },
+    ],
+    howTo: [
+      'Select the PDF you want to protect.',
+      'Enter a strong password and choose the permissions readers should have.',
+      'Click Protect PDF and download the encrypted document.',
+    ],
+    related: ['unlock-pdf', 'sign-pdf', 'watermark-pdf'],
+  },
+  {
+    slug: 'unlock-pdf',
+    name: 'Unlock PDF',
+    h1: 'Remove a PDF password',
+    tagline: 'Unlock PDFs you own — the password never leaves your device.',
+    metaDescription:
+      'Unlock PDF files online for free. Remove the password from PDFs you own — decryption runs locally in your browser, nothing is uploaded.',
+    icon: 'lock-open',
+    category: 'secure',
+    accept: 'application/pdf',
+    extensions: ['.pdf'],
+    minFiles: 1,
+    maxFiles: 1,
+    maxFileMb: 100,
+    reorderable: false,
+    faqs: [
+      {
+        q: 'Can you remove a password I do not know?',
+        a: 'No. This tool removes protection from PDFs you own by decrypting them with the password you already have. There is no password cracking or bypassing.',
+      },
+      {
+        q: 'Does the unlocked PDF keep everything intact?',
+        a: 'Yes. Decryption preserves all content — pages, text, images, and annotations come through unchanged.',
+      },
+      {
+        q: 'Is it legal to remove a PDF password?',
+        a: 'It is appropriate when you own the document or have permission from the owner — for example, removing a password you set yourself. Only unlock documents you are authorized to access.',
+      },
+      {
+        q: 'Why is this private?',
+        a: 'The password you type and the file are used only inside your browser. They are never transmitted or stored.',
+      },
+    ],
+    howTo: [
+      'Select the password-protected PDF you own.',
+      'Type the current password.',
+      'Click Unlock PDF and download the unrestricted document.',
+    ],
+    related: ['protect-pdf', 'merge-pdf', 'compress-pdf'],
+  },
+  {
+    slug: 'sign-pdf',
+    name: 'Sign PDF',
+    h1: 'Sign PDF documents online',
+    tagline: 'Draw or type a signature and place it anywhere on the document.',
+    metaDescription:
+      'Sign PDF documents online for free. Draw or type your signature and place it on any page — no upload, no signup, fully private in your browser.',
+    icon: 'pen-tool',
+    category: 'edit',
+    accept: 'application/pdf',
+    extensions: ['.pdf'],
+    minFiles: 1,
+    maxFiles: 1,
+    maxFileMb: 100,
+    reorderable: false,
+    faqs: [
+      {
+        q: 'Is an electronic signature legally binding?',
+        a: 'In most jurisdictions a simple electronic signature, like the one created here, is legally valid for everyday agreements. For regulated transactions you may need a certified digital signature — consult local law.',
+      },
+      {
+        q: 'Should I draw or type my signature?',
+        a: 'Drawing with a mouse, trackpad, or touchscreen gives the most natural result. Typing uses a handwriting-style font and is faster if your input device is limited.',
+      },
+      {
+        q: 'Can I add my signature to several pages?',
+        a: 'Yes. Place your signature on the current page, move to another page, and place it again — you can add as many signatures as you need before downloading.',
+      },
+      {
+        q: 'Does signing send my document anywhere?',
+        a: 'No. The document and your signature are processed entirely on your device and burned into the PDF locally.',
+      },
+    ],
+    howTo: [
+      'Select the PDF you want to sign.',
+      'Create your signature by drawing or typing, then drag it into place on the page.',
+      'Click Download to get your signed PDF.',
+    ],
+    related: ['edit-pdf', 'protect-pdf', 'watermark-pdf'],
+  },
+  {
+    slug: 'edit-pdf',
+    name: 'Edit PDF',
+    h1: 'Edit PDF files online',
+    tagline: 'Add text and images to your PDF exactly where you need them.',
+    metaDescription:
+      'Edit PDF files online for free. Add text boxes and images anywhere on the page and download the result — private, in-browser PDF editing.',
+    icon: 'file-pen',
+    category: 'edit',
+    accept: 'application/pdf',
+    extensions: ['.pdf'],
+    minFiles: 1,
+    maxFiles: 1,
+    maxFileMb: 100,
+    reorderable: false,
+    faqs: [
+      {
+        q: 'What can I edit in a PDF?',
+        a: 'You can add new text boxes and insert images anywhere on any page, then resize and reposition them freely. Editing existing embedded text is not supported — for that, export a new document from the source app.',
+      },
+      {
+        q: 'Can I add notes to a scanned form?',
+        a: 'Yes — that is the most popular use. Load the scanned PDF, click where you need to type, and add your answers directly on the form.',
+      },
+      {
+        q: 'Which fonts can I use for added text?',
+        a: 'Added text uses a clean standard font that renders on every device. Special characters and most languages are supported via automatic font handling.',
+      },
+      {
+        q: 'Are my edits permanent?',
+        a: 'Yes. When you download, the added text and images are burned into the PDF as real content, so they look the same everywhere.',
+      },
+    ],
+    howTo: [
+      'Select the PDF you want to edit.',
+      'Click on the page to add text, or insert images, then drag them into place.',
+      'Click Download to save your edited PDF.',
+    ],
+    related: ['sign-pdf', 'watermark-pdf', 'page-numbers'],
+  },
+  {
+    slug: 'watermark-pdf',
+    name: 'Watermark PDF',
+    h1: 'Add a watermark to a PDF',
+    tagline: 'Stamp text across your pages — diagonal, transparent, and unmistakably yours.',
+    metaDescription:
+      'Add a text watermark to PDF files online for free. Control position, rotation, size, and opacity — processed privately in your browser.',
+    icon: 'stamp',
+    category: 'edit',
+    accept: 'application/pdf',
+    extensions: ['.pdf'],
+    minFiles: 1,
+    maxFiles: 1,
+    maxFileMb: 100,
+    reorderable: false,
+    faqs: [
+      {
+        q: 'What can I use a watermark for?',
+        a: 'Common uses include DRAFT or CONFIDENTIAL stamps, copyright notices, and company names on shared documents. The watermark becomes part of every page.',
+      },
+      {
+        q: 'Can I control where the watermark appears?',
+        a: 'Yes — choose one of nine positions (center, corners, edges) and a rotation angle. The diagonal center stamp is the classic choice.',
+      },
+      {
+        q: 'How transparent is the watermark?',
+        a: 'You control opacity from a barely-visible 5% to fully solid 100%. Around 30–50% keeps the underlying text readable while making the watermark obvious.',
+      },
+      {
+        q: 'Can I watermark only some pages?',
+        a: 'Yes — leave "All pages" selected or enter a specific range such as 2-8.',
+      },
+    ],
+    howTo: [
+      'Select the PDF you want to watermark.',
+      'Type the watermark text and adjust position, rotation, size, and opacity.',
+      'Click Add Watermark and download your PDF.',
+    ],
+    related: ['edit-pdf', 'page-numbers', 'protect-pdf'],
+  },
+  {
+    slug: 'page-numbers',
+    name: 'Add Page Numbers',
+    h1: 'Add page numbers to a PDF',
+    tagline: 'Insert page numbers with custom format, position, and range.',
+    metaDescription:
+      'Add page numbers to PDF files online for free. Choose format, position, margins, and starting page — instant and private in your browser.',
+    icon: 'hash',
+    category: 'edit',
+    accept: 'application/pdf',
+    extensions: ['.pdf'],
+    minFiles: 1,
+    maxFiles: 1,
+    maxFileMb: 100,
+    reorderable: false,
+    faqs: [
+      {
+        q: 'Which number formats are available?',
+        a: 'Plain numbers (1), number of total (1 / 10), or "Page 1 of 10". You can also start counting from any number, useful when this PDF is part of a larger document.',
+      },
+      {
+        q: 'Where can the page numbers go?',
+        a: 'Bottom or top of the page, aligned left, center, or right — nine classic positions. The margin controls the distance from the page edge.',
+      },
+      {
+        q: 'Can I skip numbering the cover page?',
+        a: 'Yes. Set the range to start at page 2 (or any page). Numbering can also start at a specific value, so the first numbered page can still read "1".',
+      },
+      {
+        q: 'Will page numbers work on mixed page sizes?',
+        a: 'Yes. Each number is placed relative to its own page, so documents mixing portrait and landscape or A4 and Letter are numbered correctly.',
+      },
+    ],
+    howTo: [
+      'Select the PDF you want to number.',
+      'Pick a format, position, margin, and the pages to number.',
+      'Click Add Page Numbers and download your PDF.',
+    ],
+    related: ['watermark-pdf', 'edit-pdf', 'merge-pdf'],
+  },
+];
+
+export function getTool(slug: string): ToolConfig | undefined {
+  return TOOLS.find((t) => t.slug === slug);
+}
+
+export function toolsByCategory(): { category: ToolCategory; tools: ToolConfig[] }[] {
+  return CATEGORY_ORDER.map((category) => ({
+    category,
+    tools: TOOLS.filter((t) => t.category === category),
+  })).filter((g) => g.tools.length > 0);
+}

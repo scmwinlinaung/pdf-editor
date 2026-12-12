@@ -1,0 +1,142 @@
+'use client';
+
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
+import type { ToolConfig } from '@/lib/tools';
+import { takePendingFiles } from '@/lib/pendingFiles';
+import { useFileTool, type ToolRun } from '@/hooks/useFileTool';
+import { UploadDropzone } from './UploadDropzone';
+import { FileList } from './FileList';
+import { ProgressBar } from './ProgressBar';
+import { ResultPanel } from './ResultPanel';
+import { ErrorAlert } from './ErrorAlert';
+import { Button } from '@/components/ui';
+
+interface ToolWorkflowProps {
+  config: ToolConfig;
+  /** Tool-specific option controls, rendered in the ready phase. */
+  optionsForm?: ReactNode;
+  /** The tool's processing function. */
+  run: ToolRun;
+  /** Current option values (controlled by the page). */
+  options: Record<string, unknown>;
+  /** Action button label, e.g. "Merge PDF". */
+  actionLabel?: string;
+  /** Zip name for "download all" (multi-output tools). */
+  zipName?: string;
+  /** Hide the action button — page renders its own workspace controls. */
+  hideAction?: boolean;
+  /** Disable the action button (e.g. form not yet valid). */
+  actionDisabled?: boolean;
+  /** Optional note shown under the action button in the ready phase. */
+  readyNote?: ReactNode;
+  /**
+   * Escape hatch for tools with a custom ready-phase UI (organize, sign, edit).
+   * When provided it replaces the file list + options form in the ready phase.
+   */
+  workspace?: (state: {
+    files: File[];
+    process: () => void;
+    removeFile: (i: number) => void;
+    reset: () => void;
+  }) => ReactNode;
+}
+
+export function ToolWorkflow({
+  config,
+  optionsForm,
+  run,
+  options,
+  actionLabel = 'Process',
+  zipName = 'files.zip',
+  hideAction = false,
+  actionDisabled = false,
+  readyNote,
+  workspace,
+}: ToolWorkflowProps) {
+  const tool = useFileTool(config, run, options);
+  const tookPending = useRef(false);
+
+  // Handoff: a file dropped on the homepage lands here.
+  useEffect(() => {
+    if (tookPending.current) return;
+    tookPending.current = true;
+    const pending = takePendingFiles();
+    if (pending?.length) tool.addFiles(pending);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const multiple = config.maxFiles > 1;
+  const canProcess = tool.files.length >= config.minFiles;
+  const zip = useMemo(
+    () => zipName.replace(/\.pdf$/i, '') + '.zip',
+    [zipName],
+  );
+
+  return (
+    <div>
+      {tool.phase === 'idle' && (
+        <UploadDropzone
+          accept={config.accept}
+          extensions={config.extensions}
+          multiple={multiple}
+          maxFileMb={config.maxFileMb}
+          onFiles={tool.addFiles}
+        />
+      )}
+
+      {tool.phase === 'ready' &&
+        (workspace ? (
+          workspace({
+            files: tool.files,
+            process: () => void tool.process(),
+            removeFile: tool.removeFile,
+            reset: tool.reset,
+          })
+        ) : (
+          <div className="space-y-4">
+            {tool.error && (
+              <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800" role="alert">
+                {tool.error}
+              </div>
+            )}
+            <FileList
+              files={tool.files}
+              reorderable={config.reorderable}
+              onRemove={tool.removeFile}
+              onReorder={tool.reorderFiles}
+            />
+            {optionsForm && <div className="rounded-2xl border border-slate-200 bg-white p-5">{optionsForm}</div>}
+            {readyNote}
+            {!hideAction && (
+              <Button
+                size="lg"
+                onClick={() => void tool.process()}
+                disabled={!canProcess || actionDisabled}
+                className="w-full sm:w-auto"
+              >
+                {actionLabel}
+              </Button>
+            )}
+          </div>
+        ))}
+
+      {tool.phase === 'processing' && tool.progress && (
+        <ProgressBar progress={tool.progress} onCancel={tool.cancel} />
+      )}
+
+      {tool.phase === 'processing' && !tool.progress && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500" role="status">
+          Working on your file…
+        </div>
+      )}
+
+      {tool.phase === 'done' && (
+        <ResultPanel outputs={tool.outputs} zipName={zip} onReset={tool.reset} />
+      )}
+
+      {tool.phase === 'error' && tool.error && (
+        <ErrorAlert error={tool.error} suggestSlug={tool.errorSlug} onRetry={tool.reset} />
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,86 @@
+'use client';
+
+import { useState } from 'react';
+import { CheckCircle2, Download, FileArchive, RotateCcw, ShieldCheck } from 'lucide-react';
+import type { OutputFile } from '@/lib/tools/types';
+import { saveBlob, zipAndSave } from '@/lib/download';
+import { formatBytes } from '@/lib/files';
+import { Button } from '@/components/ui';
+
+interface ResultPanelProps {
+  outputs: OutputFile[];
+  zipName: string;
+  onReset: () => void;
+  resetLabel?: string;
+}
+
+export function ResultPanel({ outputs, zipName, onReset, resetLabel = 'Process another file' }: ResultPanelProps) {
+  const [zipping, setZipping] = useState(false);
+
+  async function downloadAll() {
+    setZipping(true);
+    try {
+      await zipAndSave(outputs, zipName);
+    } finally {
+      setZipping(false);
+    }
+  }
+
+  const totalSize = outputs.reduce((sum, o) => sum + o.blob.size, 0);
+
+  return (
+    <div className="rounded-2xl border border-emerald-200 bg-white p-6">
+      <div className="flex items-center gap-3">
+        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+          <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+        </span>
+        <div>
+          <h2 className="text-base font-bold text-slate-900">Done!</h2>
+          <p className="text-xs text-slate-500">
+            {outputs.length} file{outputs.length > 1 ? 's' : ''} · {formatBytes(totalSize)} total
+          </p>
+        </div>
+      </div>
+
+      <ul className="mt-4 space-y-2">
+        {outputs.map((o, i) => (
+          <li
+            key={`${o.name}-${i}`}
+            className="flex items-center gap-3 rounded-xl border border-slate-200 px-3 py-2.5"
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-medium text-slate-800">{o.name}</span>
+              <span className="text-xs text-slate-400">{formatBytes(o.blob.size)}</span>
+            </span>
+            <Button
+              size="md"
+              onClick={() => saveBlob(o.blob, o.name)}
+              className="shrink-0"
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              Download
+            </Button>
+          </li>
+        ))}
+      </ul>
+
+      <div className="mt-5 flex flex-wrap items-center gap-2">
+        {outputs.length > 1 && (
+          <Button size="lg" onClick={downloadAll} disabled={zipping}>
+            <FileArchive className="h-4 w-4" aria-hidden="true" />
+            {zipping ? 'Zipping…' : 'Download all (.zip)'}
+          </Button>
+        )}
+        <Button size="lg" variant="secondary" onClick={onReset}>
+          <RotateCcw className="h-4 w-4" aria-hidden="true" />
+          {resetLabel}
+        </Button>
+      </div>
+
+      <p className="mt-4 flex items-center gap-1.5 text-xs text-emerald-700">
+        <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+        Processed on your device — nothing was uploaded.
+      </p>
+    </div>
+  );
+}
