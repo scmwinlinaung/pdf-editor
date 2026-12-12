@@ -413,21 +413,39 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
   }
 
   // --- item factories ---
+  /** Center of the currently VISIBLE part of the page (accounts for scroll). */
+  function visibleCenterFrac(): { xFrac: number; yFrac: number } {
+    const container = wrapperRef.current;
+    const canvas = canvasRef.current;
+    if (!container || !canvas) return { xFrac: 0.3, yFrac: 0.4 };
+    const cRect = container.getBoundingClientRect();
+    const kRect = canvas.getBoundingClientRect();
+    if (kRect.width === 0 || kRect.height === 0) return { xFrac: 0.3, yFrac: 0.4 };
+    const xFrac = (cRect.left + cRect.width / 2 - kRect.left) / kRect.width;
+    const yFrac = (cRect.top + cRect.height / 2 - kRect.top) / kRect.height;
+    return {
+      xFrac: Math.min(Math.max(xFrac - 0.2, 0.02), 0.9),
+      yFrac: Math.min(Math.max(yFrac, 0.02), 0.9),
+    };
+  }
+
   function addText() {
+    const at = visibleCenterFrac();
     const item: EditorItem = {
       id: nextId(),
       type: 'text',
       pageIndex: pageIdx,
-      xFrac: 0.35,
-      yFrac: 0.4,
-      text: 'Double-click to edit',
+      xFrac: at.xFrac,
+      yFrac: at.yFrac,
+      text: '',
       fontSizeFrac: 0.03,
       color: '#111827',
       wFrac: 0.4,
     };
     commit([...items, item]);
     setSelectedId(item.id);
-    setPlacingId(item.id);
+    // box appears right where the user is looking, cursor ready — no hunt
+    setEditingId(item.id);
   }
 
   function addWhiteOut() {
@@ -771,7 +789,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                   }}
                   className={`absolute cursor-move select-none touch-none ${
                     placingId === item.id
-                      ? 'outline-2 outline-dashed outline-brand-500 opacity-80'
+                      ? 'animate-pulse outline-4 outline-dashed outline-brand-500'
                       : selectedId === item.id
                         ? 'outline-2 outline-brand-500'
                         : ''
