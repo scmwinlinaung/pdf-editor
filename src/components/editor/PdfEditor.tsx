@@ -38,7 +38,7 @@ interface PdfEditorProps {
 const TEXT_COLORS = ['#111827', '#dc2626', '#1d4ed8', '#059669'];
 const COVER_COLORS = ['#ffffff', '#fff7ed', '#fef9c3'];
 const RECT_COLORS = ['#ffffff', '#fef9c3', '#fecaca'];
-const MAX_RENDER_WIDTH = 800;
+const MAX_RENDER_WIDTH = 1000;
 const THUMB_WIDTH = 96;
 const MAX_THUMBS = 40;
 
@@ -139,7 +139,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
     commit(dir === 'front' ? [...rest, sel] : [sel, ...rest]);
   }
 
-  // track available width
+  // track available width — measured on the flexible container around the page
   useEffect(() => {
     const el = wrapperRef.current;
     if (!el) return;
@@ -530,7 +530,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
     }`;
 
   return (
-    <div className="space-y-4">
+    <div className="flex h-full min-h-0 flex-col gap-4">
       {/* Toolbar — pdfmaster style */}
       <div className="flex flex-wrap items-center gap-1 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
         <button type="button" onClick={() => setTool('move')} className={toolBtn(tool === 'move' && !placingId)} title="Select and move items">
@@ -684,10 +684,10 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
         </p>
       )}
 
-      <div className="flex gap-4">
+      <div className="flex min-h-0 flex-1 gap-4">
         {/* Page thumbnail sidebar (desktop) */}
         {numPages > 0 && (
-          <aside className="hidden w-28 shrink-0 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-2 lg:block max-h-[640px]">
+          <aside className="hidden w-28 shrink-0 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-2 lg:block max-h-full">
             <p className="mb-2 px-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Pages</p>
             <ul className="space-y-2">
               {Array.from({ length: Math.min(numPages, MAX_THUMBS) }, (_, i) => (
@@ -715,8 +715,15 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
           </aside>
         )}
 
-        {/* Page + overlay */}
-        <div ref={wrapperRef} className="relative mx-auto w-fit max-w-full flex-1" onPointerMove={onOverlayPointerMove} onPointerUp={onOverlayPointerUp}>
+        {/* Page + overlay — the outer container measures available width;
+            the inner box wraps the canvas exactly and anchors all overlays */}
+        <div
+          ref={wrapperRef}
+          className="flex min-w-0 flex-1 items-start justify-center overflow-auto rounded-2xl bg-slate-700/40 p-3 sm:p-6"
+          onPointerMove={onOverlayPointerMove}
+          onPointerUp={onOverlayPointerUp}
+        >
+          <div className="relative w-fit">
           <canvas
             ref={canvasRef}
             className={`block rounded-lg border bg-white shadow-sm ${placingId ? 'cursor-crosshair border-brand-400' : 'border-slate-200'}`}
@@ -849,6 +856,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                 />
               );
             })()}
+          </div>
         </div>
       </div>
 

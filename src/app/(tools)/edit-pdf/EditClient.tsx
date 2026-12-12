@@ -18,22 +18,29 @@ export function EditClient() {
       options={{ items, outputSuffix: 'edited' }}
       actionLabel="Save edits"
       hideAction
-      workspace={({ files, process }) => (
-        <div className="space-y-4">
-          <PdfEditor
-            file={files[0]}
-            mode="edit"
-            items={items}
-            onChange={setItems}
-            onDone={process}
-            doneDisabled={items.length === 0}
-            doneLabel="Done"
-          />
-          <p className="text-xs text-slate-400">
-            {items.length === 0
-              ? 'Add text or images, click Edit Text to fix existing text, then click Done to download.'
-              : `${items.length} item${items.length > 1 ? 's' : ''} — click Done to download.`}
-          </p>
+      workspace={({ files, process, reset }) => (
+        <div className="fixed inset-0 z-50 flex flex-col bg-slate-800">
+          <div className="flex items-center justify-between gap-4 bg-slate-900 px-4 py-2">
+            <span className="truncate text-sm text-slate-300">{files[0].name}</span>
+            <button
+              type="button"
+              onClick={reset}
+              className="shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium text-slate-300 hover:bg-slate-700 hover:text-white"
+            >
+              ✕ Exit
+            </button>
+          </div>
+          <div className="min-h-0 flex-1">
+            <PdfEditor
+              file={files[0]}
+              mode="edit"
+              items={items}
+              onChange={setItems}
+              onDone={process}
+              doneDisabled={items.length === 0}
+              doneLabel="Done"
+            />
+          </div>
         </div>
       )}
     />
