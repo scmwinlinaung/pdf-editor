@@ -56,7 +56,19 @@ export interface EditorImageItem {
   src: string; // data URL (png or jpeg)
 }
 
-export type EditorItem = EditorTextItem | EditorImageItem;
+/** Filled rectangle — white-out boxes, highlights, redaction blocks. */
+export interface EditorRectItem {
+  id: string;
+  type: 'rect';
+  pageIndex: number;
+  xFrac: number;
+  yFrac: number;
+  wFrac: number;
+  hFrac: number;
+  color: string; // hex fill
+}
+
+export type EditorItem = EditorTextItem | EditorImageItem | EditorRectItem;
 
 export interface AnnotateOptions {
   items: EditorItem[];
@@ -134,6 +146,15 @@ export async function annotatePdf({ files, options, report, signal }: ToolContex
           });
           baselineY -= lineHeight;
         }
+      } else if (item.type === 'rect') {
+        const c = hexToRgb(item.color);
+        page.drawRectangle({
+          x: xPt,
+          y: Math.max(pageH - yTopPt - item.hFrac * pageH, 0),
+          width: item.wFrac * pageW,
+          height: item.hFrac * pageH,
+          color: rgb(c.r, c.g, c.b),
+        });
       } else {
         const image = embedded.get(item.id);
         if (!image) continue;

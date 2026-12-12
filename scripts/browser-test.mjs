@@ -184,9 +184,12 @@ async function newPage() {
   // 'Alpha page 1' was drawn at 8% width, ~10% height on a 500x700pt page
   await page.mouse.click(box.x + box.width * 0.18, box.y + box.height * 0.1);
   await page.waitForTimeout(500);
-  const value = await page.locator('textarea[aria-label="Text content"]').inputValue();
+  // clicking a span opens the inline editor over the page, pre-filled
+  const inline = page.locator('textarea[aria-label="Inline text editor"]');
+  await inline.waitFor({ timeout: 10000 });
+  const value = await inline.inputValue();
   // pdf.js may split a line into fragments — clicking one piece edits that piece
-  check('edit text: existing text prefilled for editing', value.trim().length > 0 && value.includes('Alpha'), value.slice(0, 30));
+  check('edit text: existing text prefilled for inline editing', value.trim().length > 0 && value.includes('Alpha'), value.slice(0, 30));
   await page.getByRole('button', { name: 'Done' }).click();
   await page.getByText('Done!').waitFor({ timeout: 30000 });
   check('edited PDF downloads', true);
