@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+
 import { Eraser, PenLine, Type } from 'lucide-react';
 import { Button, TextInput } from '@/components/ui';
 
@@ -44,6 +45,31 @@ export function SignaturePad({ onInsert, onClose }: SignaturePadProps) {
   const [hasInk, setHasInk] = useState(false);
   const strokeRef = useRef<number>(STROKES[1].width);
   strokeRef.current = STROKES[strokeIdx].width;
+  const previewRef = useRef<HTMLCanvasElement>(null);
+
+  // live stroke preview — redraws whenever the thickness changes
+  function drawPreview() {
+    const canvas = previewRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d')!;
+    const w = (canvas.width = canvas.offsetWidth * 2);
+    const h = (canvas.height = 96);
+    ctx.clearRect(0, 0, w, h);
+    ctx.strokeStyle = '#111827';
+    ctx.lineWidth = STROKES[strokeIdx].width * 2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(w * 0.08, h * 0.6);
+    ctx.bezierCurveTo(w * 0.25, h * 0.1, w * 0.45, h * 0.95, w * 0.62, h * 0.45);
+    ctx.bezierCurveTo(w * 0.75, h * 0.1, w * 0.85, h * 0.7, w * 0.92, h * 0.5);
+    ctx.stroke();
+  }
+
+  useEffect(() => {
+    if (mode === 'draw') drawPreview();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [strokeIdx, mode]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -156,6 +182,7 @@ export function SignaturePad({ onInsert, onClose }: SignaturePadProps) {
                   role="radio"
                   aria-checked={strokeIdx === i}
                   onClick={() => setStrokeIdx(i)}
+                  onMouseEnter={() => setStrokeIdx(i)}
                   className={`rounded-lg px-3 py-1.5 text-xs font-semibold ring-1 ring-inset transition-colors ${
                     strokeIdx === i
                       ? 'bg-brand-600 text-white ring-brand-600'
@@ -166,6 +193,11 @@ export function SignaturePad({ onInsert, onClose }: SignaturePadProps) {
                 </button>
               ))}
             </div>
+            <canvas
+              ref={previewRef}
+              aria-hidden="true"
+              className="mb-3 h-12 w-full rounded-lg border border-slate-200 bg-slate-50"
+            />
             <canvas
               ref={canvasRef}
               width={680}

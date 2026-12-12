@@ -2,9 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
   Image as ImageIcon,
+  Move,
+  MousePointerClick,
   PenLine,
   Trash2,
   Type,
@@ -20,21 +23,38 @@ interface PdfEditorProps {
   mode: 'sign' | 'edit';
   items: EditorItem[];
   onChange: (items: EditorItem[]) => void;
+  /** Toolbar Done button (pdfmaster-style). */
+  onDone?: () => void;
+  doneDisabled?: boolean;
+  doneLabel?: string;
 }
 
 const TEXT_COLORS = ['#111827', '#dc2626', '#1d4ed8', '#059669'];
 const COVER_COLORS = ['#ffffff', '#fff7ed', '#fef9c3'];
 const MAX_RENDER_WIDTH = 800;
+const THUMB_WIDTH = 96;
+const MAX_THUMBS = 40;
 
 let idCounter = 0;
 const nextId = () => `item-${Date.now()}-${idCounter++}`;
 
+interface TextSpan {
+  str: string;
+  xFrac: number;
+  yFrac: number;
+  hFrac: number;
+  fontSizeFrac: number;
+}
+
 /**
- * The shared page editor for Sign and Edit: renders one page at a time with a
- * draggable overlay of text/image items, then the tool burns them into the
- * PDF on download via lib/tools/annotate.ts.
+ * pdfmaster-style page editor: top toolbar, page thumbnail sidebar, and a
+ * rendered canvas with a draggable overlay of text/image items. Includes an
+ * "Edit Text" mode that overlays the PDF's existing text (via pdf.js text
+ * layer) — clicking a span creates a white-backed, pre-filled text item so
+ * the original text can be replaced in place.
  */
-export function PdfEditor({ file, mode, items, onChange }: PdfEditorProps) {
+export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = false, doneLabel = 'Done' }: PdfEditorProps) {
+  const [doc, setDoc] = useState<import('pdfjs-dist').PDFDocumentProxy | null>(null);
   const [numPages, setNumPages] = useState(0);
   const [pageIdx, setPageIdx] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -42,10 +62,11 @@ export function PdfEditor({ file, mode, items, onChange }: PdfEditorProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [placingId, setPlacingId] = useState<string | null>(null);
   const [signPadOpen, setSignPadOpen] = useState(false);
+  const [tool, setTool] = useState<'move' | 'edittext'>('move');
+  const [textSpans, setTextSpans] = useState<TextSpan[] | null>(null);
+  const [thumbs, setThumbs] = useState<Record<number, string>>({});
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
-  // doc in state (not just a ref) so loading completion triggers re-render
-  const [doc, setDoc] = useState<import('pdfjs-dist').PDFDocumentProxy | null>(null);
   const [wrapperW, setWrapperW] = useState(0);
 
   // track available width
@@ -77,6 +98,7 @@ export function PdfEditor({ file, mode, items, onChange }: PdfEditorProps) {
         setDoc(loaded);
         setNumPages(loaded.numPages);
         setPageIdx(0);
+        setThumbs({});
         setLoadError(null);
       } catch (err) {
         if (!cancelled) {
@@ -88,15 +110,54 @@ export function PdfEditor({ file, mode, items, onChange }: PdfEditorProps) {
       cancelled = true;
       void loadingTask?.destroy();
       setDoc(null);
+      setThumbs({});
     };
   }, [file]);
 
-  // render current page (re-runs when doc loads, page changes, or width changes)
+  // render sidebar thumbnails (small, sequential, capped)
+  useEffect(() => {
+    if (!doc) return;
+    let cancelled = false;
+    (async () => {
+      const canvas = document.createElement('canvas');
+      const count = Math.min(doc.numPages, MAX_THUMBS);
+      for (let i = 1; i <= count; i++) {
+        if (cancelled) return;
+        try {
+          const page = await doc.getPage(i);
+          const base = page.getViewport({ scale: 1 });
+          const scale = THUMB_WIDTH / base.width;
+          const viewport = page.getViewport({ scale });
+          canvas.width = Math.ceil(viewport.width);
+          canvas.height = Math.ceil(viewport.height);
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return;
+          await page.render({ canvas, canvasContext: ctx, viewport }).promise;
+          const url = canvas.toDataURL('image/jpeg', 0.7);
+          setThumbs((prev) => ({ ...prev, [i - 1]: url }));
+          page.cleanup();
+        } catch {
+          break;
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [doc]);
+
+  // render current page — cancellable and sequence-guarded so overlapping
+  // invocations (doc load, page change, resize) never share the canvas
+  const renderSeqRef = useRef(0);
+  const renderTaskRef = useRef<{ cancel: () => void } | null>(null);
   const renderPage = useCallback(async () => {
     const canvas = canvasRef.current;
     if (!doc || !canvas || wrapperW <= 0) return;
+    const seq = ++renderSeqRef.current;
     try {
+      renderTaskRef.current?.cancel();
       const page = await doc.getPage(pageIdx + 1);
+      if (seq !== renderSeqRef.current) return;
       const base = page.getViewport({ scale: 1 });
       const cssW = wrapperW;
       const scale = cssW / base.width;
@@ -108,7 +169,11 @@ export function PdfEditor({ file, mode, items, onChange }: PdfEditorProps) {
       canvas.style.height = `${Math.round(base.height * scale)}px`;
       const ctx = canvas.getContext('2d')!;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      await page.render({ canvas, canvasContext: ctx, viewport }).promise;
+      renderTaskRef.current?.cancel();
+      const task = page.render({ canvas, canvasContext: ctx, viewport });
+      renderTaskRef.current = task;
+      await task.promise;
+      if (seq !== renderSeqRef.current) return;
       setDisplay({ w: cssW, h: Math.round(base.height * scale) });
       page.cleanup();
     } catch (err) {
@@ -123,6 +188,44 @@ export function PdfEditor({ file, mode, items, onChange }: PdfEditorProps) {
     void renderPage();
   }, [renderPage]);
 
+  // extract clickable existing-text spans when Edit Text mode is active
+  useEffect(() => {
+    if (tool !== 'edittext' || !doc) {
+      setTextSpans(null);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const pdfjs = await getPdfJs();
+        const page = await doc.getPage(pageIdx + 1);
+        const viewport = page.getViewport({ scale: 1 });
+        const content = await page.getTextContent();
+        const spans: TextSpan[] = [];
+        for (const item of content.items) {
+          if (!('str' in item) || !item.str.trim()) continue;
+          const tx = pdfjs.Util.transform(viewport.transform, item.transform);
+          const fontHeight = Math.hypot(tx[2], tx[3]);
+          if (fontHeight <= 0) continue;
+          spans.push({
+            str: item.str,
+            xFrac: tx[4] / viewport.width,
+            yFrac: (tx[5] - fontHeight) / viewport.height,
+            hFrac: fontHeight / viewport.height,
+            fontSizeFrac: fontHeight / viewport.width,
+          });
+        }
+        if (!cancelled) setTextSpans(spans);
+        page.cleanup();
+      } catch {
+        if (!cancelled) setTextSpans(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [tool, doc, pageIdx]);
+
   const pageItems = items.filter((it) => it.pageIndex === pageIdx);
 
   function updateItem(id: string, patch: Partial<EditorItem>) {
@@ -132,6 +235,24 @@ export function PdfEditor({ file, mode, items, onChange }: PdfEditorProps) {
   function removeItem(id: string) {
     onChange(items.filter((it) => it.id !== id));
     setSelectedId(null);
+  }
+
+  /** Create a white-backed, pre-filled text item over existing text. */
+  function editExistingText(span: TextSpan) {
+    const item: EditorItem = {
+      id: nextId(),
+      type: 'text',
+      pageIndex: pageIdx,
+      xFrac: span.xFrac,
+      yFrac: Math.max(span.yFrac, 0),
+      text: span.str,
+      fontSizeFrac: span.fontSizeFrac,
+      color: '#111827',
+      backgroundColor: '#ffffff',
+    };
+    onChange([...items, item]);
+    setSelectedId(item.id);
+    setPlacingId(null);
   }
 
   // --- drag & resize (pointer events, positions in fractions) ---
@@ -183,6 +304,29 @@ export function PdfEditor({ file, mode, items, onChange }: PdfEditorProps) {
 
   function onOverlayPointerUp() {
     dragRef.current = null;
+  }
+
+  /** Tap-to-place: the next tap on the page drops the pending item there. */
+  function onCanvasClick(e: React.MouseEvent<HTMLCanvasElement>) {
+    if (placingId && display) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const xFrac = Math.min(Math.max((e.clientX - rect.left) / rect.width, 0), 0.98);
+      const yFrac = Math.min(Math.max((e.clientY - rect.top) / rect.height, 0), 0.98);
+      const pending = items.find((it) => it.id === placingId);
+      if (pending?.type === 'text') {
+        updateItem(placingId, { xFrac, yFrac: Math.max(yFrac, 0) });
+      } else {
+        // center the image horizontally on the tap point
+        const wFrac = pending?.type === 'image' ? pending.wFrac : 0.4;
+        updateItem(placingId, {
+          xFrac: Math.min(Math.max(xFrac - wFrac / 2, 0), 1 - wFrac),
+          yFrac: Math.max(yFrac, 0),
+        });
+      }
+      setPlacingId(null);
+      return;
+    }
+    setSelectedId(null);
   }
 
   // --- item factories ---
@@ -248,29 +392,6 @@ export function PdfEditor({ file, mode, items, onChange }: PdfEditorProps) {
     img.src = dataUrl;
   }
 
-  /** Tap-to-place: the next tap on the page drops the pending item there. */
-  function onCanvasClick(e: React.MouseEvent<HTMLCanvasElement>) {
-    if (placingId && display) {
-      const rect = e.currentTarget.getBoundingClientRect();
-      const xFrac = Math.min(Math.max((e.clientX - rect.left) / rect.width, 0), 0.98);
-      const yFrac = Math.min(Math.max((e.clientY - rect.top) / rect.height, 0), 0.98);
-      const pending = items.find((it) => it.id === placingId);
-      if (pending?.type === 'text') {
-        updateItem(placingId, { xFrac, yFrac: Math.max(yFrac, 0) });
-      } else {
-        // center the image horizontally on the tap point
-        const wFrac = pending?.type === 'image' ? pending.wFrac : 0.4;
-        updateItem(placingId, {
-          xFrac: Math.min(Math.max(xFrac - wFrac / 2, 0), 1 - wFrac),
-          yFrac: Math.max(yFrac, 0),
-        });
-      }
-      setPlacingId(null);
-      return;
-    }
-    setSelectedId(null);
-  }
-
   // delete key removes selection; escape cancels placing
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -296,39 +417,59 @@ export function PdfEditor({ file, mode, items, onChange }: PdfEditorProps) {
     return <p className="rounded-xl bg-red-50 p-4 text-sm text-red-700">{loadError}</p>;
   }
 
+  const toolBtn = (active: boolean) =>
+    `flex flex-col items-center gap-1 rounded-lg px-2.5 py-2 text-[10px] font-semibold transition-colors ${
+      active ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+    }`;
+
   return (
     <div className="space-y-4">
-      {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-3">
-        <div className="flex items-center gap-2">
-          {mode === 'sign' ? (
-            <Button size="md" onClick={() => setSignPadOpen(true)}>
-              <PenLine className="h-4 w-4" aria-hidden="true" />
-              Add signature
-            </Button>
-          ) : (
-            <>
-              <Button size="md" variant="secondary" onClick={addText}>
-                <Type className="h-4 w-4" aria-hidden="true" />
-                Add text
-              </Button>
-              <label className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 ring-1 ring-inset ring-slate-300 transition-colors hover:bg-slate-50">
-                <ImageIcon className="h-4 w-4" aria-hidden="true" />
-                Add image
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) addImageFile(f);
-                    e.target.value = '';
-                  }}
-                />
-              </label>
-            </>
-          )}
-        </div>
+      {/* Toolbar — pdfmaster style */}
+      <div className="flex flex-wrap items-center gap-1 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
+        {mode === 'sign' ? (
+          <button type="button" onClick={() => setSignPadOpen(true)} className={toolBtn(false)} title="Add a signature">
+            <PenLine className="h-5 w-5" aria-hidden="true" />
+            Sign
+          </button>
+        ) : (
+          <>
+            <button type="button" onClick={() => setTool('move')} className={toolBtn(tool === 'move')} title="Select and move items">
+              <Move className="h-5 w-5" aria-hidden="true" />
+              Move
+            </button>
+            <button type="button" onClick={addText} className={toolBtn(false)} title="Add a new text box">
+              <Type className="h-5 w-5" aria-hidden="true" />
+              Add Text
+            </button>
+            <button
+              type="button"
+              onClick={() => setTool((t) => (t === 'edittext' ? 'move' : 'edittext'))}
+              aria-pressed={tool === 'edittext'}
+              className={toolBtn(tool === 'edittext')}
+              title="Edit the PDF's existing text"
+            >
+              <MousePointerClick className="h-5 w-5" aria-hidden="true" />
+              Edit Text
+            </button>
+            <label className={`${toolBtn(false)} cursor-pointer`} title="Insert an image">
+              <ImageIcon className="h-5 w-5" aria-hidden="true" />
+              Add Image
+              <input
+                type="file"
+                accept="image/png,image/jpeg"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) addImageFile(f);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+          </>
+        )}
+
+        <div className="mx-1 hidden h-8 w-px bg-slate-200 sm:block" />
+
         {/* page nav */}
         <div className="flex items-center gap-1">
           <button
@@ -340,8 +481,8 @@ export function PdfEditor({ file, mode, items, onChange }: PdfEditorProps) {
           >
             <ChevronLeft className="h-4 w-4" aria-hidden="true" />
           </button>
-          <span className="min-w-24 text-center text-sm font-medium text-slate-600">
-            {numPages > 0 ? `Page ${pageIdx + 1} of ${numPages}` : 'Loading…'}
+          <span className="min-w-16 text-center text-xs font-medium text-slate-600">
+            {numPages > 0 ? `${pageIdx + 1} / ${numPages}` : '…'}
           </span>
           <button
             type="button"
@@ -353,6 +494,18 @@ export function PdfEditor({ file, mode, items, onChange }: PdfEditorProps) {
             <ChevronRight className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
+
+        {onDone && (
+          <Button
+            size="md"
+            onClick={onDone}
+            disabled={doneDisabled}
+            className="ml-auto rounded-lg px-5 py-2.5 text-sm"
+          >
+            <Check className="h-4 w-4" aria-hidden="true" />
+            {doneLabel}
+          </Button>
+        )}
       </div>
 
       {/* Placing hint */}
@@ -375,75 +528,127 @@ export function PdfEditor({ file, mode, items, onChange }: PdfEditorProps) {
         </p>
       )}
 
-      {/* Page + overlay */}
-      <div ref={wrapperRef} className="relative mx-auto w-fit max-w-full" onPointerMove={onOverlayPointerMove} onPointerUp={onOverlayPointerUp}>
-        <canvas
-          ref={canvasRef}
-          className={`block rounded-lg border bg-white shadow-sm ${placingId ? 'cursor-crosshair border-brand-400' : 'border-slate-200'}`}
-          onClick={onCanvasClick}
-        />
-        {display &&
-          pageItems.map((item) => (
-            <div
-              key={item.id}
-              role="button"
-              tabIndex={0}
-              onPointerDown={(e) => onItemPointerDown(e, item, 'move')}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') setSelectedId(item.id);
-              }}
-              onClick={(e) => {
-                e.stopPropagation();
-                setSelectedId(item.id);
-              }}
-              onDoubleClick={(e) => {
-                e.stopPropagation();
-                if (item.type === 'text') setSelectedId(item.id);
-              }}
-              className={`absolute cursor-move select-none touch-none ${
-                placingId === item.id
-                  ? 'outline-2 outline-dashed outline-brand-500 opacity-80'
-                  : selectedId === item.id
-                    ? 'outline-2 outline-brand-500'
-                    : ''
-              }`}
-              style={
-                item.type === 'text'
-                  ? {
-                      left: `${item.xFrac * 100}%`,
-                      top: `${item.yFrac * 100}%`,
-                      fontSize: `${item.fontSizeFrac * display.w}px`,
-                      color: item.color,
-                      lineHeight: 1.25,
-                      whiteSpace: 'pre-wrap',
-                      maxWidth: '60%',
-                      backgroundColor: item.backgroundColor,
-                      padding: item.backgroundColor ? '2px 3px' : undefined,
-                    }
-                  : {
-                      left: `${item.xFrac * 100}%`,
-                      top: `${item.yFrac * 100}%`,
-                      width: `${item.wFrac * 100}%`,
-                    }
-              }
-            >
-              {item.type === 'image' ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={item.src} alt="Placed item" className="pointer-events-none w-full" draggable={false} />
-              ) : (
-                <span className="pointer-events-none">{item.text}</span>
-              )}
-              {item.type === 'image' && selectedId === item.id && (
-                <span
-                  role="button"
-                  aria-label="Resize"
-                  tabIndex={0}
-                  onPointerDown={(e) => onItemPointerDown(e, item, 'resize')}
-                  className="absolute -bottom-2 -right-2 h-5 w-5 cursor-se-resize rounded-full border-2 border-white bg-brand-600 shadow"
+      <div className="flex gap-4">
+        {/* Page thumbnail sidebar (desktop) */}
+        {numPages > 0 && (
+          <aside className="hidden w-28 shrink-0 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-2 lg:block max-h-[640px]">
+            <p className="mb-2 px-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Pages</p>
+            <ul className="space-y-2">
+              {Array.from({ length: Math.min(numPages, MAX_THUMBS) }, (_, i) => (
+                <li key={i}>
+                  <button
+                    type="button"
+                    onClick={() => setPageIdx(i)}
+                    aria-label={`Go to page ${i + 1}`}
+                    aria-current={pageIdx === i}
+                    className={`block w-full rounded-lg border-2 p-1 transition-colors ${
+                      pageIdx === i ? 'border-brand-500 bg-brand-50' : 'border-transparent hover:bg-slate-50'
+                    }`}
+                  >
+                    {thumbs[i] ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={thumbs[i]} alt={`Page ${i + 1}`} className="w-full rounded" draggable={false} />
+                    ) : (
+                      <div className="h-28 w-full animate-pulse rounded bg-slate-100" />
+                    )}
+                    <span className="mt-1 block text-center text-[10px] font-semibold text-slate-400">{i + 1}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </aside>
+        )}
+
+        {/* Page + overlay */}
+        <div ref={wrapperRef} className="relative mx-auto w-fit max-w-full flex-1" onPointerMove={onOverlayPointerMove} onPointerUp={onOverlayPointerUp}>
+          <canvas
+            ref={canvasRef}
+            className={`block rounded-lg border bg-white shadow-sm ${placingId ? 'cursor-crosshair border-brand-400' : 'border-slate-200'}`}
+            onClick={onCanvasClick}
+          />
+          {display && tool === 'edittext' && textSpans && (
+            <div aria-label="Existing text" className="absolute inset-0">
+              {textSpans.map((s, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  title={`Edit: ${s.str}`}
+                  onClick={() => editExistingText(s)}
+                  className="absolute rounded-sm bg-brand-100/30 outline-1 outline-transparent transition-colors hover:bg-brand-200/60 hover:outline-brand-400"
+                  style={{
+                    left: `${s.xFrac * 100}%`,
+                    top: `${s.yFrac * 100}%`,
+                    height: `${s.hFrac * 100}%`,
+                    minWidth: '4px',
+                    width: `${Math.max(s.str.length * s.hFrac * 0.55, 4) * 100}%`,
+                  }}
                 />
-              )}
+              ))}
             </div>
-          ))}
+          )}
+          {display &&
+            pageItems.map((item) => (
+              <div
+                key={item.id}
+                role="button"
+                tabIndex={0}
+                onPointerDown={(e) => onItemPointerDown(e, item, 'move')}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') setSelectedId(item.id);
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSelectedId(item.id);
+                }}
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  if (item.type === 'text') setSelectedId(item.id);
+                }}
+                className={`absolute cursor-move select-none touch-none ${
+                  placingId === item.id
+                    ? 'outline-2 outline-dashed outline-brand-500 opacity-80'
+                    : selectedId === item.id
+                      ? 'outline-2 outline-brand-500'
+                      : ''
+                }`}
+                style={
+                  item.type === 'text'
+                    ? {
+                        left: `${item.xFrac * 100}%`,
+                        top: `${item.yFrac * 100}%`,
+                        fontSize: `${item.fontSizeFrac * display.w}px`,
+                        color: item.color,
+                        lineHeight: 1.25,
+                        whiteSpace: 'pre-wrap',
+                        maxWidth: '60%',
+                        backgroundColor: item.backgroundColor,
+                        padding: item.backgroundColor ? '2px 3px' : undefined,
+                      }
+                    : {
+                        left: `${item.xFrac * 100}%`,
+                        top: `${item.yFrac * 100}%`,
+                        width: `${item.wFrac * 100}%`,
+                      }
+                }
+              >
+                {item.type === 'image' ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={item.src} alt="Placed item" className="pointer-events-none w-full" draggable={false} />
+                ) : (
+                  <span className="pointer-events-none">{item.text}</span>
+                )}
+                {item.type === 'image' && selectedId === item.id && (
+                  <span
+                    role="button"
+                    aria-label="Resize"
+                    tabIndex={0}
+                    onPointerDown={(e) => onItemPointerDown(e, item, 'resize')}
+                    className="absolute -bottom-2 -right-2 h-5 w-5 cursor-se-resize rounded-full border-2 border-white bg-brand-600 shadow"
+                  />
+                )}
+              </div>
+            ))}
+        </div>
       </div>
 
       {/* Selected text item editor */}
@@ -467,9 +672,9 @@ export function PdfEditor({ file, mode, items, onChange }: PdfEditorProps) {
             <div>
               <p className="text-xs font-medium text-slate-500">Size ({Math.round(selected.fontSizeFrac * 1000) / 10}% of width)</p>
               <Range
-                min={0.015}
+                min={0.008}
                 max={0.09}
-                step={0.005}
+                step={0.002}
                 value={selected.fontSizeFrac}
                 onChange={(e) => updateItem(selected.id, { fontSizeFrac: Number(e.target.value) })}
                 aria-label="Text size"

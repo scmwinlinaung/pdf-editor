@@ -16,6 +16,11 @@ export const metadata: Metadata = {
     template: `%s | ${SITE.name}`,
   },
   description: SITE.description,
+  // Google AdSense site-ownership verification — server-rendered into <head>
+  // so the crawler sees it without executing JavaScript.
+  ...(process.env.NEXT_PUBLIC_ADSENSE_CLIENT
+    ? { other: { 'google-adsense-account': process.env.NEXT_PUBLIC_ADSENSE_CLIENT } }
+    : {}),
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

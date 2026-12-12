@@ -143,16 +143,16 @@ async function newPage() {
   await page.close();
 }
 
-// --- Test 7: full sign flow — type signature, tap to place, download ---
+// --- Test 7: full sign flow — type signature, tap to place, Done ---
 {
   const page = await newPage();
   await page.goto(`${BASE}/sign-pdf/`, { waitUntil: 'networkidle' });
   await page.locator('input[type=file]').setInputFiles('/tmp/test-b.pdf');
-  await page.getByRole('button', { name: 'Add signature' }).waitFor({ timeout: 30000 });
+  await page.getByRole('button', { name: 'Sign', exact: true }).waitFor({ timeout: 30000 });
   const canvasVisible = await page.locator('canvas').first().isVisible();
   check('sign editor canvas renders', canvasVisible);
   // create a typed signature
-  await page.getByRole('button', { name: 'Add signature' }).click();
+  await page.getByRole('button', { name: 'Sign', exact: true }).click();
   await page.getByRole('tab', { name: 'Type' }).click();
   await page.getByLabel('Your name for the signature').fill('Win Lin Aung');
   await page.getByRole('button', { name: 'Insert signature' }).click();
@@ -165,9 +165,31 @@ async function newPage() {
   const imgBox = await page.locator('img[alt="Placed item"]').boundingBox();
   const relX = (imgBox.x + imgBox.width / 2 - box.x) / box.width;
   check('signature placed at tap point', Math.abs(relX - 0.7) < 0.15, `center=${relX.toFixed(2)} (tap 0.70)`);
-  await page.getByRole('button', { name: /Download signed PDF/ }).click();
+  await page.getByRole('button', { name: 'Done' }).click();
   await page.getByText('Done!').waitFor({ timeout: 30000 });
   check('signed PDF downloads', true);
+  await page.close();
+}
+
+// --- Test 7b: edit existing text — click text span → prefilled cover text ---
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/edit-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
+  await page.getByRole('button', { name: 'Edit Text' }).waitFor({ timeout: 30000 });
+  await page.getByRole('button', { name: 'Edit Text' }).click();
+  await page.waitForTimeout(1000); // text layer extraction
+  const canvas = page.locator('canvas').first();
+  const box = await canvas.boundingBox();
+  // 'Alpha page 1' was drawn at 8% width, ~10% height on a 500x700pt page
+  await page.mouse.click(box.x + box.width * 0.18, box.y + box.height * 0.1);
+  await page.waitForTimeout(500);
+  const value = await page.locator('textarea[aria-label="Text content"]').inputValue();
+  // pdf.js may split a line into fragments — clicking one piece edits that piece
+  check('edit text: existing text prefilled for editing', value.trim().length > 0 && value.includes('Alpha'), value.slice(0, 30));
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByText('Done!').waitFor({ timeout: 30000 });
+  check('edited PDF downloads', true);
   await page.close();
 }
 

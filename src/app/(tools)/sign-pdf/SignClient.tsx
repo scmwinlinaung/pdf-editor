@@ -1,12 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { Download } from 'lucide-react';
 import { getTool } from '@/lib/tools';
 import { annotatePdf, type EditorItem } from '@/lib/tools/annotate';
 import { ToolWorkflow } from '@/components/tools/ToolWorkflow';
 import { PdfEditor } from '@/components/editor/PdfEditor';
-import { Button } from '@/components/ui';
 
 const tool = getTool('sign-pdf')!;
 
@@ -21,19 +19,21 @@ export function SignClient() {
       actionLabel="Sign PDF"
       hideAction
       workspace={({ files, process }) => (
-        <div className="space-y-5">
-          <PdfEditor file={files[0]} mode="sign" items={items} onChange={setItems} />
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-xs text-slate-400">
-              {items.length === 0
-                ? 'Create a signature, then drag it into place.'
-                : `${items.length} signature${items.length > 1 ? 's' : ''} placed.`}
-            </p>
-            <Button size="lg" onClick={process} disabled={items.length === 0}>
-              <Download className="h-4 w-4" aria-hidden="true" />
-              Download signed PDF
-            </Button>
-          </div>
+        <div className="space-y-4">
+          <PdfEditor
+            file={files[0]}
+            mode="sign"
+            items={items}
+            onChange={setItems}
+            onDone={process}
+            doneDisabled={items.length === 0}
+            doneLabel="Done"
+          />
+          <p className="text-xs text-slate-400">
+            {items.length === 0
+              ? 'Click Sign, draw or type your signature, then tap the page to place it.'
+              : `${items.length} signature${items.length > 1 ? 's' : ''} placed — click Done to download.`}
+          </p>
         </div>
       )}
     />
