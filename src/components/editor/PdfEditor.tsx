@@ -40,10 +40,12 @@ export function PdfEditor({ file, mode, items, onChange }: PdfEditorProps) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [display, setDisplay] = useState<{ w: number; h: number } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [placingId, setPlacingId] = useState<string | null>(null);
   const [signPadOpen, setSignPadOpen] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
-  const docRef = useRef<import('pdfjs-dist').PDFDocumentProxy | null>(null);
+  // doc in state (not just a ref) so loading completion triggers re-render
+  const [doc, setDoc] = useState<import('pdfjs-dist').PDFDocumentProxy | null>(null);
   const [wrapperW, setWrapperW] = useState(0);
 
   // track available width
@@ -67,13 +69,13 @@ export function PdfEditor({ file, mode, items, onChange }: PdfEditorProps) {
         const pdfjs = await getPdfJs();
         const data = await fileToUint8Array(file);
         loadingTask = pdfjs.getDocument({ data });
-        const doc = await loadingTask.promise;
+        const loaded = await loadingTask.promise;
         if (cancelled) {
           void loadingTask.destroy();
           return;
         }
-        docRef.current = doc;
-        setNumPages(doc.numPages);
+        setDoc(loaded);
+        setNumPages(loaded.numPages);
         setPageIdx(0);
         setLoadError(null);
       } catch (err) {
@@ -85,13 +87,12 @@ export function PdfEditor({ file, mode, items, onChange }: PdfEditorProps) {
     return () => {
       cancelled = true;
       void loadingTask?.destroy();
-      docRef.current = null;
+      setDoc(null);
     };
   }, [file]);
 
-  // render current page
+  // render current page (re-runs when doc loads, page changes, or width changes)
   const renderPage = useCallback(async () => {
-    const doc = docRef.current;
     const canvas = canvasRef.current;
     if (!doc || !canvas || wrapperW <= 0) return;
     try {
@@ -116,7 +117,7 @@ export function PdfEditor({ file, mode, items, onChange }: PdfEditorProps) {
         setLoadError(err instanceof Error ? err.message : 'Rendering failed');
       }
     }
-  }, [pageIdx, wrapperW]);
+  }, [doc, pageIdx, wrapperW]);
 
   useEffect(() => {
     void renderPage();
@@ -198,6 +199,7 @@ export function PdfEditor({ file, mode, items, onChange }: PdfEditorProps) {
     };
     onChange([...items, item]);
     setSelectedId(item.id);
+    setPlacingId(item.id);
   }
 
   function addImageFile(imageFile: File) {
@@ -218,6 +220,7 @@ export function PdfEditor({ file, mode, items, onChange }: PdfEditorProps) {
         };
         onChange([...items, item]);
         setSelectedId(item.id);
+        setPlacingId(item.id);
       };
       img.src = src;
     };
@@ -234,21 +237,49 @@ export function PdfEditor({ file, mode, items, onChange }: PdfEditorProps) {
         pageIndex: pageIdx,
         xFrac: 0.3,
         yFrac: 0.55,
-        wFrac: 0.35,
+        wFrac: 0.4,
         aspect: img.naturalHeight / Math.max(img.naturalWidth, 1),
         src: dataUrl,
       };
       onChange([...items, item]);
       setSelectedId(item.id);
+      setPlacingId(item.id);
     };
     img.src = dataUrl;
   }
 
-  // delete key removes selection
+  /** Tap-to-place: the next tap on the page drops the pending item there. */
+  function onCanvasClick(e: React.MouseEvent<HTMLCanvasElement>) {
+    if (placingId && display) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const xFrac = Math.min(Math.max((e.clientX - rect.left) / rect.width, 0), 0.98);
+      const yFrac = Math.min(Math.max((e.clientY - rect.top) / rect.height, 0), 0.98);
+      const pending = items.find((it) => it.id === placingId);
+      if (pending?.type === 'text') {
+        updateItem(placingId, { xFrac, yFrac: Math.max(yFrac, 0) });
+      } else {
+        // center the image horizontally on the tap point
+        const wFrac = pending?.type === 'image' ? pending.wFrac : 0.4;
+        updateItem(placingId, {
+          xFrac: Math.min(Math.max(xFrac - wFrac / 2, 0), 1 - wFrac),
+          yFrac: Math.max(yFrac, 0),
+        });
+      }
+      setPlacingId(null);
+      return;
+    }
+    setSelectedId(null);
+  }
+
+  // delete key removes selection; escape cancels placing
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (e.key === 'Escape' && placingId) {
+        setPlacingId(null);
+        return;
+      }
       if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
         e.preventDefault();
         removeItem(selectedId);
@@ -257,7 +288,7 @@ export function PdfEditor({ file, mode, items, onChange }: PdfEditorProps) {
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId, items]);
+  }, [selectedId, placingId, items]);
 
   const selected = items.find((it) => it.id === selectedId) ?? null;
 
@@ -324,12 +355,32 @@ export function PdfEditor({ file, mode, items, onChange }: PdfEditorProps) {
         </div>
       </div>
 
+      {/* Placing hint */}
+      {placingId && (
+        <p
+          className="flex items-center justify-between gap-3 rounded-xl bg-brand-50 px-4 py-2.5 text-sm font-medium text-brand-800"
+          role="status"
+        >
+          <span>
+            Tap anywhere on the page to place your {mode === 'sign' ? 'signature' : 'item'} — or
+            drag it directly.
+          </span>
+          <button
+            type="button"
+            onClick={() => setPlacingId(null)}
+            className="shrink-0 text-xs font-semibold text-brand-600 hover:underline"
+          >
+            Cancel
+          </button>
+        </p>
+      )}
+
       {/* Page + overlay */}
       <div ref={wrapperRef} className="relative mx-auto w-fit max-w-full" onPointerMove={onOverlayPointerMove} onPointerUp={onOverlayPointerUp}>
         <canvas
           ref={canvasRef}
-          className="block rounded-lg border border-slate-200 bg-white shadow-sm"
-          onClick={() => setSelectedId(null)}
+          className={`block rounded-lg border bg-white shadow-sm ${placingId ? 'cursor-crosshair border-brand-400' : 'border-slate-200'}`}
+          onClick={onCanvasClick}
         />
         {display &&
           pageItems.map((item) => (
@@ -349,7 +400,13 @@ export function PdfEditor({ file, mode, items, onChange }: PdfEditorProps) {
                 e.stopPropagation();
                 if (item.type === 'text') setSelectedId(item.id);
               }}
-              className={`absolute cursor-move select-none touch-none ${selectedId === item.id ? 'outline-2 outline-brand-500' : ''}`}
+              className={`absolute cursor-move select-none touch-none ${
+                placingId === item.id
+                  ? 'outline-2 outline-dashed outline-brand-500 opacity-80'
+                  : selectedId === item.id
+                    ? 'outline-2 outline-brand-500'
+                    : ''
+              }`}
               style={
                 item.type === 'text'
                   ? {

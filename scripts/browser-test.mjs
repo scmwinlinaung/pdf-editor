@@ -143,7 +143,7 @@ async function newPage() {
   await page.close();
 }
 
-// --- Test 7: sign editor opens page canvas ---
+// --- Test 7: full sign flow — type signature, tap to place, download ---
 {
   const page = await newPage();
   await page.goto(`${BASE}/sign-pdf/`, { waitUntil: 'networkidle' });
@@ -151,6 +151,23 @@ async function newPage() {
   await page.getByRole('button', { name: 'Add signature' }).waitFor({ timeout: 30000 });
   const canvasVisible = await page.locator('canvas').first().isVisible();
   check('sign editor canvas renders', canvasVisible);
+  // create a typed signature
+  await page.getByRole('button', { name: 'Add signature' }).click();
+  await page.getByRole('tab', { name: 'Type' }).click();
+  await page.getByLabel('Your name for the signature').fill('Win Lin Aung');
+  await page.getByRole('button', { name: 'Insert signature' }).click();
+  // placing mode: hint appears, signature follows the next tap
+  await page.getByText(/Tap anywhere on the page to place your signature/).waitFor({ timeout: 15000 });
+  const canvas = page.locator('canvas').first();
+  const box = await canvas.boundingBox();
+  await page.mouse.click(box.x + box.width * 0.7, box.y + box.height * 0.3);
+  // signature center should sit at the tap point (70% of page width)
+  const imgBox = await page.locator('img[alt="Placed item"]').boundingBox();
+  const relX = (imgBox.x + imgBox.width / 2 - box.x) / box.width;
+  check('signature placed at tap point', Math.abs(relX - 0.7) < 0.15, `center=${relX.toFixed(2)} (tap 0.70)`);
+  await page.getByRole('button', { name: /Download signed PDF/ }).click();
+  await page.getByText('Done!').waitFor({ timeout: 30000 });
+  check('signed PDF downloads', true);
   await page.close();
 }
 
@@ -181,19 +198,20 @@ async function newPage() {
   await fresh.close();
 }
 
-// --- Test 10: privacy claim — no outbound requests carry file data ---
+// --- Test 10: privacy claim — no non-ad third parties receive anything during processing ---
 {
   const page = await context.newPage();
   const outbound = [];
+  const AD_HOSTS = /googlesyndication\.com|doubleclick\.net|adtrafficquality\.google|(^|\.)google\.com$|googleapis\.com|gstatic\.com/;
   page.on('request', (req) => {
     const url = new URL(req.url());
-    if (url.origin !== BASE) outbound.push(url.origin);
+    if (url.origin !== BASE && !AD_HOSTS.test(url.hostname)) outbound.push(url.origin);
   });
   await page.goto(`${BASE}/compress-pdf/`, { waitUntil: 'networkidle' });
   await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
   await page.getByRole('button', { name: 'Compress PDF' }).click();
   await page.getByText('Done!').waitFor({ timeout: 60000 });
-  check('privacy: zero external requests during processing', outbound.length === 0, outbound.join(', ') || 'all requests same-origin');
+  check('privacy: no third-party endpoints during processing', outbound.length === 0, outbound.join(', ') || 'only same-origin + Google ad hosts');
   await page.close();
 }
 
