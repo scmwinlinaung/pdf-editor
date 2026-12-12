@@ -13,11 +13,20 @@ type Mode = 'draw' | 'type';
 
 const CAVEAT_FAMILY = 'CaveatEditor';
 
+/** Stroke thickness presets for the draw mode. */
+const STROKES = [
+  { label: 'Fine', width: 2 },
+  { label: 'Normal', width: 3.5 },
+  { label: 'Bold', width: 6 },
+] as const;
+
 async function ensureCaveat(): Promise<string> {
-  if (document.fonts.check(`30px ${CAVEAT_FAMILY}`)) return CAVEAT_FAMILY;
+  if (document.fonts.check(`700 30px ${CAVEAT_FAMILY}`)) return CAVEAT_FAMILY;
   const res = await fetch('/fonts/Caveat-Regular.ttf');
   const buf = await res.arrayBuffer();
-  const face = new FontFace(CAVEAT_FAMILY, buf);
+  // the file is the variable font — register its full weight range so the
+  // Bold toggle renders true 700 instead of synthetic bold
+  const face = new FontFace(CAVEAT_FAMILY, buf, { weight: '400 700' });
   await face.load();
   document.fonts.add(face);
   return CAVEAT_FAMILY;
@@ -27,10 +36,14 @@ async function ensureCaveat(): Promise<string> {
 export function SignaturePad({ onInsert, onClose }: SignaturePadProps) {
   const [mode, setMode] = useState<Mode>('draw');
   const [name, setName] = useState('');
+  const [strokeIdx, setStrokeIdx] = useState(1);
+  const [bold, setBold] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawingRef = useRef(false);
   const lastRef = useRef<{ x: number; y: number } | null>(null);
   const [hasInk, setHasInk] = useState(false);
+  const strokeRef = useRef<number>(STROKES[1].width);
+  strokeRef.current = STROKES[strokeIdx].width;
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -61,7 +74,7 @@ export function SignaturePad({ onInsert, onClose }: SignaturePadProps) {
     const ctx = canvas.getContext('2d')!;
     const p = pos(e);
     ctx.strokeStyle = '#111827';
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = strokeRef.current;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.beginPath();
@@ -89,15 +102,16 @@ export function SignaturePad({ onInsert, onClose }: SignaturePadProps) {
     if (!text) return;
     const family = await ensureCaveat();
     const fontSize = 64;
+    const weight = bold ? 700 : 400;
     const measure = document.createElement('canvas').getContext('2d')!;
-    measure.font = `${fontSize}px ${family}`;
+    measure.font = `${weight} ${fontSize}px ${family}`;
     const width = Math.ceil(measure.measureText(text).width) + 40;
     const height = fontSize + 40;
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext('2d')!;
-    ctx.font = `${fontSize}px ${family}`;
+    ctx.font = `${weight} ${fontSize}px ${family}`;
     ctx.fillStyle = '#111827';
     ctx.textBaseline = 'middle';
     ctx.fillText(text, 20, height / 2);
@@ -133,6 +147,25 @@ export function SignaturePad({ onInsert, onClose }: SignaturePadProps) {
 
         {mode === 'draw' ? (
           <div className="mt-4">
+            <div className="mb-3 flex items-center gap-2" role="radiogroup" aria-label="Signature thickness">
+              <span className="text-xs font-medium text-slate-500">Thickness:</span>
+              {STROKES.map((s, i) => (
+                <button
+                  key={s.label}
+                  type="button"
+                  role="radio"
+                  aria-checked={strokeIdx === i}
+                  onClick={() => setStrokeIdx(i)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold ring-1 ring-inset transition-colors ${
+                    strokeIdx === i
+                      ? 'bg-brand-600 text-white ring-brand-600'
+                      : 'bg-white text-slate-600 ring-slate-300 hover:bg-slate-50'
+                  }`}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
             <canvas
               ref={canvasRef}
               width={680}
@@ -159,16 +192,32 @@ export function SignaturePad({ onInsert, onClose }: SignaturePadProps) {
           </div>
         ) : (
           <div className="mt-4">
-            <TextInput
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Type your name"
-              aria-label="Your name for the signature"
-              autoFocus
-            />
+            <div className="flex items-center gap-3">
+              <TextInput
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Type your name"
+                aria-label="Your name for the signature"
+                autoFocus
+                className="flex-1"
+              />
+              <button
+                type="button"
+                role="switch"
+                aria-checked={bold}
+                onClick={() => setBold((v) => !v)}
+                className={`shrink-0 rounded-xl px-4 py-2.5 text-sm font-semibold ring-1 ring-inset transition-colors ${
+                  bold
+                    ? 'bg-brand-600 text-white ring-brand-600'
+                    : 'bg-white text-slate-600 ring-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                Bold
+              </button>
+            </div>
             <div
               className="mt-4 flex h-32 items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 text-4xl text-slate-800"
-              style={{ fontFamily: 'var(--font-caveat, cursive)' }}
+              style={{ fontFamily: 'var(--font-caveat, cursive)', fontWeight: bold ? 700 : 400 }}
               aria-hidden="true"
             >
               {name.trim() || 'Preview'}
