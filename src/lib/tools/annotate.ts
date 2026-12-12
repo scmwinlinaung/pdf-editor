@@ -20,6 +20,27 @@ export interface EditorTextItem {
   color: string; // hex
   /** optional opaque backdrop (e.g. #ffffff to white-out text underneath) */
   backgroundColor?: string;
+  /** optional fixed box width (fraction of page width) — text wraps inside */
+  wFrac?: number;
+}
+
+/** Greedy word-wrap to fit `maxWidth` pt. */
+export function wrapText(text: string, font: { widthOfTextAtSize: (s: string, size: number) => number }, size: number, maxWidth: number): string[] {
+  const out: string[] = [];
+  for (const raw of text.split('\n')) {
+    let line = '';
+    for (const word of raw.split(' ')) {
+      const test = line ? `${line} ${word}` : word;
+      if (font.widthOfTextAtSize(test, size) <= maxWidth || !line) {
+        line = test;
+      } else {
+        out.push(line);
+        line = word;
+      }
+    }
+    out.push(line);
+  }
+  return out;
 }
 
 export interface EditorImageItem {
@@ -80,19 +101,24 @@ export async function annotatePdf({ files, options, report, signal }: ToolContex
         const fontSizePt = item.fontSizeFrac * pageW;
         const font = await getFontFor(doc, item.text);
         const { r, g, b } = hexToRgb(item.color);
-        const lines = item.text.split('\n');
         const lineHeight = fontSizePt * 1.25;
+        const boxW = item.wFrac !== undefined ? item.wFrac * pageW : undefined;
+        const lines =
+          boxW !== undefined
+            ? wrapText(item.text, font, fontSizePt, boxW)
+            : item.text.split('\n');
         let baselineY = pageH - yTopPt - fontSizePt;
 
         // optional opaque backdrop — lets users white-out text underneath
         if (item.backgroundColor) {
-          const widest = Math.max(...lines.map((l) => font.widthOfTextAtSize(l, fontSizePt)), 1);
+          const widest =
+            boxW ?? Math.max(...lines.map((l) => font.widthOfTextAtSize(l, fontSizePt)), 1);
           const blockH = lines.length * lineHeight + fontSizePt * 0.4;
           const bg = hexToRgb(item.backgroundColor);
           page.drawRectangle({
-            x: xPt - fontSizePt * 0.15,
+            x: boxW !== undefined ? xPt : xPt - fontSizePt * 0.15,
             y: pageH - yTopPt - blockH,
-            width: widest + fontSizePt * 0.3,
+            width: widest + (boxW !== undefined ? 0 : fontSizePt * 0.3),
             height: blockH,
             color: rgb(bg.r, bg.g, bg.b),
           });

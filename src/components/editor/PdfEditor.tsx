@@ -253,6 +253,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
       fontSizeFrac: span.fontSizeFrac,
       color: '#111827',
       backgroundColor: '#ffffff',
+      wFrac: Math.min(span.wFrac + 0.02, 0.9),
     };
     onChange([...items, item]);
     setSelectedId(item.id);
@@ -282,7 +283,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
       startY: e.clientY,
       origX: item.xFrac,
       origY: item.yFrac,
-      origW: item.type === 'image' ? item.wFrac : 0,
+      origW: item.type === 'image' ? item.wFrac : (item.wFrac ?? 0.4),
       aspect: item.type === 'image' ? item.aspect : 1,
     };
     setSelectedId(item.id);
@@ -344,6 +345,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
       text: 'Double-click to edit',
       fontSizeFrac: 0.03,
       color: '#111827',
+      wFrac: 0.4,
     };
     onChange([...items, item]);
     setSelectedId(item.id);
@@ -624,7 +626,8 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                         color: item.color,
                         lineHeight: 1.25,
                         whiteSpace: 'pre-wrap',
-                        maxWidth: '60%',
+                        width: item.wFrac !== undefined ? `${item.wFrac * 100}%` : undefined,
+                        maxWidth: item.wFrac !== undefined ? undefined : '60%',
                         backgroundColor: item.backgroundColor,
                         padding: item.backgroundColor ? '2px 3px' : undefined,
                       }
@@ -641,7 +644,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                 ) : (
                   <span className="pointer-events-none">{item.text}</span>
                 )}
-                {item.type === 'image' && selectedId === item.id && (
+                {selectedId === item.id && (
                   <span
                     role="button"
                     aria-label="Resize"
