@@ -43,6 +43,7 @@ interface TextSpan {
   xFrac: number;
   yFrac: number;
   hFrac: number;
+  wFrac: number;
   fontSizeFrac: number;
 }
 
@@ -207,11 +208,14 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
           const tx = pdfjs.Util.transform(viewport.transform, item.transform);
           const fontHeight = Math.hypot(tx[2], tx[3]);
           if (fontHeight <= 0) continue;
+          // item.width is the real string width in user-space units (pt at scale 1)
+          const width = item.width > 0 ? item.width : item.str.length * fontHeight * 0.5;
           spans.push({
             str: item.str,
             xFrac: tx[4] / viewport.width,
             yFrac: (tx[5] - fontHeight) / viewport.height,
             hFrac: fontHeight / viewport.height,
+            wFrac: width / viewport.width,
             fontSizeFrac: fontHeight / viewport.width,
           });
         }
@@ -567,20 +571,20 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
             onClick={onCanvasClick}
           />
           {display && tool === 'edittext' && textSpans && (
-            <div aria-label="Existing text" className="absolute inset-0">
+            <div aria-label="Existing text" className="absolute inset-0 overflow-hidden">
               {textSpans.map((s, i) => (
                 <button
                   key={i}
                   type="button"
                   title={`Edit: ${s.str}`}
                   onClick={() => editExistingText(s)}
-                  className="absolute rounded-sm bg-brand-100/30 outline-1 outline-transparent transition-colors hover:bg-brand-200/60 hover:outline-brand-400"
+                  className="absolute rounded-sm bg-transparent outline-1 outline-transparent transition-colors hover:bg-brand-200/50 hover:outline-brand-400"
                   style={{
                     left: `${s.xFrac * 100}%`,
                     top: `${s.yFrac * 100}%`,
-                    height: `${s.hFrac * 100}%`,
-                    minWidth: '4px',
-                    width: `${Math.max(s.str.length * s.hFrac * 0.55, 4) * 100}%`,
+                    height: `${s.hFrac * 110}%`,
+                    width: `${Math.min(s.wFrac * 102, 100 - s.xFrac * 100)}%`,
+                    minWidth: '2px',
                   }}
                 />
               ))}
