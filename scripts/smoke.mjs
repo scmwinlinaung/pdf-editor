@@ -157,5 +157,46 @@ check(
   toImageSpan({ x: -5000, y: 0, width: 10, height: 10, drawWidth: 10, drawHeight: 10, mimeType: 'image/png' }, 595.28, 841.89) === null,
 );
 
+// 10. OCR helpers + born-digital fast path (no tesseract / pdf.js needed)
+const ocr = await import('../src/lib/tools/ocr.ts');
+check(
+  'wordsToTextLayer maps bboxes to points',
+  (() => {
+    const ops = ocr.wordsToTextLayer(
+      [
+        { text: 'Hello', bbox: { x0: 100, y0: 200, x1: 300, y1: 260 } },
+        { text: '  ', bbox: { x0: 0, y0: 0, x1: 10, y1: 10 } },
+        { text: 'X', bbox: { x0: 50, y0: 50, x1: 52, y1: 50 } }, // zero-height → dropped
+      ],
+      400, 800, 800, 1600,
+    );
+    const [op] = ops;
+    return (
+      ops.length === 1 &&
+      op.text === 'Hello' &&
+      Math.abs(op.x - 50) < 1e-9 &&
+      Math.abs(op.y - (800 - 130)) < 1e-9 &&
+      Math.abs(op.size - 25.5) < 1e-9
+    );
+  })(),
+  JSON.stringify(ocr.wordsToTextLayer([{ text: 'H', bbox: { x0: 100, y0: 200, x1: 300, y1: 260 } }], 400, 800, 800, 1600)),
+);
+check('assetsHaveText detects text assets', ocr.assetsHaveText([{ kind: 'text', getText: () => 'hi ' }]) === true);
+check('assetsHaveText ignores whitespace-only', ocr.assetsHaveText([{ kind: 'text', getText: () => '  ' }]) === false);
+check('flattenWords traverses null-safe', ocr.flattenWords(null).length === 0 && ocr.flattenWords({ blocks: null }).length === 0);
+
+// fast path: a born-digital PDF with skip=on must finish without pdf.js/tesseract
+const ocrTarget = await makeSamplePdf(2, 'alpha');
+const ocrOut = await ocr.ocrPdf(ctx([ocrTarget], {
+  pages: '', dpi: 200, skipTextPages: true, output: 'both',
+}));
+check('ocr fast path produces pdf+txt', ocrOut.length === 2 && ocrOut[0].name === 'alpha-ocr.pdf' && ocrOut[1].name === 'alpha-ocr.txt', ocrOut.map((f) => f.name).join(','));
+const ocrDoc = await PDFDocument.load(new Uint8Array(await ocrOut[0].blob.arrayBuffer()));
+check('ocr fast path keeps page count', ocrDoc.getPageCount() === 2, `got ${ocrDoc.getPageCount()}`);
+const ocrTxt = await ocrOut[1].blob.text();
+check('ocr txt carries copied-page text', ocrTxt.includes('===== Page 1 =====') && ocrTxt.includes('alpha page 1'), ocrTxt.slice(0, 60));
+check('ocr output choice: txt only', (await ocr.ocrPdf(ctx([ocrTarget], { pages: '1', dpi: 200, skipTextPages: true, output: 'txt' }))).length === 1);
+check('ocr bad range rejected', await ocr.ocrPdf(ctx([ocrTarget], { pages: '99', dpi: 200, skipTextPages: true, output: 'both' })).catch((e) => e) instanceof Error);
+
 console.log(out.join('\n'));
 console.log(`\n${out.filter((l) => l.startsWith('PASS')).length}/${out.length} passed`);

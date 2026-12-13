@@ -3,10 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "predev": "node scripts/copy-pdf-worker.mjs",
+    "assets": "node scripts/copy-pdf-worker.mjs && node scripts/copy-tesseract-assets.mjs",
+    "predev": "npm run assets",
     "dev": "next dev",
-    "prebuild": "node scripts/copy-pdf-worker.mjs",
+    "prebuild": "npm run assets",
     "build": "next build",
+    "pretest": "npm run assets",
     "serve": "npx serve out",
     "og": "node scripts/generate-og.mjs",
     "test": "tsx scripts/smoke.mjs",
@@ -16,12 +18,14 @@
   "dependencies": {
     "@cantoo/pdf-lib": "^2.11.1",
     "@pdf-lib/fontkit": "^1.1.1",
+    "@tesseract.js-data/eng": "^1.0.0",
     "jszip": "^3.10.2",
     "lucide-react": "^1.91.0",
     "next": "15.5.29",
     "pdfjs-dist": "6.5.438",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",

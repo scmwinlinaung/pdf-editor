@@ -259,6 +259,50 @@ export const TOOLS: ToolConfig[] = [
     related: ['pdf-to-jpg', 'merge-pdf', 'compress-pdf'],
   },
   {
+    slug: 'ocr-pdf',
+    name: 'OCR PDF',
+    h1: 'Make a PDF searchable (OCR)',
+    tagline: 'Recognize text in scanned PDFs right in your browser — searchable, selectable, copyable.',
+    metaDescription:
+      'OCR PDF files online for free. Make scanned PDFs searchable with in-browser text recognition and download a searchable PDF or text file — no uploads.',
+    icon: 'scan-text',
+    category: 'convert',
+    accept: 'application/pdf',
+    extensions: ['.pdf'],
+    minFiles: 1,
+    maxFiles: 1,
+    maxFileMb: 100,
+    reorderable: false,
+    faqs: [
+      {
+        q: 'Is my document uploaded anywhere?',
+        a: 'No. OCR runs entirely inside your browser using an open-source recognition engine that this site serves itself — your file never leaves your device.',
+      },
+      {
+        q: 'Which languages can it recognize?',
+        a: 'English at launch. The engine and language model are downloaded once from this site and reused afterwards; more languages can be added later.',
+      },
+      {
+        q: 'How accurate is the recognition?',
+        a: 'Clean scans at 200–300 DPI are usually very accurate. Blurry photos, handwriting, and unusual fonts reduce accuracy — the text file lets you spot-check quickly.',
+      },
+      {
+        q: 'What does "searchable PDF" mean?',
+        a: 'The page keeps its original scanned look, with the recognized text embedded invisibly underneath. You can select, copy, and Ctrl+F search it like any digital PDF.',
+      },
+      {
+        q: 'Why is the output larger than my scan?',
+        a: 'Scanned pages are re-rendered as images at the chosen resolution, which can grow the file. Pages that already contain text are kept unchanged, so text PDFs barely grow.',
+      },
+    ],
+    howTo: [
+      'Select the scanned PDF you want to make searchable.',
+      'Pick the resolution and which pages to OCR.',
+      'Click Run OCR and download the searchable PDF or text file.',
+    ],
+    related: ['compress-pdf', 'edit-pdf', 'pdf-to-jpg'],
+  },
+  {
     slug: 'protect-pdf',
     name: 'Protect PDF',
     h1: 'Password-protect a PDF',

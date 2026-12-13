@@ -10,6 +10,7 @@ import {
   Minimize2,
   PenTool,
   Scissors,
+  ScanText,
   Stamp,
   type LucideIcon,
 } from 'lucide-react';
@@ -21,6 +22,7 @@ const ICONS: Record<string, LucideIcon> = {
   'minimize-2': Minimize2,
   image: ImageIcon,
   'file-image': FileImage,
+  'scan-text': ScanText,
   lock: Lock,
   'lock-open': LockOpen,
   'pen-tool': PenTool,

@@ -11,6 +11,7 @@ import { ToolIcon } from '@/components/layout/ToolIcon';
 // Tools a dropped PDF can be sent to from the homepage (single-PDF tools).
 const HANDOFF_SLUGS = [
   'edit-pdf',
+  'ocr-pdf',
   'sign-pdf',
   'organize-pdf',
   'compress-pdf',

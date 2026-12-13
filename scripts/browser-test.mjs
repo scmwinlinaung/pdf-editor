@@ -2,7 +2,8 @@
 // Verifies the real client pipeline: dropzone → processing → download.
 import { chromium } from 'playwright';
 import { PDFDocument, StandardFonts, rgb } from '@cantoo/pdf-lib';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
+import sharp from 'sharp';
 
 const BASE = 'http://localhost:4173';
 
@@ -30,6 +31,23 @@ const PNG_1PX = Buffer.from(
   await writeFile('/tmp/test-img.pdf', await doc.save());
 }
 await writeFile('/tmp/test-image.png', PNG_1PX);
+
+// "scanned" fixture: crisp synthetic text rendered as a full-page image
+// (canvas must fit the whole string — a clipped number fails recognition)
+{
+  const png = await sharp(
+    Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1400">
+         <rect width="1800" height="1400" fill="white"/>
+         <text x="100" y="300" font-family="DejaVu Sans" font-size="140" fill="black">SEARCHABLE 12345</text>
+       </svg>`,
+    ),
+  ).png().toBuffer();
+  const doc = await PDFDocument.create();
+  const img = await doc.embedPng(new Uint8Array(png));
+  doc.addPage([500, 700]).drawImage(img, { x: 0, y: 0, width: 500, height: 700 });
+  await writeFile('/tmp/test-scan.pdf', await doc.save());
+}
 
 // password-protected sample via the site's own engine path
 const d1 = await PDFDocument.load(await makePdf(1, 'Secret'));
@@ -264,6 +282,52 @@ async function canvasBox(page) {
   await page.getByRole('button', { name: 'Done' }).click();
   await page.getByText('Done!').waitFor({ timeout: 30000 });
   check('add image + rotate downloads', true);
+  await page.close();
+}
+
+// --- Test 7e: OCR fast path — born-digital PDF copies pages without any OCR ---
+{
+  const page = await newPage();
+  const outbound = [];
+  page.on('request', (req) => {
+    const url = new URL(req.url());
+    // the OCR engine must come from our own origin — never a CDN
+    if (url.origin !== BASE && /jsdelivr|unpkg|tessdata|npmcdn/.test(url.hostname)) outbound.push(url.hostname);
+  });
+  await page.goto(`${BASE}/ocr-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
+  await page.getByRole('button', { name: 'Run OCR' }).click();
+  await page.getByText('Done!').waitFor({ timeout: 60000 });
+  const txtDl = page.waitForEvent('download');
+  await page.locator('li', { hasText: 'test-a-ocr.txt' }).getByRole('button', { name: 'Download' }).click();
+  const dl = await txtDl;
+  const txt = await readFile(await dl.path(), 'utf8');
+  check('ocr fast path: txt download has copied text', txt.includes('Alpha 1'), txt.slice(0, 40));
+  check('ocr fast path: no CDN requests', outbound.length === 0, outbound.join(', ') || 'same-origin only');
+  await page.close();
+}
+
+// --- Test 7f: OCR real recognition — synthetic scan becomes searchable ---
+{
+  const page = await newPage();
+  const outbound = [];
+  page.on('request', (req) => {
+    const url = new URL(req.url());
+    if (url.origin !== BASE && /jsdelivr|unpkg|tessdata|npmcdn/.test(url.hostname)) outbound.push(url.hostname);
+  });
+  await page.goto(`${BASE}/ocr-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-scan.pdf');
+  // OCR every page: the fixture page has no text operators, but be explicit
+  await page.getByText('OCR every page').click();
+  await page.getByRole('button', { name: 'Run OCR' }).click();
+  await page.getByText('Done!').waitFor({ timeout: 120000 });
+  const txtDl = page.waitForEvent('download');
+  await page.locator('li', { hasText: 'test-scan-ocr.txt' }).getByRole('button', { name: 'Download' }).click();
+  const dl = await txtDl;
+  const txt = await readFile(await dl.path(), 'utf8');
+  // tesseract may split the line — require both tokens anywhere
+  check('ocr recognition: text recognized from scan', txt.includes('SEARCHABLE') && txt.includes('12345'), txt.slice(0, 60));
+  check('ocr recognition: no CDN requests', outbound.length === 0, outbound.join(', ') || 'same-origin only');
   await page.close();
 }
 

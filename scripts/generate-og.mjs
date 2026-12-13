@@ -26,6 +26,7 @@ const tools = {
   'compress-pdf': ['Compress PDF', 'Shrink file size, keep quality'],
   'pdf-to-jpg': ['PDF to JPG', 'Turn every page into an image'],
   'jpg-to-pdf': ['JPG to PDF', 'Combine images into one PDF'],
+  'ocr-pdf': ['OCR PDF', 'Make scanned PDFs searchable'],
   'protect-pdf': ['Protect PDF', 'Add a password with AES-256'],
   'unlock-pdf': ['Unlock PDF', 'Remove a password you know'],
   'sign-pdf': ['Sign PDF', 'Draw or type your signature'],

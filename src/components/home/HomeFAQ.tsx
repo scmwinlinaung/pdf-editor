@@ -16,7 +16,7 @@ const HOME_FAQS: Faq[] = [
   },
   {
     q: 'What can I do with PDF Editor Asia?',
-    a: 'Merge, split, and organize pages, compress file sizes, convert PDFs to images and back, add passwords or remove them, sign documents, edit text and images, add watermarks, and insert page numbers — twelve tools in total.',
+    a: 'Merge, split, and organize pages, compress file sizes, convert PDFs to images and back, add passwords or remove them, sign documents, edit text and images, add watermarks, insert page numbers, and make scanned PDFs searchable with OCR — thirteen tools in total.',
   },
   {
     q: 'Is it safe for confidential documents?',
