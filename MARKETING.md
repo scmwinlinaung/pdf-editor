@@ -1,0 +1,132 @@
+# Marketing content — pdfeditor.asia
+
+Copy/paste-ready posts for Facebook groups, Telegram, and other channels.
+Site: **https://pdfeditor.asia** — free, 13 tools, everything runs in the browser.
+
+---
+
+## 1. Launch post (Facebook groups, long) — English
+
+**Title: I built a free PDF toolbox that works 100% in your browser — no uploads, no signup 🙌**
+
+Hi everyone! Sharing something I've been working on: **pdfeditor.asia** — a completely free online PDF toolkit where **your files never leave your device**.
+
+Most "free" PDF sites upload your documents to their servers. This one doesn't — every tool runs entirely inside your browser. That means:
+
+✅ 100% free — no premium tier, no trial, no watermark on your files
+✅ No signup, no email, no installation
+✅ Private by design — safe even for contracts, IDs, and financial documents
+✅ Works on phone and desktop
+
+**13 tools included:**
+• Merge, Split & Organize pages
+• Compress (up to 90% smaller)
+• PDF ↔ JPG conversion
+• **OCR — make scanned PDFs searchable** (runs in your browser!)
+• Edit PDF — add text & images, edit existing text, replace/cover images, draw with the pencil, zoom & search
+• eSign — draw or type your signature
+• Watermark with live preview
+• Password protect / remove password
+• Page numbers
+
+No ads blocking the tools, no file size traps. Just open the site and drop your file:
+👉 https://pdfeditor.asia
+
+Feedback very welcome — tell me which tool you need most and I'll build it next!
+
+#PDF #pdftools #freeware #privacy #productivity
+
+---
+
+## 2. Short post (quick share / Telegram) — English
+
+Free PDF tools that never upload your files 📄✨
+Merge · Split · Compress · OCR · Edit · Sign · Protect — 13 tools, all inside your browser.
+No signup. No limits. 100% free.
+👉 https://pdfeditor.asia
+
+---
+
+## 3. Feature spotlight — OCR (English)
+
+**Scanned a document and now you can't search or copy the text? 📄🔍**
+
+Try **OCR on pdfeditor.asia** — it adds an invisible text layer to scanned PDFs, so Ctrl+F, copy-paste, and selection just work.
+
+Why it's different from other OCR sites:
+🔒 The OCR runs **inside your browser** — your scanned contract/ID/certificate is never uploaded anywhere
+🆓 Free & unlimited (other sites charge per page or limit you)
+🌐 English supported; more languages coming
+📄 Outputs a searchable PDF *and* a clean .txt file
+
+Just drop your scanned PDF → Run OCR → done.
+👉 https://pdfeditor.asia/ocr-pdf/
+
+---
+
+## 4. Feature spotlight — Edit PDF (English)
+
+**Need to fix a PDF without paying for Acrobat? ✏️**
+
+The editor on **pdfeditor.asia** now has a full toolbar:
+✏️ Add text boxes & type directly on the page
+🖱 Edit existing text (white-out & retype)
+🖼 Replace, cover, rotate, flip, or crop images
+✏️ Draw freehand with the pencil
+❌ Cross-out marks
+🔍 Search inside the document
+🔒 Zoom 50%–250%
+✍️ Insert your signature
+↩️ Undo/redo everything
+
+And yes — it's free, no signup, and your file never leaves your browser.
+👉 https://pdfeditor.asia/edit-pdf/
+
+---
+
+## 5. Launch post — Burmese (မြန်မာလို)
+
+**အားလုံးအတွက် အခမဲ့ PDF ကိရိယာများ — ဖိုင်တွေ သင့်စက်ထဲမှာပဲ လုပ်ဆောင်ပါတယ် 🙌**
+
+အားလုံးမင်္ဂလာသင်းချစ်သူငယ်ချင်းတို့ရေ — ကျွန်တော်/ကျမ လုပ်ထားတဲ့ **pdfeditor.asia** ကို မျှဝေချင်ပါတယ်။ အွန်လိုင်း PDF ကိရိယာတွေ အများစုက သင့်ဖိုင်တွေကို server တွေဆီ တင်ကြတယ်။ ဒီဆိုက်ကတော့ **မတင်ပါဘူး** — အားလုံးကို သင့် browser ထဲမှာပဲ လုပ်ဆောင်တယ်။
+
+✅ အခမဲ့ အပြည့်အစုံ — premium ဆိုတာမရှိ၊ ရေတံခါးမရှိ
+✅ Account မလို၊ email မလို၊ install မလို
+✅ ကိုယ်ရေးအကြောင်းဖိုင်တွေ၊ contract တွေအတွက်ပါ စိတ်ချလုံခြုံ
+✅ ဖုန်းနဲ့ရေ desktop နဲ့ရေ ရမယ်
+
+**ကိရိယာ ၁၃ ခုပါဝင်:**
+• PDF တွေကို ပေါင်းတာ၊ ခွဲတာ၊ စာမျက်နှာ စီစဉ်တာ
+• ဖိုင်ဆိုဒ် ၉၀% အထိ ချုံ့တာ
+• PDF ↔ JPG ပြောင်းတာ
+• **OCR — scan ထားတဲ့ PDF ကို ရှာဖွေနိုင်အောင် လုပ်ပေးတာ** (browser ထဲမှာပဲ)
+• PDF တည်းဖြန်း — စာသား၊ ပုံ ထည့်တာ၊ ပုံတွေ အစားထိုးတာ၊ ပင်န်ဆွဲတာ
+• လက်မှတ်ထိုးတာ
+• Watermark ထိုးတာ
+• Password ထည့်တာ/ဖြုတ်တာ
+• စာမျက်နှာ နံပါတ် ထည့်တာ
+
+👉 https://pdfeditor.asia
+
+သုံးပြီးရင် comment မှာ ပြောပေးပါ — ဘယ် tool အများဆုံး လိုအပ်တာလဲ ဆိုတာအပြောက်အမြင် နောက်ထပ် တည်ဆောက်ပေးနိုင်အောင်ပါ။
+
+#PDF #မြန်မာ #အခမဲ့ #နည်းပညာ
+
+---
+
+## 6. Short post — Burmese (မြန်မာလို)
+
+PDF ဖိုင်တွေကို **upload မလုပ်တဲ့** အခမဲ့ tool တွေ 📄✨
+ပေါင်း · ခွဲ · ချုံ့ · OCR · တည်းဖြန်း · လက်မှတ် · Password — အားလုံး ၁၃ ခု၊ browser ထဲမှာပဲ။
+Account မလို။ အကန့်အသတ်မရှိ။ အခမဲ့။
+👉 https://pdfeditor.asia
+
+---
+
+## 7. Suggested channels & posting tips
+
+- **Facebook groups**: tech/Myanmar digital groups, freelancers, office-worker productivity groups, university groups. Post the launch post (1) once, then feature spotlights (3/4) a week apart — groups often flag repeated identical links as spam, so vary the text and lead with a real use-case story each time.
+- **Telegram channels**: use the short versions (2/6).
+- **Reddit**: r/pdf, r/software, r/InternetIsBeautiful — use the launch post but lead with the privacy story; Reddit dislikes pure marketing, so mention you built it and invite feedback.
+- **Twitter/X / Threads**: split the launch post into a thread — one tweet per tool with a screenshot/GIF.
+- **Best performing asset you can add**: a 15-second screen recording (drop a scanned PDF into OCR → Ctrl+F finds text). Post it with spotlight #3.

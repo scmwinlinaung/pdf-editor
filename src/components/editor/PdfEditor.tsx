@@ -683,7 +683,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
   // --- drag & resize (pointer events, positions in fractions) ---
   const dragRef = useRef<{
     id: string;
-    kind: 'move' | 'resize';
+    kind: 'move' | 'resize' | 'resize-e' | 'resize-s';
     startX: number;
     startY: number;
     origX: number;
@@ -692,16 +692,24 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
     origH: number;
     aspect: number;
     rect: boolean;
+    /** image was stretched (explicit hFrac) — corner handle scales both axes */
+    stretched?: boolean;
     /** set for ink items — the whole stroke translates */
     origPoints?: Array<{ xFrac: number; yFrac: number }>;
   } | null>(null);
 
-  function onItemPointerDown(e: React.PointerEvent, item: EditorItem, kind: 'move' | 'resize') {
+  function onItemPointerDown(e: React.PointerEvent, item: EditorItem, kind: 'move' | 'resize' | 'resize-e' | 'resize-s') {
     if (croppingId || tool === 'draw') return; // gesture modes own the pointer
     e.preventDefault();
     e.stopPropagation();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     snapshot();
+    const isImage = item.type === 'image';
+    // stretching an aspect-locked image locks its current height for the gesture
+    const stretched = isImage && (item.hFrac !== undefined || kind === 'resize-e' || kind === 'resize-s');
+    if (isImage && item.hFrac === undefined && (kind === 'resize-e' || kind === 'resize-s')) {
+      updateItem(item.id, { hFrac: itemHFrac(item) });
+    }
     dragRef.current = {
       id: item.id,
       kind,
@@ -715,9 +723,10 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
           : item.type === 'text'
             ? (item.wFrac ?? 0.4)
             : 0,
-      origH: item.type === 'rect' ? item.hFrac : 0,
+      origH: isImage ? itemHFrac(item) : item.type === 'rect' ? item.hFrac : 0,
       aspect: item.type === 'image' ? item.aspect : 1,
       rect: item.type === 'rect',
+      stretched: isImage ? stretched : undefined,
       origPoints: item.type === 'ink' ? item.points : undefined,
     };
     setSelectedId(item.id);
@@ -750,6 +759,27 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
         wFrac: Math.min(Math.max(drag.origW + dx, 0.02), 1),
         hFrac: Math.min(Math.max(drag.origH + dy, 0.005), 1),
       });
+    } else if (drag.kind === 'resize-e') {
+      // width-only stretch (image)
+      const dx = (e.clientX - drag.startX) / display.w;
+      updateItem(drag.id, {
+        wFrac: Math.min(Math.max(drag.origW + dx, 0.04), 1),
+      });
+    } else if (drag.kind === 'resize-s') {
+      // height-only stretch (image)
+      const dy = (e.clientY - drag.startY) / display.h;
+      updateItem(drag.id, {
+        hFrac: Math.min(Math.max(drag.origH + dy, 0.01), 1),
+      } as Partial<EditorItem>);
+    } else if (drag.kind === 'resize' && drag.stretched) {
+      // corner on a stretched image scales the whole box proportionally
+      const dx = (e.clientX - drag.startX) / display.w;
+      const newW = Math.min(Math.max(drag.origW + dx, 0.04), 1);
+      const ratio = newW / Math.max(drag.origW, 1e-6);
+      updateItem(drag.id, {
+        wFrac: newW,
+        hFrac: Math.min(Math.max(drag.origH * ratio, 0.01), 1),
+      } as Partial<EditorItem>);
     } else {
       const dx = (e.clientX - drag.startX) / display.w;
       updateItem(drag.id, {
@@ -1025,8 +1055,10 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
 
   // --- transforms for placed image items (baked into the raster) ---
 
-  /** Item height as a fraction of page height. */
+  /** Item box height as a fraction of page height (explicit when stretched,
+   * derived from aspect otherwise). */
   function itemHFrac(item: EditorImageItem): number {
+    if (item.hFrac !== undefined) return item.hFrac;
     if (!display) return item.wFrac * item.aspect;
     return item.wFrac * item.aspect * (display.w / display.h);
   }
@@ -1040,12 +1072,15 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
       const patch: Partial<EditorImageItem> = {};
       if (kind === 'rotate-l' || kind === 'rotate-r') {
         baked = await rotateImage(sel.src, kind === 'rotate-l' ? -1 : 1);
-        // box swaps around the fixed visual center
-        const wFrac2 = sel.wFrac * sel.aspect;
-        const hFrac2 = sel.wFrac * (display ? display.w / display.h : 1);
+        // box swaps around the fixed visual center — works stretched or aspect-locked
+        const dwDh = display ? display.w / display.h : 1;
+        const effH = itemHFrac(sel);
+        const wFrac2 = effH / dwDh;
+        const hFrac2 = sel.wFrac * dwDh;
         patch.wFrac = wFrac2;
+        if (sel.hFrac !== undefined) patch.hFrac = hFrac2;
         patch.xFrac = sel.xFrac + sel.wFrac / 2 - wFrac2 / 2;
-        patch.yFrac = sel.yFrac + itemHFrac(sel) / 2 - hFrac2 / 2;
+        patch.yFrac = sel.yFrac + effH / 2 - hFrac2 / 2;
       } else {
         baked = await flipImage(sel.src, kind === 'flip-h' ? 'h' : 'v');
       }
@@ -1098,6 +1133,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
         yFrac: sel.yFrac + cr.t * itemHFrac(sel),
         wFrac: wFrac2,
       };
+      if (sel.hFrac !== undefined) patch.hFrac = itemHFrac(sel) * (cr.b - cr.t);
       commit(items.map((it) => (it.id === sel.id ? ({ ...it, ...patch } as EditorItem) : it)));
       cancelCrop();
     } catch {
@@ -1649,6 +1685,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                               left: `${item.xFrac * 100}%`,
                               top: `${item.yFrac * 100}%`,
                               width: `${item.wFrac * 100}%`,
+                              height: item.type === 'image' && item.hFrac !== undefined ? `${item.hFrac * 100}%` : undefined,
                             }
                   }
                 >
@@ -1656,7 +1693,12 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                     <>
                       {item.type === 'image' ? (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={item.src} alt="Placed item" className="pointer-events-none w-full" draggable={false} />
+                        <img
+                          src={item.src}
+                          alt="Placed item"
+                          className={`pointer-events-none ${item.hFrac !== undefined ? 'h-full w-full' : 'w-full'}`}
+                          draggable={false}
+                        />
                       ) : item.type === 'rect' ? null : item.type === 'ink' ? (
                         <svg
                           className="pointer-events-none h-full w-full"
@@ -1683,13 +1725,33 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                     </>
                   )}
                   {selectedId === item.id && item.type !== 'ink' && (
-                    <span
-                      role="button"
-                      aria-label="Resize"
-                      tabIndex={0}
-                      onPointerDown={(e) => onItemPointerDown(e, item, 'resize')}
-                      className="absolute -bottom-2 -right-2 h-5 w-5 cursor-se-resize rounded-full border-2 border-white bg-brand-600 shadow"
-                    />
+                    <>
+                      <span
+                        role="button"
+                        aria-label="Resize"
+                        tabIndex={0}
+                        onPointerDown={(e) => onItemPointerDown(e, item, 'resize')}
+                        className="absolute -bottom-2 -right-2 h-5 w-5 cursor-se-resize rounded-full border-2 border-white bg-brand-600 shadow"
+                      />
+                      {item.type === 'image' && (
+                        <>
+                          <span
+                            role="button"
+                            aria-label="Resize width"
+                            tabIndex={0}
+                            onPointerDown={(e) => onItemPointerDown(e, item, 'resize-e')}
+                            className="absolute -right-2 top-1/2 h-5 w-5 -translate-y-1/2 cursor-ew-resize rounded-full border-2 border-white bg-brand-600 shadow"
+                          />
+                          <span
+                            role="button"
+                            aria-label="Resize height"
+                            tabIndex={0}
+                            onPointerDown={(e) => onItemPointerDown(e, item, 'resize-s')}
+                            className="absolute -bottom-2 left-1/2 h-5 w-5 -translate-x-1/2 cursor-ns-resize rounded-full border-2 border-white bg-brand-600 shadow"
+                          />
+                        </>
+                      )}
+                    </>
                   )}
                 </div>
               );
@@ -1974,7 +2036,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
               Crop
             </Button>
           </div>
-          <p className="mt-2 text-xs text-slate-400">Drag to move · blue handle to resize · Duplicate/Delete in the toolbar.</p>
+          <p className="mt-2 text-xs text-slate-400">Drag to move · corner handle keeps the shape · side handles stretch width/height.</p>
         </div>
       )}
 

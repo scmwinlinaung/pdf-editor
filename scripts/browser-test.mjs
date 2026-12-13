@@ -407,6 +407,39 @@ async function canvasBox(page) {
   await page.close();
 }
 
+// --- Test 7k: image stretch — width handle grows the box, height unchanged ---
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/edit-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
+  const addImage = page.locator('label', { hasText: 'Add Image' });
+  await addImage.waitFor({ timeout: 30000 });
+  await addImage.locator('input[type=file]').setInputFiles('/tmp/test-image.png');
+  await page.getByText(/Tap anywhere on the page to place your/).waitFor({ timeout: 15000 });
+  const canvas = page.locator('canvas').first();
+  const box = await canvasBox(page);
+  await page.mouse.click(box.x + box.width * 0.15, box.y + box.height * 0.25);
+  await page.getByText('Image options').waitFor({ timeout: 10000 });
+  const img = page.locator('img[alt="Placed item"]');
+  const before = await img.boundingBox();
+  const handle = page.getByRole('button', { name: 'Resize width', exact: true });
+  await handle.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(200);
+  const hb = await handle.boundingBox();
+  await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(hb.x + hb.width / 2 + box.width * 0.15, hb.y + hb.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  const after = await img.boundingBox();
+  check('stretch: width grew', after.width > before.width * 1.1, `${Math.round(before.width)} → ${Math.round(after.width)}`);
+  check('stretch: height unchanged', Math.abs(after.height - before.height) < 2, `${Math.round(before.height)} → ${Math.round(after.height)}`);
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByText('Done!').waitFor({ timeout: 30000 });
+  check('stretched image downloads', true);
+  await page.close();
+}
+
 // --- Test 8: protected pdf on merge → error links to unlock ---
 {
   const page = await newPage();

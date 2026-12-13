@@ -51,6 +51,10 @@ export interface EditorImageItem {
   yFrac: number;
   /** width as a fraction of page width */
   wFrac: number;
+  /** explicit box height as a fraction of page height — set when the user
+   * stretches the image away from its natural aspect ratio; when absent the
+   * height derives from `aspect` */
+  hFrac?: number;
   /** natural aspect ratio h/w of the source image */
   aspect: number;
   src: string; // data URL (png or jpeg)
@@ -199,7 +203,8 @@ export async function annotatePdf({ files, options, report, signal }: ToolContex
         const image = embedded.get(item.id);
         if (!image) continue;
         const wPt = item.wFrac * pageW;
-        const hPt = wPt * item.aspect;
+        // stretched images carry an explicit height; otherwise aspect rules
+        const hPt = item.hFrac !== undefined ? item.hFrac * pageH : wPt * item.aspect;
         page.drawImage(image, {
           x: xPt,
           y: Math.max(pageH - yTopPt - hPt, 0),

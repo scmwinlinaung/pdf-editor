@@ -222,5 +222,20 @@ const graphics = inkAssets.filter((as) => as.kind === 'graphics');
 check('ink burned as vector graphics', graphics.length > 0, `graphics assets: ${graphics.length}`);
 check('ink svg content non-empty', graphics.some((g) => (g.getSvg?.() ?? '').includes('<')), `${graphics.length} assets`);
 
+// 13. stretched image burn (explicit hFrac overrides aspect)
+const stOut = await annotatePdf(ctx([a], {
+  items: [
+    { id: 's1', type: 'image', pageIndex: 0, xFrac: 0.1, yFrac: 0.1, wFrac: 0.5, hFrac: 0.2, aspect: 1, src: `data:image/png;base64,${PNG_1PX.toString('base64')}` },
+  ],
+  outputSuffix: 'edited',
+}));
+const sdoc = await PDFDocument.load(new Uint8Array(await stOut[0].blob.arrayBuffer()));
+const sImgs = (await sdoc.getPage(0).extractContents()).filter((as) => as.kind === 'image');
+check(
+  'stretched image burns with explicit height',
+  sImgs.length === 1 && Math.abs(sImgs[0].drawHeight - 0.2 * 841.89) < 0.01 && Math.abs(sImgs[0].drawWidth - 0.5 * 595.28) < 0.01,
+  JSON.stringify(sImgs.map((im) => ({ w: im.drawWidth, h: im.drawHeight }))),
+);
+
 console.log(out.join('\n'));
 console.log(`\n${out.filter((l) => l.startsWith('PASS')).length}/${out.length} passed`);
