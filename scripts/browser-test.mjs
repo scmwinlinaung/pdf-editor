@@ -18,6 +18,19 @@ async function makePdf(pages, name) {
 await writeFile('/tmp/test-a.pdf', await makePdf(3, 'Alpha'));
 await writeFile('/tmp/test-b.pdf', await makePdf(2, 'Beta'));
 
+// sample with an embedded image for the Edit Images flow (1px PNG scaled up)
+const PNG_1PX = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+);
+{
+  const doc = await PDFDocument.create();
+  const img = await doc.embedPng(new Uint8Array(PNG_1PX));
+  doc.addPage([500, 700]).drawImage(img, { x: 100, y: 200, width: 150, height: 75 });
+  await writeFile('/tmp/test-img.pdf', await doc.save());
+}
+await writeFile('/tmp/test-image.png', PNG_1PX);
+
 // password-protected sample via the site's own engine path
 const d1 = await PDFDocument.load(await makePdf(1, 'Secret'));
 d1.encrypt({ userPassword: 'letmein', ownerPassword: 'letmein' });
@@ -36,7 +49,7 @@ const context = await browser.newContext({ acceptDownloads: true });
 await context.addInitScript(() => {
   localStorage.setItem(
     'pdfeditor-consent',
-    JSON.stringify({ personalizedAds: true, ts: Date.now(), version: 1 }),
+    JSON.stringify({ personalizedAds: true, analytics: true, ts: Date.now(), version: 2 }),
   );
 });
 const errors = [];
@@ -48,6 +61,20 @@ async function newPage() {
   });
   page.on('pageerror', (err) => errors.push(`${page.url()}: ${err.message}`));
   return page;
+}
+
+/** Canvas bounding box, waiting until the render loop stops resizing it. */
+async function canvasBox(page) {
+  const canvas = page.locator('canvas').first();
+  let prevSig = null;
+  for (let i = 0; i < 20; i++) {
+    const b = await canvas.boundingBox();
+    const sig = b ? `${Math.round(b.width)}x${Math.round(b.height)}` : '';
+    if (sig && sig === prevSig) return b;
+    prevSig = sig;
+    await page.waitForTimeout(200);
+  }
+  return canvas.boundingBox();
 }
 
 // --- Test 1: merge end-to-end ---
@@ -159,8 +186,10 @@ async function newPage() {
   // placing mode: hint appears, signature follows the next tap
   await page.getByText(/Tap anywhere on the page to place your signature/).waitFor({ timeout: 15000 });
   const canvas = page.locator('canvas').first();
-  const box = await canvas.boundingBox();
-  await page.mouse.click(box.x + box.width * 0.7, box.y + box.height * 0.3);
+  const box = await canvasBox(page);
+  // 75% x: clear of the pending ghost (x 30–70%); 15% y: only the top of the
+  // canvas is visible — the selected item's options panel takes the lower area
+  await page.mouse.click(box.x + box.width * 0.75, box.y + box.height * 0.15);
   // signature center should sit at the tap point (70% of page width)
   const imgBox = await page.locator('img[alt="Placed item"]').boundingBox();
   const relX = (imgBox.x + imgBox.width / 2 - box.x) / box.width;
@@ -193,6 +222,48 @@ async function newPage() {
   await page.getByRole('button', { name: 'Done' }).click();
   await page.getByText('Done!').waitFor({ timeout: 30000 });
   check('edited PDF downloads', true);
+  await page.close();
+}
+
+// --- Test 7c: edit images — detect embedded image, cover it ---
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/edit-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-img.pdf');
+  await page.getByRole('button', { name: 'Edit Images' }).waitFor({ timeout: 30000 });
+  await page.getByRole('button', { name: 'Edit Images' }).click();
+  // extraction → hover-highlight box for the embedded image
+  const span = page.getByRole('button', { name: 'Existing image 1' });
+  await span.waitFor({ timeout: 15000 });
+  await span.click();
+  await page.getByRole('button', { name: 'Cover' }).click();
+  await page.getByText('White-out box').waitFor({ timeout: 10000 }); // cover rect selected
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByText('Done!').waitFor({ timeout: 30000 });
+  check('edit images: cover burned and downloads', true);
+  await page.close();
+}
+
+// --- Test 7d: add image, then rotate it (canvas bake path) ---
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/edit-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
+  const addImage = page.locator('label', { hasText: 'Add Image' });
+  await addImage.waitFor({ timeout: 30000 });
+  await addImage.locator('input[type=file]').setInputFiles('/tmp/test-image.png');
+  await page.getByText(/Tap anywhere on the page to place your/).waitFor({ timeout: 15000 });
+  const canvas = page.locator('canvas').first();
+  const box = await canvasBox(page);
+  // tap outside the pending item's default box (x 30–70%, y 40%+) and above
+  // the fold (viewport-relative click) so the canvas gets the click
+  await page.mouse.click(box.x + box.width * 0.15, box.y + box.height * 0.25);
+  await page.getByText('Image options').waitFor({ timeout: 10000 });
+  await page.getByRole('button', { name: 'Rotate right' }).click();
+  await page.waitForTimeout(500); // bake + commit
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByText('Done!').waitFor({ timeout: 30000 });
+  check('add image + rotate downloads', true);
   await page.close();
 }
 

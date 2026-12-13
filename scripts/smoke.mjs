@@ -121,5 +121,41 @@ check('ranges: reversed rejected', parsePageRanges('5-2', 10).error !== undefine
 check('ranges: "all"', parsePageRanges('all', 4).pages.length === 4);
 check('ranges: mixed "2,4-5"', JSON.stringify(parsePageRanges('2,4-5', 10).pages) === JSON.stringify([1, 3, 4]));
 
+// 9. image spans (Edit Images detection mapping)
+const { toImageSpan } = await import('../src/lib/tools/imageSpans.ts');
+const imgDoc = await PDFDocument.create();
+const pngImg = await imgDoc.embedPng(PNG_1PX);
+const imgPage = imgDoc.addPage([595.28, 841.89]);
+imgPage.drawImage(pngImg, { x: 100, y: 200, width: 150, height: 75 });
+const imgPdf = await loadPdf(new Uint8Array(await imgDoc.save()));
+const imgAssets = (await imgPdf.getPage(0).extractContents()).filter((as) => as.kind === 'image');
+check('extractContents found the drawn image', imgAssets.length === 1, `got ${imgAssets.length}`);
+const span = toImageSpan(imgAssets[0], 595.28, 841.89);
+check(
+  'toImageSpan maps page fractions',
+  !!span &&
+    Math.abs(span.xFrac - 100 / 595.28) < 1e-6 &&
+    Math.abs(span.yFrac - (1 - 275 / 841.89)) < 1e-6 &&
+    Math.abs(span.wFrac - 150 / 595.28) < 1e-6 &&
+    Math.abs(span.hFrac - 75 / 841.89) < 1e-6 &&
+    span.mime === 'image/png',
+  JSON.stringify(span),
+);
+// flipped-Y repair: generators painting `cm w 0 0 -h x y+h` report y as the TOP
+const flippedFixed = toImageSpan(
+  { x: 0, y: 841.89, width: 100, height: 100, drawWidth: 595.28, drawHeight: 841.89, mimeType: 'image/jpeg' },
+  595.28,
+  841.89,
+);
+check(
+  'toImageSpan repairs flipped-Y full-page image',
+  !!flippedFixed && Math.abs(flippedFixed.yFrac) < 1e-6 && Math.abs(flippedFixed.hFrac - 1) < 1e-6,
+  JSON.stringify(flippedFixed),
+);
+check(
+  'toImageSpan rejects off-page asset',
+  toImageSpan({ x: -5000, y: 0, width: 10, height: 10, drawWidth: 10, drawHeight: 10, mimeType: 'image/png' }, 595.28, 841.89) === null,
+);
+
 console.log(out.join('\n'));
 console.log(`\n${out.filter((l) => l.startsWith('PASS')).length}/${out.length} passed`);

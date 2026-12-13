@@ -384,7 +384,7 @@ export const TOOLS: ToolConfig[] = [
     h1: 'Edit PDF files online',
     tagline: 'Add text and images to your PDF exactly where you need them.',
     metaDescription:
-      'Edit PDF files online for free. Add text boxes and images anywhere on the page and download the result — private, in-browser PDF editing.',
+      'Edit PDF files online for free. Add text and images, replace or cover existing pictures, and download the result — private, in-browser PDF editing.',
     icon: 'file-pen',
     category: 'edit',
     accept: 'application/pdf',
@@ -396,7 +396,11 @@ export const TOOLS: ToolConfig[] = [
     faqs: [
       {
         q: 'What can I edit in a PDF?',
-        a: 'You can add new text boxes and insert images anywhere on any page, then resize and reposition them freely. Editing existing embedded text is not supported — for that, export a new document from the source app.',
+        a: 'Add text boxes and images anywhere on any page, then resize and reposition them freely. You can also click existing text to white it out and retype it, and use Edit Images to replace, cover, rotate, flip, or crop pictures already on the page.',
+      },
+      {
+        q: 'Can I replace or delete an image in the PDF?',
+        a: 'Yes — open Edit Images and click any picture on the page. Replace swaps it for an uploaded image; Cover paints a background-matched box over it. Like the white-out text flow, edits burn as overlay content, so the original pixels stay underneath the cover rather than being deleted from the file.',
       },
       {
         q: 'Can I add notes to a scanned form?',
@@ -413,7 +417,7 @@ export const TOOLS: ToolConfig[] = [
     ],
     howTo: [
       'Select the PDF you want to edit.',
-      'Click on the page to add text, or insert images, then drag them into place.',
+      'Click on the page to add text or images, or use Edit Text / Edit Images to change what is already there.',
       'Click Download to save your edited PDF.',
     ],
     related: ['sign-pdf', 'watermark-pdf', 'page-numbers'],

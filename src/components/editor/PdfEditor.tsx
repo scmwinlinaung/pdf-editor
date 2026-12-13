@@ -8,19 +8,28 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Crop,
   Eraser,
+  FlipHorizontal,
+  FlipVertical,
   Image as ImageIcon,
+  Images,
   Move,
   MousePointerClick,
   PenLine,
   Redo2,
+  RotateCcw,
+  RotateCw,
   Trash2,
   Type,
   Undo2,
 } from 'lucide-react';
 import { getPdfJs } from '@/lib/pdf/pdfjs';
+import { loadPdf } from '@/lib/pdf/pdfLib';
 import { fileToUint8Array } from '@/lib/files';
-import type { EditorItem } from '@/lib/tools/annotate';
+import type { EditorImageItem, EditorItem, EditorRectItem } from '@/lib/tools/annotate';
+import { toImageSpan, type ImageSpan } from '@/lib/tools/imageSpans';
+import { cropImage, flipImage, loadImage, rotateImage, sampleCoverColor } from '@/lib/tools/imageTransforms';
 import { SignaturePad } from './SignaturePad';
 import { Button, Range } from '@/components/ui';
 
@@ -54,6 +63,14 @@ interface TextSpan {
   fontSizeFrac: number;
 }
 
+/** Crop window as normalized edges (0..1) of the item box, top-left origin. */
+interface CropEdges {
+  l: number;
+  t: number;
+  r: number;
+  b: number;
+}
+
 /**
  * pdfmaster-style editor: comprehensive toolbar, page thumbnail sidebar,
  * rendered canvas with draggable/resizable items, click-to-edit existing
@@ -69,12 +86,24 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
   const [placingId, setPlacingId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [signPadOpen, setSignPadOpen] = useState(false);
-  const [tool, setTool] = useState<'move' | 'edittext'>('move');
+  const [tool, setTool] = useState<'move' | 'edittext' | 'editimages'>('move');
   const [textSpans, setTextSpans] = useState<TextSpan[] | null>(null);
   const [thumbs, setThumbs] = useState<Record<number, string>>({});
+  // Edit Images mode: detected existing-image boxes + crop gesture state
+  const [imageSpans, setImageSpans] = useState<ImageSpan[] | null>(null);
+  const [spanError, setSpanError] = useState(false);
+  const [selectedSpanIdx, setSelectedSpanIdx] = useState<number | null>(null);
+  const [croppingId, setCroppingId] = useState<string | null>(null);
+  const [cropRect, setCropRect] = useState<CropEdges | null>(null);
+  const [transformBusy, setTransformBusy] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [wrapperW, setWrapperW] = useState(0);
+  const cropBoxRef = useRef<HTMLDivElement>(null);
+  const cropDragRef = useRef<{ corner: 'nw' | 'ne' | 'sw' | 'se' } | null>(null);
+  const pdfLibDocRef = useRef<Awaited<ReturnType<typeof loadPdf>> | null>(null);
+  const spansCacheRef = useRef<Map<number, ImageSpan[]>>(new Map());
+  const spanUrlsRef = useRef<string[]>([]);
 
   // undo/redo history
   const pastRef = useRef<EditorItem[][]>([]);
@@ -299,6 +328,91 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
     };
   }, [tool, doc, pageIdx]);
 
+  // Edit Images mode teardown — revoke preview URLs and drop per-page caches
+  const exitImageMode = useCallback(() => {
+    for (const u of spanUrlsRef.current) URL.revokeObjectURL(u);
+    spanUrlsRef.current = [];
+    spansCacheRef.current.clear();
+    setImageSpans(null);
+    setSelectedSpanIdx(null);
+    setSpanError(false);
+  }, []);
+
+  useEffect(() => {
+    if (tool !== 'editimages') exitImageMode();
+    return exitImageMode; // also on unmount
+  }, [tool, exitImageMode]);
+
+  // a new document invalidates all cached spans and their previews
+  useEffect(() => {
+    for (const u of spanUrlsRef.current) URL.revokeObjectURL(u);
+    spanUrlsRef.current = [];
+    spansCacheRef.current.clear();
+    pdfLibDocRef.current = null;
+    setImageSpans(null);
+    setSelectedSpanIdx(null);
+  }, [doc]);
+
+  // extract clickable existing-image boxes when Edit Images mode is active
+  useEffect(() => {
+    if (tool !== 'editimages' || !doc) {
+      setImageSpans(null);
+      setSelectedSpanIdx(null);
+      return;
+    }
+    const cached = spansCacheRef.current.get(pageIdx);
+    if (cached) {
+      setSpanError(false);
+      setImageSpans(cached);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        if (!pdfLibDocRef.current) {
+          pdfLibDocRef.current = await loadPdf(await fileToUint8Array(file));
+        }
+        const page = await pdfLibDocRef.current.getPage(pageIdx); // pdf-lib pages are 0-indexed
+        const { width: pageW, height: pageH } = page.getSize();
+        const spans: ImageSpan[] = [];
+        const urls: string[] = [];
+        for (const asset of page.extractContents()) {
+          if (asset.kind !== 'image') continue;
+          const span = toImageSpan(asset, pageW, pageH);
+          if (!span) continue;
+          try {
+            const bytes = asset.getBytes();
+            if (bytes && bytes.byteLength > 0 && bytes.byteLength <= 8 * 1024 * 1024) {
+              // getBytes() returns a fresh copy, so its buffer is the whole array
+              const url = URL.createObjectURL(new Blob([bytes.buffer as ArrayBuffer], { type: span.mime }));
+              span.previewUrl = url;
+              urls.push(url);
+            }
+          } catch {
+            // preview is optional — unsupported color spaces return no bytes
+          }
+          spans.push(span);
+        }
+        if (cancelled) {
+          for (const u of urls) URL.revokeObjectURL(u);
+          return;
+        }
+        spansCacheRef.current.set(pageIdx, spans);
+        spanUrlsRef.current.push(...urls);
+        setSpanError(false);
+        setImageSpans(spans);
+      } catch {
+        if (!cancelled) {
+          setSpanError(true);
+          setImageSpans(null);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [tool, doc, pageIdx, file]);
+
   const pageItems = items.filter((it) => it.pageIndex === pageIdx);
 
   /** Create a white-backed, pre-filled text item over existing text. */
@@ -337,6 +451,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
   } | null>(null);
 
   function onItemPointerDown(e: React.PointerEvent, item: EditorItem, kind: 'move' | 'resize') {
+    if (croppingId) return; // the crop gesture owns the pointer
     e.preventDefault();
     e.stopPropagation();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -410,6 +525,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
       return;
     }
     setSelectedId(null);
+    setSelectedSpanIdx(null);
   }
 
   // --- item factories ---
@@ -510,6 +626,181 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
     img.src = dataUrl;
   }
 
+  // --- existing-image editing (Edit Images mode) ---
+
+  /** Cover rect over a detected image, filled with a sampled background guess. */
+  function spanRect(span: ImageSpan): EditorRectItem {
+    return {
+      id: nextId(),
+      type: 'rect',
+      pageIndex: pageIdx,
+      xFrac: span.xFrac,
+      yFrac: span.yFrac,
+      wFrac: span.wFrac,
+      hFrac: span.hFrac,
+      color: sampleCoverColor(canvasRef.current, {
+        x0: span.xFrac,
+        y0: span.yFrac,
+        x1: span.xFrac + span.wFrac,
+        y1: span.yFrac + span.hFrac,
+      }),
+    };
+  }
+
+  function coverSpan(span: ImageSpan) {
+    const rect = spanRect(span);
+    commit([...items, rect]);
+    setSelectedId(rect.id);
+    setSelectedSpanIdx(null);
+  }
+
+  /** Swap a detected image: cover the original, place the upload inside its box. */
+  function replaceSpan(span: ImageSpan, imageFile: File) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const src = String(reader.result);
+      const img = new Image();
+      img.onload = () => {
+        if (!display) return;
+        const aspect = img.naturalHeight / Math.max(img.naturalWidth, 1);
+        // fit the replacement inside the old image's box, centered
+        const bw = span.wFrac * display.w;
+        const bh = span.hFrac * display.h;
+        const w = Math.min(bw, bh / aspect);
+        const item: EditorImageItem = {
+          id: nextId(),
+          type: 'image',
+          pageIndex: pageIdx,
+          xFrac: span.xFrac + (bw - w) / 2 / display.w,
+          yFrac: span.yFrac + (bh - w * aspect) / 2 / display.h,
+          wFrac: w / display.w,
+          aspect,
+          src,
+        };
+        commit([...items, spanRect(span), item]);
+        setSelectedId(item.id);
+        setSelectedSpanIdx(null);
+      };
+      img.src = src;
+    };
+    reader.readAsDataURL(imageFile);
+  }
+
+  // --- transforms for placed image items (baked into the raster) ---
+
+  /** Item height as a fraction of page height. */
+  function itemHFrac(item: EditorImageItem): number {
+    if (!display) return item.wFrac * item.aspect;
+    return item.wFrac * item.aspect * (display.w / display.h);
+  }
+
+  async function transformSelectedImage(kind: 'rotate-l' | 'rotate-r' | 'flip-h' | 'flip-v') {
+    const sel = items.find((it) => it.id === selectedId);
+    if (!sel || sel.type !== 'image' || transformBusy) return;
+    setTransformBusy(true);
+    try {
+      let baked: Awaited<ReturnType<typeof rotateImage>>;
+      const patch: Partial<EditorImageItem> = {};
+      if (kind === 'rotate-l' || kind === 'rotate-r') {
+        baked = await rotateImage(sel.src, kind === 'rotate-l' ? -1 : 1);
+        // box swaps around the fixed visual center
+        const wFrac2 = sel.wFrac * sel.aspect;
+        const hFrac2 = sel.wFrac * (display ? display.w / display.h : 1);
+        patch.wFrac = wFrac2;
+        patch.xFrac = sel.xFrac + sel.wFrac / 2 - wFrac2 / 2;
+        patch.yFrac = sel.yFrac + itemHFrac(sel) / 2 - hFrac2 / 2;
+      } else {
+        baked = await flipImage(sel.src, kind === 'flip-h' ? 'h' : 'v');
+      }
+      patch.src = baked.src;
+      patch.aspect = baked.height / baked.width;
+      commit(items.map((it) => (it.id === sel.id ? ({ ...it, ...patch } as EditorItem) : it)));
+    } catch {
+      // leave the item untouched if the bake fails
+    } finally {
+      setTransformBusy(false);
+    }
+  }
+
+  // --- crop gesture ---
+
+  function startCrop() {
+    const sel = items.find((it) => it.id === selectedId);
+    if (!sel || sel.type !== 'image' || transformBusy) return;
+    setSelectedId(sel.id);
+    setCroppingId(sel.id);
+    setCropRect({ l: 0, t: 0, r: 1, b: 1 });
+  }
+
+  function cancelCrop() {
+    setCroppingId(null);
+    setCropRect(null);
+  }
+
+  async function applyCrop() {
+    const sel = items.find((it) => it.id === croppingId);
+    if (!sel || sel.type !== 'image' || !cropRect || !display || transformBusy) return;
+    const cr = cropRect;
+    if (cr.r - cr.l >= 0.999 && cr.b - cr.t >= 0.999) {
+      cancelCrop(); // unchanged full box — nothing to bake
+      return;
+    }
+    setTransformBusy(true);
+    try {
+      const img = await loadImage(sel.src);
+      const sx = cr.l * img.naturalWidth;
+      const sy = cr.t * img.naturalHeight;
+      const sw = Math.max(1, (cr.r - cr.l) * img.naturalWidth);
+      const sh = Math.max(1, (cr.b - cr.t) * img.naturalHeight);
+      const baked = await cropImage(sel.src, sx, sy, sw, sh);
+      const wFrac2 = sel.wFrac * (cr.r - cr.l);
+      const patch: Partial<EditorImageItem> = {
+        src: baked.src,
+        aspect: baked.height / baked.width, // from the actual baked dims — absorbs rounding
+        xFrac: sel.xFrac + cr.l * sel.wFrac,
+        yFrac: sel.yFrac + cr.t * itemHFrac(sel),
+        wFrac: wFrac2,
+      };
+      commit(items.map((it) => (it.id === sel.id ? ({ ...it, ...patch } as EditorItem) : it)));
+      cancelCrop();
+    } catch {
+      cancelCrop();
+    } finally {
+      setTransformBusy(false);
+    }
+  }
+
+  function onCropHandleDown(e: React.PointerEvent, corner: 'nw' | 'ne' | 'sw' | 'se') {
+    e.preventDefault();
+    e.stopPropagation();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    cropDragRef.current = { corner };
+  }
+
+  function onCropHandleMove(e: React.PointerEvent) {
+    const drag = cropDragRef.current;
+    const box = cropBoxRef.current;
+    if (!drag || !box) return;
+    const rect = box.getBoundingClientRect();
+    const fx = Math.min(Math.max((e.clientX - rect.left) / rect.width, 0), 1);
+    const fy = Math.min(Math.max((e.clientY - rect.top) / rect.height, 0), 1);
+    setCropRect((prev) => {
+      if (!prev) return prev;
+      const minW = Math.min(16 / Math.max(rect.width, 1), 1);
+      const minH = Math.min(16 / Math.max(rect.height, 1), 1);
+      let { l, t, r, b } = prev;
+      if (drag.corner === 'nw' || drag.corner === 'sw') l = Math.min(fx, r - minW);
+      else r = Math.max(fx, l + minW);
+      if (drag.corner === 'nw' || drag.corner === 'ne') t = Math.min(fy, b - minH);
+      else b = Math.max(fy, t + minH);
+      return { l, t, r, b };
+    });
+  }
+
+  function onCropHandleUp() {
+    cropDragRef.current = null;
+  }
+
   // delete/undo/redo keyboard shortcuts; escape cancels placing
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -522,8 +813,14 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
         else undo();
         return;
       }
-      if (e.key === 'Escape' && placingId) {
-        setPlacingId(null);
+      if (e.key === 'Escape') {
+        if (croppingId) cancelCrop();
+        else if (placingId) setPlacingId(null);
+        return;
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && croppingId) {
+        e.preventDefault();
+        cancelCrop(); // Delete during a crop cancels the crop, not the item
         return;
       }
       if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
@@ -534,7 +831,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId, placingId, items]);
+  }, [selectedId, placingId, items, croppingId]);
 
   const selected = items.find((it) => it.id === selectedId) ?? null;
 
@@ -570,6 +867,21 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
             >
               <MousePointerClick className="h-5 w-5" aria-hidden="true" />
               Edit Text
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedId(null);
+                setPlacingId(null);
+                cancelCrop();
+                setTool((t) => (t === 'editimages' ? 'move' : 'editimages'));
+              }}
+              aria-pressed={tool === 'editimages'}
+              className={toolBtn(tool === 'editimages')}
+              title="Replace, cover, or delete images already on the page"
+            >
+              <Images className="h-5 w-5" aria-hidden="true" />
+              Edit Images
             </button>
           </>
         )}
@@ -702,6 +1014,33 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
         </p>
       )}
 
+      {/* Crop hint */}
+      {croppingId && (
+        <p
+          className="flex items-center justify-between gap-3 rounded-xl bg-brand-50 px-4 py-2.5 text-sm font-medium text-brand-800"
+          role="status"
+        >
+          <span>Drag the round handles to choose the crop area.</span>
+          <span className="flex shrink-0 gap-3">
+            <button
+              type="button"
+              onClick={cancelCrop}
+              className="text-xs font-semibold text-slate-500 hover:underline"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={applyCrop}
+              disabled={transformBusy}
+              className="text-xs font-semibold text-brand-600 hover:underline disabled:opacity-50"
+            >
+              Apply crop
+            </button>
+          </span>
+        </p>
+      )}
+
       <div className="flex min-h-0 flex-1 gap-4">
         {/* Page thumbnail sidebar (desktop) */}
         {numPages > 0 && (
@@ -762,6 +1101,30 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                     height: `${s.hFrac * 110}%`,
                     width: `${Math.min(s.wFrac * 102, 100 - s.xFrac * 100)}%`,
                     minWidth: '2px',
+                  }}
+                />
+              ))}
+            </div>
+          )}
+          {display && tool === 'editimages' && (imageSpans || spanError) && (
+            <div aria-label="Existing images" className="absolute inset-0 overflow-hidden">
+              {imageSpans?.map((s, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  aria-label={`Existing image ${i + 1}`}
+                  title="Edit this image"
+                  onClick={() => setSelectedSpanIdx(i)}
+                  className={`absolute rounded-sm outline-1 transition-colors ${
+                    selectedSpanIdx === i
+                      ? 'bg-brand-200/50 outline-brand-500'
+                      : 'bg-transparent outline-transparent hover:bg-brand-200/50 hover:outline-brand-400'
+                  }`}
+                  style={{
+                    left: `${s.xFrac * 100}%`,
+                    top: `${s.yFrac * 100}%`,
+                    width: `${s.wFrac * 100}%`,
+                    height: `${s.hFrac * 100}%`,
                   }}
                 />
               ))}
@@ -845,6 +1208,61 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                 </div>
               );
             })}
+          {/* crop gesture overlay — sits exactly over the cropping item */}
+          {display &&
+            (() => {
+              const cropping = items.find((it) => it.id === croppingId);
+              if (!cropping || cropping.type !== 'image' || cropping.pageIndex !== pageIdx || !cropRect) return null;
+              return (
+                <div
+                  ref={cropBoxRef}
+                  className="absolute select-none touch-none"
+                  style={{
+                    left: `${cropping.xFrac * 100}%`,
+                    top: `${cropping.yFrac * 100}%`,
+                    width: `${cropping.wFrac * 100}%`,
+                    height: `${itemHFrac(cropping) * 100}%`,
+                  }}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={cropping.src} alt="" className="pointer-events-none w-full" draggable={false} />
+                  <div className="absolute inset-0 overflow-hidden">
+                    <div
+                      className="absolute"
+                      style={{
+                        left: `${cropRect.l * 100}%`,
+                        top: `${cropRect.t * 100}%`,
+                        width: `${(cropRect.r - cropRect.l) * 100}%`,
+                        height: `${(cropRect.b - cropRect.t) * 100}%`,
+                        boxShadow: '0 0 0 9999px rgba(15, 23, 42, 0.55)',
+                        outline: '2px solid white',
+                      }}
+                    >
+                      {(['nw', 'ne', 'sw', 'se'] as const).map((corner) => (
+                        <span
+                          key={corner}
+                          role="button"
+                          aria-label={`Crop handle ${corner}`}
+                          tabIndex={0}
+                          onPointerDown={(e) => onCropHandleDown(e, corner)}
+                          onPointerMove={onCropHandleMove}
+                          onPointerUp={onCropHandleUp}
+                          className={`absolute h-5 w-5 rounded-full border-2 border-white bg-brand-600 shadow ${
+                            corner === 'nw'
+                              ? '-left-2 -top-2 cursor-nwse-resize'
+                              : corner === 'ne'
+                                ? '-right-2 -top-2 cursor-nesw-resize'
+                                : corner === 'sw'
+                                  ? '-bottom-2 -left-2 cursor-nesw-resize'
+                                  : '-bottom-2 -right-2 cursor-nwse-resize'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
           {/* inline text editor */}
           {display &&
             (() => {
@@ -990,11 +1408,117 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
         </div>
       )}
 
-      {/* Selected image hint */}
-      {selected?.type === 'image' && editingId !== selected.id && (
-        <p className="rounded-xl bg-slate-50 px-4 py-2.5 text-xs text-slate-500">
-          Drag to move · use the blue handle to resize · Duplicate/Delete in the toolbar.
-        </p>
+      {/* Selected image options */}
+      {selected?.type === 'image' && croppingId !== selected.id && (
+        <div className="rounded-2xl border border-brand-200 bg-brand-50/50 p-4">
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-sm font-bold text-slate-700">Image options</p>
+            <div className="flex gap-2">
+              <Button
+                size="md"
+                variant="ghost"
+                onClick={() =>
+                  reorderSelected(items.indexOf(selected) === items.length - 1 ? 'back' : 'front')
+                }
+                title="Change stacking order"
+              >
+                {items.indexOf(selected) === items.length - 1 ? (
+                  <ArrowUpToLine className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <ArrowDownToLine className="h-4 w-4" aria-hidden="true" />
+                )}
+                Stack
+              </Button>
+              <Button size="md" variant="ghost" onClick={() => removeItem(selected.id)}>
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                Remove
+              </Button>
+            </div>
+          </div>
+          <p className="text-xs font-medium text-slate-500">Transform</p>
+          <div className="mt-1.5 flex flex-wrap gap-2">
+            <Button size="md" variant="secondary" disabled={transformBusy} onClick={() => transformSelectedImage('rotate-l')}>
+              <RotateCcw className="h-4 w-4" aria-hidden="true" />
+              Rotate left
+            </Button>
+            <Button size="md" variant="secondary" disabled={transformBusy} onClick={() => transformSelectedImage('rotate-r')}>
+              <RotateCw className="h-4 w-4" aria-hidden="true" />
+              Rotate right
+            </Button>
+            <Button size="md" variant="secondary" disabled={transformBusy} onClick={() => transformSelectedImage('flip-h')}>
+              <FlipHorizontal className="h-4 w-4" aria-hidden="true" />
+              Flip
+            </Button>
+            <Button size="md" variant="secondary" disabled={transformBusy} onClick={() => transformSelectedImage('flip-v')}>
+              <FlipVertical className="h-4 w-4" aria-hidden="true" />
+              Flip vertical
+            </Button>
+            <Button size="md" variant="secondary" disabled={transformBusy} onClick={startCrop}>
+              <Crop className="h-4 w-4" aria-hidden="true" />
+              Crop
+            </Button>
+          </div>
+          <p className="mt-2 text-xs text-slate-400">Drag to move · blue handle to resize · Duplicate/Delete in the toolbar.</p>
+        </div>
+      )}
+
+      {/* Existing-image panel (Edit Images mode) */}
+      {tool === 'editimages' && !croppingId && (
+        <div className="rounded-2xl border border-brand-200 bg-brand-50/50 p-4">
+          {spanError ? (
+            <p className="text-sm text-slate-500">
+              Couldn&apos;t detect images on this page — use White-out to cover them manually.
+            </p>
+          ) : selectedSpanIdx !== null && imageSpans?.[selectedSpanIdx] ? (
+            (() => {
+              const span = imageSpans[selectedSpanIdx];
+              return (
+                <>
+                  <p className="mb-2 text-sm font-bold text-slate-700">Existing image</p>
+                  <div className="flex flex-wrap items-center gap-3">
+                    {span.previewUrl && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={span.previewUrl}
+                        alt="Existing image preview"
+                        className="max-h-16 max-w-32 rounded border border-slate-200"
+                      />
+                    )}
+                    <label
+                      className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-brand-700"
+                      title="Swap this image with one of yours"
+                    >
+                      Replace…
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg"
+                        className="hidden"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) replaceSpan(span, f);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                    <Button size="md" variant="secondary" onClick={() => coverSpan(span)}>
+                      <Eraser className="h-4 w-4" aria-hidden="true" />
+                      Cover
+                    </Button>
+                  </div>
+                  <p className="mt-2 text-xs text-slate-400">
+                    Replace swaps in your picture · Cover paints a background-colored box over it
+                    (tweak its color after covering). To remove it entirely, cover it — the original
+                    pixels stay underneath, just like white-out.
+                  </p>
+                </>
+              );
+            })()
+          ) : (
+            <p className="text-sm text-slate-500">
+              Hover an image on the page and click it to replace or cover it. (Image {imageSpans?.length ?? 0} found on this page.)
+            </p>
+          )}
+        </div>
       )}
 
       {signPadOpen && <SignaturePad onInsert={insertSignature} onClose={() => setSignPadOpen(false)} />}
