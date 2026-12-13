@@ -33,9 +33,11 @@ export function useFileTool(
   config: Pick<ToolConfig, 'accept' | 'extensions' | 'minFiles' | 'maxFiles' | 'maxFileMb' | 'reorderable'>,
   run: ToolRun,
   options: Record<string, unknown>,
+  /** Files staged at mount (e.g. a restored editor session) — skips the dropzone. */
+  initialFiles?: File[],
 ): FileToolState {
-  const [phase, setPhase] = useState<ToolPhase>('idle');
-  const [files, setFiles] = useState<File[]>([]);
+  const [phase, setPhase] = useState<ToolPhase>(initialFiles?.length ? 'ready' : 'idle');
+  const [files, setFiles] = useState<File[]>(initialFiles ?? []);
   const [outputs, setOutputs] = useState<OutputFile[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [errorSlug, setErrorSlug] = useState<string | null>(null);

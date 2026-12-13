@@ -972,6 +972,44 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
     reader.readAsDataURL(imageFile);
   }
 
+  /** Convert a detected image into a placed, fully editable copy: cover the
+   * original with a background-colored rect, drop the extracted pixels in its
+   * exact box — drag/resize/rotate all work from there. */
+  function editExistingImage(span: ImageSpan) {
+    if (!span.previewUrl || !display) return;
+    (async () => {
+      try {
+        const blob = await (await fetch(span.previewUrl!)).blob();
+        const src = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(new Error('Could not read image'));
+          reader.readAsDataURL(blob);
+        });
+        const img = new Image();
+        img.onload = () => {
+          const item: EditorImageItem = {
+            id: nextId(),
+            type: 'image',
+            pageIndex: pageIdx,
+            xFrac: span.xFrac,
+            yFrac: span.yFrac,
+            wFrac: span.wFrac,
+            hFrac: span.hFrac,
+            aspect: img.naturalHeight / Math.max(img.naturalWidth, 1),
+            src,
+          };
+          commit([...items, spanRect(span), item]);
+          setSelectedId(item.id);
+          setSelectedSpanIdx(null);
+        };
+        img.src = src;
+      } catch {
+        // extraction failed — Replace is still available
+      }
+    })();
+  }
+
   function insertSignature(dataUrl: string) {
     setSignPadOpen(false);
     const img = new Image();
@@ -1190,6 +1228,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
         if (searchOpen) closeSearch();
         else if (croppingId) cancelCrop();
         else if (placingId) setPlacingId(null);
+        else if (selectedId) setSelectedId(null); // dismiss the options panel
         return;
       }
       if ((e.key === 'Delete' || e.key === 'Backspace') && croppingId) {
@@ -1887,6 +1926,9 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
                 Remove
               </Button>
+              <Button size="md" variant="ghost" onClick={() => setSelectedId(null)} aria-label="Close panel" title="Close panel">
+                <XIcon className="h-4 w-4" aria-hidden="true" />
+              </Button>
             </div>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -1966,6 +2008,9 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
                 Remove
               </Button>
+              <Button size="md" variant="ghost" onClick={() => setSelectedId(null)} aria-label="Close panel" title="Close panel">
+                <XIcon className="h-4 w-4" aria-hidden="true" />
+              </Button>
             </div>
           </div>
           <p className="text-xs font-medium text-slate-500">Fill</p>
@@ -2011,6 +2056,9 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
                 Remove
               </Button>
+              <Button size="md" variant="ghost" onClick={() => setSelectedId(null)} aria-label="Close panel" title="Close panel">
+                <XIcon className="h-4 w-4" aria-hidden="true" />
+              </Button>
             </div>
           </div>
           <p className="text-xs font-medium text-slate-500">Transform</p>
@@ -2045,10 +2093,15 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
         <div className="rounded-2xl border border-brand-200 bg-brand-50/50 p-4">
           <div className="mb-2 flex items-center justify-between">
             <p className="text-sm font-bold text-slate-700">Drawing</p>
-            <Button size="md" variant="ghost" onClick={() => removeItem(selected.id)}>
-              <Trash2 className="h-4 w-4" aria-hidden="true" />
-              Remove
-            </Button>
+            <div className="flex gap-2">
+              <Button size="md" variant="ghost" onClick={() => removeItem(selected.id)}>
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                Remove
+              </Button>
+              <Button size="md" variant="ghost" onClick={() => setSelectedId(null)} aria-label="Close panel" title="Close panel">
+                <XIcon className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            </div>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
@@ -2096,7 +2149,12 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
               const span = imageSpans[selectedSpanIdx];
               return (
                 <>
-                  <p className="mb-2 text-sm font-bold text-slate-700">Existing image</p>
+                  <div className="mb-2 flex items-center justify-between">
+                    <p className="text-sm font-bold text-slate-700">Existing image</p>
+                    <Button size="md" variant="ghost" onClick={() => setSelectedSpanIdx(null)} aria-label="Close panel" title="Close panel">
+                      <XIcon className="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                  </div>
                   <div className="flex flex-wrap items-center gap-3">
                     {span.previewUrl && (
                       // eslint-disable-next-line @next/next/no-img-element
@@ -2106,6 +2164,15 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                         className="max-h-16 max-w-32 rounded border border-slate-200"
                       />
                     )}
+                    <Button
+                      size="md"
+                      disabled={!span.previewUrl}
+                      title={span.previewUrl ? 'Lift this image out as a movable, resizable object' : "This image format can't be edited here — use Replace"}
+                      onClick={() => editExistingImage(span)}
+                    >
+                      <Pencil className="h-4 w-4" aria-hidden="true" />
+                      Edit
+                    </Button>
                     <label
                       className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-brand-700"
                       title="Swap this image with one of yours"
@@ -2128,9 +2195,9 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                     </Button>
                   </div>
                   <p className="mt-2 text-xs text-slate-400">
-                    Replace swaps in your picture · Cover paints a background-colored box over it
-                    (tweak its color after covering). To remove it entirely, cover it — the original
-                    pixels stay underneath, just like white-out.
+                    Edit lifts the image out as a movable, resizable object · Replace swaps in your
+                    picture · Cover paints a background-colored box over it. The original pixels stay
+                    underneath, just like white-out.
                   </p>
                 </>
               );

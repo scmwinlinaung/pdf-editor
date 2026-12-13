@@ -101,6 +101,12 @@ export default function PrivacyPage() {
           and not on our servers. You can change it at any time by clearing your browser storage
           for this site; the banner will reappear.
         </p>
+        <p>
+          When you edit or sign a document, a draft copy of your session (the file and your
+          changes) is cached in your browser (IndexedDB) so an accidental refresh doesn&apos;t lose
+          your work. It stays on your device only and is removed after you download the result or
+          clear this site&apos;s data.
+        </p>
 
         <h2>6. Your rights (GDPR / CCPA)</h2>
         <p>

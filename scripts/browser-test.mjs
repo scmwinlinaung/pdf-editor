@@ -440,6 +440,57 @@ async function canvasBox(page) {
   await page.close();
 }
 
+// --- Test 7l: session persistence — refresh mid-edit keeps the draft ---
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/edit-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
+  await page.getByRole('button', { name: 'Pencil' }).waitFor({ timeout: 30000 });
+  await page.getByRole('button', { name: 'Pencil' }).click();
+  const canvas = page.locator('canvas').first();
+  const box = await canvasBox(page);
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.4, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForTimeout(1200); // debounced save to IndexedDB
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.getByText(/You have an unsaved session/).waitFor({ timeout: 15000 });
+  await page.getByRole('button', { name: 'Resume session' }).click();
+  await page.locator('canvas').first().waitFor({ timeout: 15000 });
+  await page.waitForTimeout(500);
+  check('session restored: stroke survives refresh', (await page.locator('svg polyline').count()) >= 1);
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByText('Done!').waitFor({ timeout: 30000 });
+  check('restored session downloads', true);
+  await page.close();
+}
+
+// --- Test 7m: existing image Edit — lifts it out as a resizable object ---
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/edit-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-img.pdf');
+  await page.getByRole('button', { name: 'Edit Object' }).waitFor({ timeout: 30000 });
+  await page.getByRole('button', { name: 'Edit Object' }).click();
+  const span = page.getByRole('button', { name: 'Existing image 1' });
+  await span.waitFor({ timeout: 15000 });
+  await span.click();
+  const editBtn = page.getByRole('button', { name: 'Edit', exact: true });
+  await editBtn.waitFor({ timeout: 10000 });
+  await editBtn.click();
+  await page.locator('img[alt="Placed item"]').waitFor({ timeout: 10000 });
+  check('existing image converted to placed object', true);
+  // panel close button hides the options box
+  await page.getByRole('button', { name: 'Close panel' }).click();
+  await page.waitForTimeout(200);
+  check('options panel closes', !(await page.getByText('Image options').isVisible().catch(() => false)));
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByText('Done!').waitFor({ timeout: 30000 });
+  check('edited existing image downloads', true);
+  await page.close();
+}
+
 // --- Test 8: protected pdf on merge → error links to unlock ---
 {
   const page = await newPage();

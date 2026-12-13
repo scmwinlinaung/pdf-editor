@@ -40,6 +40,8 @@ interface ToolWorkflowProps {
     removeFile: (i: number) => void;
     reset: () => void;
   }) => ReactNode;
+  /** Files staged at mount (a restored editor session) — skips the dropzone. */
+  initialFiles?: File[];
 }
 
 export function ToolWorkflow({
@@ -53,8 +55,9 @@ export function ToolWorkflow({
   actionDisabled = false,
   readyNote,
   workspace,
+  initialFiles,
 }: ToolWorkflowProps) {
-  const tool = useFileTool(config, run, options);
+  const tool = useFileTool(config, run, options, initialFiles);
   const tookPending = useRef(false);
 
   // Handoff: a file dropped on the homepage lands here.
