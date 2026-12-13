@@ -1,25 +1,38 @@
 import Script from 'next/script';
 
-// Google Analytics 4 — env-gated: renders nothing until NEXT_PUBLIC_GA_ID is
-// set. The Consent Mode v2 defaults in AdSenseScript deny analytics_storage,
-// so Google only receives cookieless pings until the visitor opts in through
-// the consent banner (consent.ts flips analytics_storage on grant).
+// Google Analytics / Tag Manager — env-gated: renders nothing until
+// NEXT_PUBLIC_GTM_ID or NEXT_PUBLIC_GA_ID is set. If both are set, GTM wins
+// (loading both would double-count pageviews — configure the Google tag with
+// the G- Measurement ID inside the GTM container instead).
+// The Consent Mode v2 defaults in AdSenseScript deny analytics_storage, so
+// Google only receives cookieless pings until the visitor opts in through the
+// consent banner (consent.ts flips analytics_storage on grant).
 export function GoogleAnalytics() {
+  const gtmId = process.env.NEXT_PUBLIC_GTM_ID;
   const gaId = process.env.NEXT_PUBLIC_GA_ID;
-  if (!gaId) return null;
-  return (
-    <>
-      <Script
-        strategy="afterInteractive"
-        async
-        src={`https://www.googletagmanager.com/gtag/js?id=${gaId}`}
-      />
-      <Script id="ga4-init" strategy="afterInteractive">
-        {`window.dataLayer = window.dataLayer || [];
+  if (gtmId) {
+    return (
+      <Script id="gtm-loader" strategy="afterInteractive">
+        {`(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer','${gtmId}');`}
+      </Script>
+    );
+  }
+  if (gaId) {
+    return (
+      <>
+        <Script
+          strategy="afterInteractive"
+          async
+          src={`https://www.googletagmanager.com/gtag/js?id=${gaId}`}
+        />
+        <Script id="ga4-init" strategy="afterInteractive">
+          {`window.dataLayer = window.dataLayer || [];
 function gtag(){dataLayer.push(arguments);}
 gtag('js', new Date());
 gtag('config', '${gaId}');`}
-      </Script>
-    </>
-  );
+        </Script>
+      </>
+    );
+  }
+  return null;
 }
