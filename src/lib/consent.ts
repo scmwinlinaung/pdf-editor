@@ -3,12 +3,14 @@
 
 export interface ConsentChoice {
   personalizedAds: boolean;
+  analytics: boolean;
   ts: number;
   version: number;
 }
 
 const KEY = 'pdfeditor-consent';
-const VERSION = 1;
+// v2: added the separate `analytics` purpose for Google Analytics.
+const VERSION = 2;
 const MAX_AGE_MS = 180 * 24 * 60 * 60 * 1000; // 180 days
 
 function gtag(...args: unknown[]) {
@@ -29,8 +31,8 @@ export function getConsent(): ConsentChoice | null {
   }
 }
 
-export function saveConsent(personalizedAds: boolean): ConsentChoice {
-  const choice: ConsentChoice = { personalizedAds, ts: Date.now(), version: VERSION };
+export function saveConsent(personalizedAds: boolean, analytics: boolean): ConsentChoice {
+  const choice: ConsentChoice = { personalizedAds, analytics, ts: Date.now(), version: VERSION };
   try {
     window.localStorage.setItem(KEY, JSON.stringify(choice));
   } catch {
@@ -40,7 +42,7 @@ export function saveConsent(personalizedAds: boolean): ConsentChoice {
     ad_storage: 'granted',
     ad_user_data: 'granted',
     ad_personalization: personalizedAds ? 'granted' : 'denied',
-    analytics_storage: 'denied',
+    analytics_storage: analytics ? 'granted' : 'denied',
   });
   return choice;
 }

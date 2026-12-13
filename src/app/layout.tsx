@@ -5,6 +5,7 @@ import { Header } from '@/components/layout/Header';
 import { Footer } from '@/components/layout/Footer';
 import { AdSenseScript } from '@/components/ads/AdSenseScript';
 import { ConsentBanner } from '@/components/ads/ConsentBanner';
+import { GoogleAnalytics } from '@/components/analytics/GoogleAnalytics';
 import './globals.css';
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
@@ -16,11 +17,16 @@ export const metadata: Metadata = {
     template: `%s | ${SITE.name}`,
   },
   description: SITE.description,
-  // Google AdSense site-ownership verification — server-rendered into <head>
-  // so the crawler sees it without executing JavaScript.
-  ...(process.env.NEXT_PUBLIC_ADSENSE_CLIENT
-    ? { other: { 'google-adsense-account': process.env.NEXT_PUBLIC_ADSENSE_CLIENT } }
-    : {}),
+  // Site-ownership verification tags (AdSense, Search Console) — server-
+  // rendered into <head> so the crawler sees them without executing JavaScript.
+  other: {
+    ...(process.env.NEXT_PUBLIC_ADSENSE_CLIENT
+      ? { 'google-adsense-account': process.env.NEXT_PUBLIC_ADSENSE_CLIENT }
+      : {}),
+    ...(process.env.NEXT_PUBLIC_GSC_VERIFICATION
+      ? { 'google-site-verification': process.env.NEXT_PUBLIC_GSC_VERIFICATION }
+      : {}),
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -28,6 +34,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className={inter.variable}>
       <body className="flex min-h-screen flex-col bg-white font-sans text-slate-900 antialiased">
         <AdSenseScript />
+        <GoogleAnalytics />
         <Header />
         <div className="flex-1">{children}</div>
         <Footer />

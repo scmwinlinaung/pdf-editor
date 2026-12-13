@@ -10,6 +10,7 @@ export function ConsentBanner() {
   const [visible, setVisible] = useState(false);
   const [manage, setManage] = useState(false);
   const [personalized, setPersonalized] = useState(true);
+  const [analytics, setAnalytics] = useState(true);
 
   useEffect(() => {
     if (!getConsent()) setVisible(true);
@@ -17,8 +18,8 @@ export function ConsentBanner() {
 
   if (!visible) return null;
 
-  function decide(personalizedAds: boolean) {
-    saveConsent(personalizedAds);
+  function decide(personalizedAds: boolean, analyticsOk: boolean) {
+    saveConsent(personalizedAds, analyticsOk);
     setVisible(false);
   }
 
@@ -39,7 +40,7 @@ export function ConsentBanner() {
               <div className="mt-2">
                 <p className="text-xs text-slate-500">
                   Your documents are always processed on your device — cookies are only used for
-                  advertising. Choose what you allow:
+                  advertising and anonymous usage analytics. Choose what you allow:
                 </p>
                 <label className="mt-3 flex items-center justify-between rounded-xl border border-slate-200 px-3 py-2.5">
                   <span>
@@ -47,6 +48,20 @@ export function ConsentBanner() {
                     <span className="text-xs text-slate-400">Always on — keeps the tools working</span>
                   </span>
                   <span className="text-xs font-semibold text-slate-400">Required</span>
+                </label>
+                <label className="mt-2 flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 px-3 py-2.5 has-checked:border-brand-400 has-checked:bg-brand-50">
+                  <span>
+                    <span className="block text-sm font-medium text-slate-800">Usage analytics</span>
+                    <span className="text-xs text-slate-400">
+                      Anonymous Google Analytics visit stats that help us improve the tools
+                    </span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={analytics}
+                    onChange={(e) => setAnalytics(e.target.checked)}
+                    className="h-4 w-4 accent-brand-600"
+                  />
                 </label>
                 <label className="mt-2 flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 px-3 py-2.5 has-checked:border-brand-400 has-checked:bg-brand-50">
                   <span>
@@ -63,7 +78,7 @@ export function ConsentBanner() {
                   />
                 </label>
                 <div className="mt-4 flex justify-end gap-2">
-                  <Button size="md" onClick={() => decide(personalized)}>
+                  <Button size="md" onClick={() => decide(personalized, analytics)}>
                     Save choices
                   </Button>
                 </div>
@@ -71,17 +86,18 @@ export function ConsentBanner() {
             ) : (
               <>
                 <p className="mt-1 text-xs leading-relaxed text-slate-500">
-                  Your files never leave your device. We use cookies for advertising (Google
-                  AdSense); you can accept personalized ads or keep ads non-personalized.{' '}
+                  Your files never leave your device. We use cookies for anonymous usage analytics
+                  (Google Analytics) and advertising (Google AdSense); you can accept them, reject
+                  them, or pick individually.{' '}
                   <Link href="/privacy/" className="font-medium text-brand-600 hover:underline">
                     Privacy Policy
                   </Link>
                 </p>
                 <div className="mt-4 flex flex-wrap gap-2">
-                  <Button size="md" onClick={() => decide(true)}>
+                  <Button size="md" onClick={() => decide(true, true)}>
                     Accept all
                   </Button>
-                  <Button size="md" variant="secondary" onClick={() => decide(false)}>
+                  <Button size="md" variant="secondary" onClick={() => decide(false, false)}>
                     Reject non-essential
                   </Button>
                   <Button size="md" variant="ghost" onClick={() => setManage(true)}>

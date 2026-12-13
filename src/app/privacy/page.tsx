@@ -46,10 +46,11 @@ export default function PrivacyPage() {
         <p>
           We do not require accounts and do not collect names, email addresses, or documents. Our
           web host may keep standard, short-lived server logs (IP address, user agent, requested
-          URL) for security and abuse prevention, as any website does.
+          URL) for security and abuse prevention, as any website does. We also receive anonymous,
+          aggregate usage statistics via Google Analytics, as described below.
         </p>
 
-        <h2>4. Cookies and advertising (Google AdSense)</h2>
+        <h2>4. Cookies, advertising, and analytics</h2>
         <p>
           This site is free and supported by advertising served through Google AdSense. Third-party
           vendors, including Google, use cookies to serve ads based on your prior visits to this
@@ -77,6 +78,22 @@ export default function PrivacyPage() {
             you decline, ads remain non-personalized.
           </li>
         </ul>
+        <p>
+          We also use Google Analytics to understand how the site is used in aggregate (which tool
+          pages are visited, approximate region and device type). Until you allow analytics in the
+          consent banner, Google Analytics runs in cookieless mode: no analytics cookies are set
+          and measurement is modelled from cookieless pings. If you allow analytics, Google sets
+          analytics cookies to distinguish visits. You can opt out of Google Analytics entirely
+          with{' '}
+          <a
+            href="https://tools.google.com/dlpage/gaoptout"
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            Google&apos;s opt-out browser add-on
+          </a>
+          , or simply decline analytics in the banner.
+        </p>
 
         <h2>5. Your consent choices</h2>
         <p>
@@ -87,11 +104,11 @@ export default function PrivacyPage() {
 
         <h2>6. Your rights (GDPR / CCPA)</h2>
         <p>
-          Because we do not collect personal data beyond the advertising cookies described above,
-          there is generally nothing for us to access, correct, export, or delete. For questions
-          about Google&apos;s processing of advertising data, use the Google opt-out links above or
-          consult Google&apos;s privacy policy. You may contact us at{' '}
-          <a href={`mailto:${SITE.email}`}>{SITE.email}</a> with any privacy request.
+          Because we do not collect personal data beyond the advertising and analytics data
+          described above, there is generally nothing for us to access, correct, export, or
+          delete. For questions about Google&apos;s processing of advertising or analytics data,
+          use the Google opt-out links above or consult Google&apos;s privacy policy. You may
+          contact us at <a href={`mailto:${SITE.email}`}>{SITE.email}</a> with any privacy request.
         </p>
 
         <h2>7. Children&apos;s privacy</h2>
