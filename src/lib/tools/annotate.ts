@@ -68,7 +68,22 @@ export interface EditorRectItem {
   color: string; // hex fill
 }
 
-export type EditorItem = EditorTextItem | EditorImageItem | EditorRectItem;
+/** Freehand stroke — pencil drawings and cross-out marks. Points are in page
+ * fractions (top-left origin); burned as connected line segments. `breaks`
+ * lists segment indices NOT to draw (e.g. jumping between the two strokes
+ * of an X). */
+export interface EditorInkItem {
+  id: string;
+  type: 'ink';
+  pageIndex: number;
+  /** stroke width as a fraction of page width */
+  widthFrac: number;
+  color: string; // hex
+  points: Array<{ xFrac: number; yFrac: number }>;
+  breaks?: number[];
+}
+
+export type EditorItem = EditorTextItem | EditorImageItem | EditorRectItem | EditorInkItem;
 
 export interface AnnotateOptions {
   items: EditorItem[];
@@ -79,7 +94,7 @@ export interface AnnotateOptions {
 export async function annotatePdf({ files, options, report, signal }: ToolContext): Promise<OutputFile[]> {
   const opts = options as unknown as AnnotateOptions;
   const items = opts.items ?? [];
-  const { rgb } = await getPdfLib();
+  const { rgb, LineCapStyle } = await getPdfLib();
   const doc = await loadPdf(await fileToUint8Array(files[0]));
   const pageCount = doc.getPageCount();
   const base = files[0].name.replace(/\.pdf$/i, '');
@@ -106,6 +121,31 @@ export async function annotatePdf({ files, options, report, signal }: ToolContex
     const { width: pageW, height: pageH } = page.getSize();
 
     for (const item of pageItems) {
+      if (item.type === 'ink') {
+        if (item.points.length === 0) continue;
+        const c = hexToRgb(item.color);
+        const thickness = Math.max(item.widthFrac * pageW, 0.5);
+        // a single tap is a dot: duplicate the point with a tiny offset
+        const pts =
+          item.points.length === 1
+            ? [item.points[0], { xFrac: item.points[0].xFrac + thickness / (2 * pageW), yFrac: item.points[0].yFrac }]
+            : item.points;
+        for (let i = 1; i < pts.length; i++) {
+          const a = pts[i - 1];
+          const b = pts[i];
+          if (item.breaks?.includes(i - 1)) continue; // stroke break — don't connect
+          if (a.xFrac === b.xFrac && a.yFrac === b.yFrac) continue;
+          page.drawLine({
+            start: { x: a.xFrac * pageW, y: pageH - a.yFrac * pageH },
+            end: { x: b.xFrac * pageW, y: pageH - b.yFrac * pageH },
+            thickness,
+            color: rgb(c.r, c.g, c.b),
+            lineCap: LineCapStyle.Round,
+          });
+        }
+        continue;
+      }
+
       const xPt = item.xFrac * pageW;
       const yTopPt = item.yFrac * pageH;
 

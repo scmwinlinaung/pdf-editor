@@ -207,5 +207,20 @@ check('watermark pos: top-right margin-anchored', tr.x === 500 - 100 - 40 && tr.
 const ctr = calcWatermarkPosition('center', 500, 700, 100, 30);
 check('watermark pos: center centered', ctr.x === 200 && ctr.y === 335, JSON.stringify(ctr));
 
+// 12. ink burn (pencil strokes + cross marks → vector lines)
+const inkFile = await makeSamplePdf(1, 'inkbase');
+const inkOut = await annotatePdf(ctx([inkFile], {
+  items: [
+    { id: 'k1', type: 'ink', pageIndex: 0, widthFrac: 0.004, color: '#dc2626', points: [{ xFrac: 0.1, yFrac: 0.1 }, { xFrac: 0.5, yFrac: 0.5 }, { xFrac: 0.8, yFrac: 0.3 }] },
+    { id: 'k2', type: 'ink', pageIndex: 0, widthFrac: 0.008, color: '#111827', breaks: [1], points: [{ xFrac: 0.2, yFrac: 0.6 }, { xFrac: 0.4, yFrac: 0.8 }, { xFrac: 0.4, yFrac: 0.6 }, { xFrac: 0.2, yFrac: 0.8 }] },
+  ],
+  outputSuffix: 'edited',
+}));
+const idoc = await PDFDocument.load(new Uint8Array(await inkOut[0].blob.arrayBuffer()));
+const inkAssets = await idoc.getPage(0).extractContents();
+const graphics = inkAssets.filter((as) => as.kind === 'graphics');
+check('ink burned as vector graphics', graphics.length > 0, `graphics assets: ${graphics.length}`);
+check('ink svg content non-empty', graphics.some((g) => (g.getSvg?.() ?? '').includes('<')), `${graphics.length} assets`);
+
 console.log(out.join('\n'));
 console.log(`\n${out.filter((l) => l.startsWith('PASS')).length}/${out.length} passed`);

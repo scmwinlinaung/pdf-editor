@@ -250,8 +250,8 @@ async function canvasBox(page) {
   const page = await newPage();
   await page.goto(`${BASE}/edit-pdf/`, { waitUntil: 'networkidle' });
   await page.locator('input[type=file]').setInputFiles('/tmp/test-img.pdf');
-  await page.getByRole('button', { name: 'Edit Images' }).waitFor({ timeout: 30000 });
-  await page.getByRole('button', { name: 'Edit Images' }).click();
+  await page.getByRole('button', { name: 'Edit Object' }).waitFor({ timeout: 30000 });
+  await page.getByRole('button', { name: 'Edit Object' }).click();
   // extraction → hover-highlight box for the embedded image
   const span = page.getByRole('button', { name: 'Existing image 1' });
   await span.waitFor({ timeout: 15000 });
@@ -330,6 +330,80 @@ async function canvasBox(page) {
   // tesseract may split the line — require both tokens anywhere
   check('ocr recognition: text recognized from scan', txt.includes('SEARCHABLE') && txt.includes('12345'), txt.slice(0, 60));
   check('ocr recognition: no CDN requests', outbound.length === 0, outbound.join(', ') || 'same-origin only');
+  await page.close();
+}
+
+// --- Test 7g: pencil — freehand stroke burns and downloads ---
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/edit-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
+  await page.getByRole('button', { name: 'Pencil' }).waitFor({ timeout: 30000 });
+  await page.getByRole('button', { name: 'Pencil' }).click();
+  const canvas = page.locator('canvas').first();
+  const box = await canvasBox(page);
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.55, box.y + box.height * 0.35, { steps: 6 });
+  await page.mouse.move(box.x + box.width * 0.7, box.y + box.height * 0.25, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByText('Done!').waitFor({ timeout: 30000 });
+  check('pencil stroke downloads', true);
+  await page.close();
+}
+
+// --- Test 7h: cross — X mark tap-to-place ---
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/edit-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
+  await page.getByRole('button', { name: 'Cross' }).waitFor({ timeout: 30000 });
+  await page.getByRole('button', { name: 'Cross' }).click();
+  await page.getByText(/Tap anywhere on the page to place your/).waitFor({ timeout: 15000 });
+  const canvas = page.locator('canvas').first();
+  const box = await canvasBox(page);
+  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.3);
+  await page.waitForTimeout(300);
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByText('Done!').waitFor({ timeout: 30000 });
+  check('cross mark downloads', true);
+  await page.close();
+}
+
+// --- Test 7i: search — find text across pages, jump via next result ---
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/edit-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
+  await page.getByRole('button', { name: 'Search' }).waitFor({ timeout: 30000 });
+  await page.getByRole('button', { name: 'Search' }).click();
+  await page.getByLabel('Search text').fill('Alpha');
+  await page.getByText(/of 3/).waitFor({ timeout: 20000 });
+  check('search finds all 3 matches', true);
+  await page.getByRole('button', { name: 'Next result' }).click();
+  await page.getByText('2 / 3', { exact: true }).waitFor({ timeout: 10000 });
+  check('search next jumps to page 2', true);
+  await page.close();
+}
+
+// --- Test 7j: zoom — canvas grows, then resets ---
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/edit-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
+  const canvas = page.locator('canvas').first();
+  const before = await canvasBox(page);
+  await page.getByRole('button', { name: 'Zoom in' }).waitFor({ timeout: 30000 });
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await page.waitForTimeout(800); // re-render at the new scale
+  const after = await canvasBox(page);
+  check('zoom in grows the canvas', after.width > before.width * 1.1, `${Math.round(before.width)} → ${Math.round(after.width)}`);
+  await page.getByText('125%', { exact: true }).click();
+  await page.waitForTimeout(800);
+  const reset = await canvasBox(page);
+  check('zoom reset returns to fit width', Math.abs(reset.width - before.width) < 2, `${Math.round(reset.width)} vs ${Math.round(before.width)}`);
   await page.close();
 }
 

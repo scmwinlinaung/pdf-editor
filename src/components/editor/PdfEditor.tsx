@@ -1,10 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   ArrowDownToLine,
   ArrowUpToLine,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -14,20 +16,29 @@ import {
   FlipVertical,
   Image as ImageIcon,
   Images,
+  Lock,
+  LockOpen,
+  MoreHorizontal,
   Move,
   MousePointerClick,
+  Pencil,
   PenLine,
   Redo2,
   RotateCcw,
   RotateCw,
+  Search,
   Trash2,
   Type,
   Undo2,
+  X as XIcon,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { getPdfJs } from '@/lib/pdf/pdfjs';
 import { loadPdf } from '@/lib/pdf/pdfLib';
 import { fileToUint8Array } from '@/lib/files';
-import type { EditorImageItem, EditorItem, EditorRectItem } from '@/lib/tools/annotate';
+import { setPendingFiles } from '@/lib/pendingFiles';
+import type { EditorImageItem, EditorInkItem, EditorItem, EditorRectItem } from '@/lib/tools/annotate';
 import { toImageSpan, type ImageSpan } from '@/lib/tools/imageSpans';
 import { cropImage, flipImage, loadImage, rotateImage, sampleCoverColor } from '@/lib/tools/imageTransforms';
 import { SignaturePad } from './SignaturePad';
@@ -47,12 +58,136 @@ interface PdfEditorProps {
 const TEXT_COLORS = ['#111827', '#dc2626', '#1d4ed8', '#059669'];
 const COVER_COLORS = ['#ffffff', '#fff7ed', '#fef9c3'];
 const RECT_COLORS = ['#ffffff', '#fef9c3', '#fecaca'];
+const INK_COLORS = ['#111827', '#dc2626', '#1d4ed8', '#059669'];
 const MAX_RENDER_WIDTH = 1000;
 const THUMB_WIDTH = 96;
 const MAX_THUMBS = 40;
+const ZOOM_MIN = 0.5;
+const ZOOM_MAX = 2.5;
 
 let idCounter = 0;
 const nextId = () => `item-${Date.now()}-${idCounter++}`;
+
+const toolBtn = (active: boolean) =>
+  `flex flex-col items-center gap-1 rounded-lg px-2.5 py-2 text-[10px] font-semibold transition-colors ${
+    active ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+  }`;
+
+const menuItemClass =
+  'flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:pointer-events-none disabled:text-slate-300';
+
+/** Bounding box of an ink stroke's points, padded by half the stroke width. */
+function inkBBox(points: Array<{ xFrac: number; yFrac: number }>, widthFrac: number) {
+  const xs = points.map((p) => p.xFrac);
+  const ys = points.map((p) => p.yFrac);
+  const pad = widthFrac / 2;
+  const minX = Math.min(...xs) - pad;
+  const minY = Math.min(...ys) - pad;
+  return {
+    xFrac: minX,
+    yFrac: minY,
+    wFrac: Math.max(Math.max(...xs) + pad - minX, 1e-6),
+    hFrac: Math.max(Math.max(...ys) + pad - minY, 1e-6),
+  };
+}
+
+/** Split an ink stroke's points into polyline point-strings at its breaks,
+ * normalized to the stroke's exact extent (0..1 box). */
+function inkSegmentPoints(points: Array<{ xFrac: number; yFrac: number }>, breaks?: number[]): string[] {
+  const b = inkBBox(points, 0);
+  const segs: string[] = [];
+  let current: string[] = [];
+  points.forEach((p, i) => {
+    if (i > 0 && breaks?.includes(i - 1)) {
+      segs.push(current.join(' '));
+      current = [];
+    }
+    current.push(`${(p.xFrac - b.xFrac) / b.wFrac},${(p.yFrac - b.yFrac) / b.hFrac}`);
+  });
+  if (current.length) segs.push(current.join(' '));
+  return segs;
+}
+
+interface ToolbarMenuItem {
+  label: string;
+  icon?: ReactNode;
+  onSelect?: () => void;
+  disabled?: boolean;
+  title?: string;
+  /** render a non-interactive divider */
+  divider?: boolean;
+}
+
+/** Toolbar dropdown (More ▾ / Secure ▾) — closes on outside click or Escape. */
+function ToolbarMenu({ label, icon, title, disabled, items }: {
+  label: string;
+  icon: ReactNode;
+  title?: string;
+  disabled?: boolean;
+  items: ToolbarMenuItem[];
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function onDocPointerDown(e: PointerEvent) {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') setOpen(false);
+    }
+    document.addEventListener('pointerdown', onDocPointerDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDocPointerDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        disabled={disabled}
+        title={title ?? label}
+        aria-expanded={open}
+        className={`${toolBtn(false)} ${disabled ? 'disabled:text-slate-300' : ''}`}
+      >
+        {icon}
+        <span className="flex items-center gap-0.5">
+          {label}
+          <ChevronDown className="h-3 w-3" aria-hidden="true" />
+        </span>
+      </button>
+      {open && (
+        <div className="absolute left-0 top-full z-30 mt-1 w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
+          {items.map((item, i) =>
+            item.divider ? (
+              <div key={i} className="my-1 h-px bg-slate-200" />
+            ) : (
+              <button
+                key={i}
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  item.onSelect?.();
+                }}
+                disabled={item.disabled}
+                title={item.title}
+                className={menuItemClass}
+              >
+                {item.icon}
+                {item.label}
+              </button>
+            ),
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 interface TextSpan {
   str: string;
@@ -86,7 +221,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
   const [placingId, setPlacingId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [signPadOpen, setSignPadOpen] = useState(false);
-  const [tool, setTool] = useState<'move' | 'edittext' | 'editimages'>('move');
+  const [tool, setTool] = useState<'move' | 'edittext' | 'editimages' | 'draw'>('move');
   const [textSpans, setTextSpans] = useState<TextSpan[] | null>(null);
   const [thumbs, setThumbs] = useState<Record<number, string>>({});
   // Edit Images mode: detected existing-image boxes + crop gesture state
@@ -96,14 +231,28 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
   const [croppingId, setCroppingId] = useState<string | null>(null);
   const [cropRect, setCropRect] = useState<CropEdges | null>(null);
   const [transformBusy, setTransformBusy] = useState(false);
+  // Pencil (freehand ink) state
+  const [stroke, setStroke] = useState<Array<{ xFrac: number; yFrac: number }> | null>(null);
+  const [inkColor, setInkColor] = useState('#dc2626');
+  const [inkWidth, setInkWidth] = useState(0.004);
+  // Zoom — 1 = fit page width
+  const [zoom, setZoom] = useState(1);
+  // Search
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<Array<{ pageIndex: number; span: TextSpan }> | null>(null);
+  const [searchIdx, setSearchIdx] = useState(-1);
+  const [searching, setSearching] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [wrapperW, setWrapperW] = useState(0);
+  const router = useRouter();
   const cropBoxRef = useRef<HTMLDivElement>(null);
   const cropDragRef = useRef<{ corner: 'nw' | 'ne' | 'sw' | 'se' } | null>(null);
   const pdfLibDocRef = useRef<Awaited<ReturnType<typeof loadPdf>> | null>(null);
   const spansCacheRef = useRef<Map<number, ImageSpan[]>>(new Map());
   const spanUrlsRef = useRef<string[]>([]);
+  const textSpansCacheRef = useRef<Map<number, TextSpan[]>>(new Map());
 
   // undo/redo history
   const pastRef = useRef<EditorItem[][]>([]);
@@ -156,7 +305,16 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
   function duplicateSelected() {
     const sel = items.find((it) => it.id === selectedId);
     if (!sel) return;
-    const copy = { ...sel, id: nextId(), xFrac: Math.min(sel.xFrac + 0.05, 0.9), yFrac: Math.min(sel.yFrac + 0.05, 0.9) } as EditorItem;
+    let copy: EditorItem;
+    if (sel.type === 'ink') {
+      copy = {
+        ...sel,
+        id: nextId(),
+        points: sel.points.map((p) => ({ xFrac: Math.min(p.xFrac + 0.05, 1), yFrac: Math.min(p.yFrac + 0.05, 1) })),
+      };
+    } else {
+      copy = { ...sel, id: nextId(), xFrac: Math.min(sel.xFrac + 0.05, 0.9), yFrac: Math.min(sel.yFrac + 0.05, 0.9) };
+    }
     commit([...items, copy]);
     setSelectedId(copy.id);
   }
@@ -258,7 +416,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
       const page = await doc.getPage(pageIdx + 1);
       if (seq !== renderSeqRef.current) return;
       const base = page.getViewport({ scale: 1 });
-      const cssW = wrapperW;
+      const cssW = wrapperW * zoom;
       const scale = cssW / base.width;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const viewport = page.getViewport({ scale: scale * dpr });
@@ -281,11 +439,43 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
         setLoadError(err instanceof Error ? err.message : 'Rendering failed');
       }
     }
-  }, [doc, pageIdx, wrapperW]);
+  }, [doc, pageIdx, wrapperW, zoom]);
 
   useEffect(() => {
     void renderPage();
   }, [renderPage]);
+
+  /** Text spans of a page (viewport-transformed fractions) — shared by the
+   * Edit Text overlays and document search. */
+  const extractSpans = useCallback(
+    async (pageNum: number): Promise<TextSpan[]> => {
+      if (!doc) return [];
+      const pdfjs = await getPdfJs();
+      const page = await doc.getPage(pageNum);
+      const viewport = page.getViewport({ scale: 1 });
+      const content = await page.getTextContent();
+      const spans: TextSpan[] = [];
+      for (const item of content.items) {
+        if (!('str' in item) || !item.str.trim()) continue;
+        const tx = pdfjs.Util.transform(viewport.transform, item.transform);
+        const fontHeight = Math.hypot(tx[2], tx[3]);
+        if (fontHeight <= 0) continue;
+        // item.width is the real string width in user-space units (pt at scale 1)
+        const width = item.width > 0 ? item.width : item.str.length * fontHeight * 0.5;
+        spans.push({
+          str: item.str,
+          xFrac: tx[4] / viewport.width,
+          yFrac: (tx[5] - fontHeight) / viewport.height,
+          hFrac: fontHeight / viewport.height,
+          wFrac: width / viewport.width,
+          fontSizeFrac: fontHeight / viewport.width,
+        });
+      }
+      page.cleanup();
+      return spans;
+    },
+    [doc],
+  );
 
   // extract clickable existing-text spans when Edit Text mode is active
   useEffect(() => {
@@ -296,29 +486,8 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
     let cancelled = false;
     (async () => {
       try {
-        const pdfjs = await getPdfJs();
-        const page = await doc.getPage(pageIdx + 1);
-        const viewport = page.getViewport({ scale: 1 });
-        const content = await page.getTextContent();
-        const spans: TextSpan[] = [];
-        for (const item of content.items) {
-          if (!('str' in item) || !item.str.trim()) continue;
-          const tx = pdfjs.Util.transform(viewport.transform, item.transform);
-          const fontHeight = Math.hypot(tx[2], tx[3]);
-          if (fontHeight <= 0) continue;
-          // item.width is the real string width in user-space units (pt at scale 1)
-          const width = item.width > 0 ? item.width : item.str.length * fontHeight * 0.5;
-          spans.push({
-            str: item.str,
-            xFrac: tx[4] / viewport.width,
-            yFrac: (tx[5] - fontHeight) / viewport.height,
-            hFrac: fontHeight / viewport.height,
-            wFrac: width / viewport.width,
-            fontSizeFrac: fontHeight / viewport.width,
-          });
-        }
+        const spans = await extractSpans(pageIdx + 1);
         if (!cancelled) setTextSpans(spans);
-        page.cleanup();
       } catch {
         if (!cancelled) setTextSpans(null);
       }
@@ -326,7 +495,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
     return () => {
       cancelled = true;
     };
-  }, [tool, doc, pageIdx]);
+  }, [tool, doc, pageIdx, extractSpans]);
 
   // Edit Images mode teardown — revoke preview URLs and drop per-page caches
   const exitImageMode = useCallback(() => {
@@ -348,10 +517,85 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
     for (const u of spanUrlsRef.current) URL.revokeObjectURL(u);
     spanUrlsRef.current = [];
     spansCacheRef.current.clear();
+    textSpansCacheRef.current.clear();
     pdfLibDocRef.current = null;
     setImageSpans(null);
     setSelectedSpanIdx(null);
+    setSearchResults(null);
+    setSearchIdx(-1);
   }, [doc]);
+
+  // document search — lazily extract text per page (cached), match the query
+  useEffect(() => {
+    if (!searchOpen || !doc) return;
+    const q = searchQuery.trim().toLowerCase();
+    if (q.length < 2) {
+      setSearchResults(null);
+      setSearching(false);
+      return;
+    }
+    let cancelled = false;
+    setSearching(true);
+    const timer = setTimeout(async () => {
+      try {
+        const found: Array<{ pageIndex: number; span: TextSpan }> = [];
+        for (let p = 1; p <= doc.numPages && found.length < 200; p++) {
+          let spans = textSpansCacheRef.current.get(p - 1);
+          if (!spans) {
+            spans = await extractSpans(p);
+            textSpansCacheRef.current.set(p - 1, spans);
+          }
+          for (const span of spans) {
+            if (span.str.toLowerCase().includes(q)) {
+              found.push({ pageIndex: p - 1, span });
+              if (found.length >= 200) break;
+            }
+          }
+          if (cancelled) return;
+        }
+        if (cancelled) return;
+        setSearchResults(found);
+        setSearchIdx(found.length > 0 ? 0 : -1);
+        setSearching(false);
+      } catch {
+        if (!cancelled) {
+          setSearchResults([]);
+          setSearchIdx(-1);
+          setSearching(false);
+        }
+      }
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [searchOpen, searchQuery, doc, extractSpans]);
+
+  const activeResult = searchResults && searchIdx >= 0 ? searchResults[searchIdx] : null;
+
+  // jumping to a search result opens its page
+  useEffect(() => {
+    if (activeResult) setPageIdx(activeResult.pageIndex);
+  }, [activeResult]);
+
+  function closeSearch() {
+    setSearchOpen(false);
+    setSearchQuery('');
+    setSearchResults(null);
+    setSearchIdx(-1);
+  }
+
+  function cycleResult(dir: 1 | -1) {
+    const n = searchResults?.length ?? 0;
+    if (!n) return;
+    setSearchIdx((i) => (i + dir + n) % n);
+  }
+
+  /** Hand the (unedited) original file to another tool via the homepage handoff. */
+  function handOff(slug: string) {
+    setPendingFiles([file]);
+    router.push(slug);
+  }
 
   // extract clickable existing-image boxes when Edit Images mode is active
   useEffect(() => {
@@ -448,10 +692,12 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
     origH: number;
     aspect: number;
     rect: boolean;
+    /** set for ink items — the whole stroke translates */
+    origPoints?: Array<{ xFrac: number; yFrac: number }>;
   } | null>(null);
 
   function onItemPointerDown(e: React.PointerEvent, item: EditorItem, kind: 'move' | 'resize') {
-    if (croppingId) return; // the crop gesture owns the pointer
+    if (croppingId || tool === 'draw') return; // gesture modes own the pointer
     e.preventDefault();
     e.stopPropagation();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -461,12 +707,18 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
       kind,
       startX: e.clientX,
       startY: e.clientY,
-      origX: item.xFrac,
-      origY: item.yFrac,
-      origW: item.type === 'rect' ? item.wFrac : item.type === 'image' ? item.wFrac : (item.wFrac ?? 0.4),
+      origX: item.type === 'ink' ? 0 : item.xFrac,
+      origY: item.type === 'ink' ? 0 : item.yFrac,
+      origW:
+        item.type === 'rect' || item.type === 'image'
+          ? item.wFrac
+          : item.type === 'text'
+            ? (item.wFrac ?? 0.4)
+            : 0,
       origH: item.type === 'rect' ? item.hFrac : 0,
       aspect: item.type === 'image' ? item.aspect : 1,
       rect: item.type === 'rect',
+      origPoints: item.type === 'ink' ? item.points : undefined,
     };
     setSelectedId(item.id);
     setEditingId(null);
@@ -478,6 +730,15 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
     if (drag.kind === 'move') {
       const dx = (e.clientX - drag.startX) / display.w;
       const dy = (e.clientY - drag.startY) / display.h;
+      if (drag.origPoints) {
+        updateItem(drag.id, {
+          points: drag.origPoints.map((p) => ({
+            xFrac: Math.min(Math.max(p.xFrac + dx, 0), 1),
+            yFrac: Math.min(Math.max(p.yFrac + dy, 0), 1),
+          })),
+        } as Partial<EditorItem>);
+        return;
+      }
       updateItem(drag.id, {
         xFrac: Math.min(Math.max(drag.origX + dx, 0), 0.98),
         yFrac: Math.min(Math.max(drag.origY + dy, 0), 0.98),
@@ -503,6 +764,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
 
   /** Tap-to-place: the next tap on the page drops the pending item there. */
   function onCanvasClick(e: React.MouseEvent<HTMLCanvasElement>) {
+    if (tool === 'draw') return; // pointer handlers own the pencil
     if (placingId && display) {
       const rect = e.currentTarget.getBoundingClientRect();
       const xFrac = Math.min(Math.max((e.clientX - rect.left) / rect.width, 0), 0.98);
@@ -512,6 +774,17 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
         updateItem(placingId, { xFrac, yFrac: Math.max(yFrac, 0) });
         // text boxes drop straight into inline editing
         setEditingId(placingId);
+      } else if (pending?.type === 'ink') {
+        // center the X on the tap point
+        const s = 0.05;
+        updateItem(placingId, {
+          points: [
+            { xFrac: xFrac - s, yFrac: yFrac - s },
+            { xFrac: xFrac + s, yFrac: yFrac + s },
+            { xFrac: xFrac + s, yFrac: yFrac - s },
+            { xFrac: xFrac - s, yFrac: yFrac + s },
+          ],
+        });
       } else {
         // center the image/box horizontally on the tap point
         const wFrac =
@@ -526,6 +799,49 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
     }
     setSelectedId(null);
     setSelectedSpanIdx(null);
+  }
+
+  // --- pencil drawing (pointer events on the canvas) ---
+
+  function canvasPoint(e: React.PointerEvent<HTMLCanvasElement>) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return {
+      xFrac: Math.min(Math.max((e.clientX - rect.left) / rect.width, 0), 1),
+      yFrac: Math.min(Math.max((e.clientY - rect.top) / rect.height, 0), 1),
+    };
+  }
+
+  function onCanvasPointerDown(e: React.PointerEvent<HTMLCanvasElement>) {
+    if (tool !== 'draw' || !display) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setStroke([canvasPoint(e)]);
+  }
+
+  function onCanvasPointerMove(e: React.PointerEvent<HTMLCanvasElement>) {
+    if (tool !== 'draw' || !stroke) return;
+    const p = canvasPoint(e);
+    const last = stroke[stroke.length - 1];
+    // decimate — skip micro-movements so strokes stay compact
+    if (Math.abs(p.xFrac - last.xFrac) + Math.abs(p.yFrac - last.yFrac) < 0.002) return;
+    setStroke((s) => (s ? [...s, p] : s));
+  }
+
+  function onCanvasPointerUp() {
+    if (tool !== 'draw' || !stroke) return;
+    if (stroke.length >= 2) {
+      const item: EditorItem = {
+        id: nextId(),
+        type: 'ink',
+        pageIndex: pageIdx,
+        color: inkColor,
+        widthFrac: inkWidth,
+        points: stroke,
+      };
+      commit([...items, item]);
+      setSelectedId(item.id);
+    }
+    setStroke(null);
   }
 
   // --- item factories ---
@@ -574,6 +890,27 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
       wFrac: 0.4,
       hFrac: 0.05,
       color: '#ffffff',
+    };
+    commit([...items, item]);
+    setSelectedId(item.id);
+    setPlacingId(item.id);
+  }
+
+  /** Cross-out mark: an X of two ink strokes, tap-to-place like white-out. */
+  function addCross() {
+    const item: EditorItem = {
+      id: nextId(),
+      type: 'ink',
+      pageIndex: pageIdx,
+      color: '#dc2626',
+      widthFrac: 0.008,
+      breaks: [1],
+      points: [
+        { xFrac: 0.45, yFrac: 0.42 }, // TL → BR
+        { xFrac: 0.55, yFrac: 0.52 },
+        { xFrac: 0.55, yFrac: 0.42 }, // TR → BL
+        { xFrac: 0.45, yFrac: 0.52 },
+      ],
     };
     commit([...items, item]);
     setSelectedId(item.id);
@@ -814,7 +1151,8 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
         return;
       }
       if (e.key === 'Escape') {
-        if (croppingId) cancelCrop();
+        if (searchOpen) closeSearch();
+        else if (croppingId) cancelCrop();
         else if (placingId) setPlacingId(null);
         return;
       }
@@ -831,7 +1169,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId, placingId, items, croppingId]);
+  }, [selectedId, placingId, items, croppingId, searchOpen]);
 
   const selected = items.find((it) => it.id === selectedId) ?? null;
 
@@ -839,28 +1177,19 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
     return <p className="rounded-xl bg-red-50 p-4 text-sm text-red-700">{loadError}</p>;
   }
 
-  const toolBtn = (active: boolean) =>
-    `flex flex-col items-center gap-1 rounded-lg px-2.5 py-2 text-[10px] font-semibold transition-colors ${
-      active ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-slate-100'
-    }`;
-
   return (
     <div className="flex h-full min-h-0 flex-col gap-4">
-      {/* Toolbar — pdfmaster style */}
+      {/* Toolbar — pdfmaster-parity */}
       <div className="flex flex-wrap items-center gap-1 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
-        <button type="button" onClick={() => setTool('move')} className={toolBtn(tool === 'move' && !placingId)} title="Select and move items">
+        <button type="button" onClick={() => { setTool('move'); setStroke(null); }} className={toolBtn(tool === 'move' && !placingId)} title="Select and move items">
           <Move className="h-5 w-5" aria-hidden="true" />
           Move
         </button>
         {mode === 'edit' && (
           <>
-            <button type="button" onClick={addText} className={toolBtn(false)} title="Add a new text box">
-              <Type className="h-5 w-5" aria-hidden="true" />
-              Add Text
-            </button>
             <button
               type="button"
-              onClick={() => setTool((t) => (t === 'edittext' ? 'move' : 'edittext'))}
+              onClick={() => { setSelectedId(null); setPlacingId(null); setStroke(null); setTool((t) => (t === 'edittext' ? 'move' : 'edittext')); }}
               aria-pressed={tool === 'edittext'}
               className={toolBtn(tool === 'edittext')}
               title="Edit the PDF's existing text"
@@ -868,12 +1197,31 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
               <MousePointerClick className="h-5 w-5" aria-hidden="true" />
               Edit Text
             </button>
+            <button type="button" onClick={addText} className={toolBtn(false)} title="Add a new text box">
+              <Type className="h-5 w-5" aria-hidden="true" />
+              Add Text
+            </button>
+            <button type="button" onClick={addWhiteOut} className={toolBtn(false)} title="Erase content with an opaque box">
+              <Eraser className="h-5 w-5" aria-hidden="true" />
+              Eraser
+            </button>
+            <button
+              type="button"
+              onClick={() => { setSelectedId(null); setPlacingId(null); setStroke(null); setTool((t) => (t === 'draw' ? 'move' : 'draw')); }}
+              aria-pressed={tool === 'draw'}
+              className={toolBtn(tool === 'draw')}
+              title="Draw freely on the page"
+            >
+              <Pencil className="h-5 w-5" aria-hidden="true" />
+              Pencil
+            </button>
             <button
               type="button"
               onClick={() => {
                 setSelectedId(null);
                 setPlacingId(null);
                 cancelCrop();
+                setStroke(null);
                 setTool((t) => (t === 'editimages' ? 'move' : 'editimages'));
               }}
               aria-pressed={tool === 'editimages'}
@@ -881,15 +1229,9 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
               title="Replace, cover, or delete images already on the page"
             >
               <Images className="h-5 w-5" aria-hidden="true" />
-              Edit Images
+              Edit Object
             </button>
           </>
-        )}
-        {mode === 'sign' && (
-          <button type="button" onClick={() => setSignPadOpen(true)} className={toolBtn(false)} title="Add a signature">
-            <PenLine className="h-5 w-5" aria-hidden="true" />
-            Sign
-          </button>
         )}
         <label className={`${toolBtn(false)} cursor-pointer`} title="Insert an image">
           <ImageIcon className="h-5 w-5" aria-hidden="true" />
@@ -905,10 +1247,35 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
             }}
           />
         </label>
-        <button type="button" onClick={addWhiteOut} className={toolBtn(false)} title="White-out / highlight box">
-          <Eraser className="h-5 w-5" aria-hidden="true" />
-          White-out
+        <button type="button" onClick={() => setSignPadOpen(true)} className={toolBtn(false)} title="Add a signature">
+          <PenLine className="h-5 w-5" aria-hidden="true" />
+          Sign
         </button>
+        {mode === 'edit' && (
+          <button type="button" onClick={addCross} className={toolBtn(false)} title="Mark an X over content">
+            <XIcon className="h-5 w-5" aria-hidden="true" />
+            Cross
+          </button>
+        )}
+        <ToolbarMenu
+          label="More"
+          icon={<MoreHorizontal className="h-5 w-5" aria-hidden="true" />}
+          title="More actions"
+          items={[
+            { label: 'Duplicate selected', icon: <Copy className="h-4 w-4" aria-hidden="true" />, disabled: !selected, onSelect: duplicateSelected, title: 'Duplicate the selected item' },
+            {
+              label: 'Stack front/back',
+              icon: <ArrowUpToLine className="h-4 w-4" aria-hidden="true" />,
+              disabled: !selected,
+              onSelect: () => {
+                if (!selected) return;
+                reorderSelected(items.indexOf(selected) === items.length - 1 ? 'back' : 'front');
+              },
+              title: 'Change stacking order of the selected item',
+            },
+            { label: 'Delete selected', icon: <Trash2 className="h-4 w-4" aria-hidden="true" />, disabled: !selected, onSelect: () => selectedId && removeItem(selectedId), title: 'Delete the selected item' },
+          ]}
+        />
 
         <div className="mx-1 hidden h-8 w-px bg-slate-200 sm:block" />
 
@@ -932,28 +1299,61 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
         >
           <Redo2 className="h-4.5 w-4.5" aria-hidden="true" />
         </button>
-        <button
-          type="button"
-          onClick={duplicateSelected}
-          disabled={!selected}
-          title="Duplicate selected"
-          aria-label="Duplicate selected item"
-          className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 disabled:text-slate-300"
-        >
-          <Copy className="h-4.5 w-4.5" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          onClick={() => selectedId && removeItem(selectedId)}
-          disabled={!selected}
-          title="Delete selected"
-          aria-label="Delete selected item"
-          className="rounded-lg p-2 text-slate-600 hover:bg-red-50 hover:text-red-600 disabled:text-slate-300"
-        >
-          <Trash2 className="h-4.5 w-4.5" aria-hidden="true" />
-        </button>
 
         <div className="mx-1 hidden h-8 w-px bg-slate-200 sm:block" />
+
+        <ToolbarMenu
+          label="Secure"
+          icon={<Lock className="h-5 w-5" aria-hidden="true" />}
+          title={items.length > 0 ? 'Download your edited PDF first, then protect it' : 'Protect or unlock this PDF'}
+          disabled={items.length > 0}
+          items={[
+            { label: 'Password protect…', icon: <Lock className="h-4 w-4" aria-hidden="true" />, onSelect: () => handOff('/protect-pdf/') },
+            { label: 'Remove password…', icon: <LockOpen className="h-4 w-4" aria-hidden="true" />, onSelect: () => handOff('/unlock-pdf/') },
+          ]}
+        />
+        <button
+          type="button"
+          onClick={() => setSearchOpen((o) => !o)}
+          aria-pressed={searchOpen}
+          className={toolBtn(searchOpen)}
+          title="Find text in the document"
+        >
+          <Search className="h-5 w-5" aria-hidden="true" />
+          Search
+        </button>
+
+        {/* zoom */}
+        <div className="flex items-center gap-0.5">
+          <button
+            type="button"
+            onClick={() => setZoom((z) => Math.max(ZOOM_MIN, z - 0.25))}
+            disabled={zoom <= ZOOM_MIN}
+            title="Zoom out"
+            aria-label="Zoom out"
+            className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 disabled:text-slate-300"
+          >
+            <ZoomOut className="h-4.5 w-4.5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setZoom(1)}
+            title="Reset zoom (fit width)"
+            className="min-w-12 rounded-lg px-1 py-2 text-center text-xs font-semibold text-slate-600 hover:bg-slate-100"
+          >
+            {Math.round(zoom * 100)}%
+          </button>
+          <button
+            type="button"
+            onClick={() => setZoom((z) => Math.min(ZOOM_MAX, z + 0.25))}
+            disabled={zoom >= ZOOM_MAX}
+            title="Zoom in"
+            aria-label="Zoom in"
+            className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 disabled:text-slate-300"
+          >
+            <ZoomIn className="h-4.5 w-4.5" aria-hidden="true" />
+          </button>
+        </div>
 
         {/* page nav */}
         <div className="flex items-center gap-1">
@@ -992,6 +1392,61 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
           </Button>
         )}
       </div>
+
+      {/* Search bar */}
+      {searchOpen && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2">
+          <Search className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+          <input
+            autoFocus
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Find text in the document…"
+            className="min-w-0 flex-1 border-0 text-sm outline-none"
+            aria-label="Search text"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') cycleResult(1);
+            }}
+          />
+          <span className="text-xs font-medium text-slate-500" role="status">
+            {searching
+              ? 'Searching…'
+              : searchQuery.trim().length < 2
+                ? 'Type at least 2 characters'
+                : searchResults && searchResults.length > 0
+                  ? `${searchIdx + 1} of ${searchResults.length}`
+                  : searchResults
+                    ? 'No matches'
+                    : ''}
+          </span>
+          <button
+            type="button"
+            onClick={() => cycleResult(-1)}
+            disabled={!searchResults || searchResults.length === 0}
+            aria-label="Previous result"
+            className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 disabled:text-slate-300"
+          >
+            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={() => cycleResult(1)}
+            disabled={!searchResults || searchResults.length === 0}
+            aria-label="Next result"
+            className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 disabled:text-slate-300"
+          >
+            <ChevronRight className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={closeSearch}
+            aria-label="Close search"
+            className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"
+          >
+            <XIcon className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
       {/* Placing hint */}
       {placingId && (
@@ -1083,8 +1538,11 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
           <div className="relative w-fit">
           <canvas
             ref={canvasRef}
-            className={`block rounded-lg border bg-white shadow-sm ${placingId ? 'cursor-crosshair border-brand-400' : 'border-slate-200'}`}
+            className={`block rounded-lg border bg-white shadow-sm ${placingId || tool === 'draw' ? 'cursor-crosshair border-brand-400' : 'border-slate-200'}`}
             onClick={onCanvasClick}
+            onPointerDown={onCanvasPointerDown}
+            onPointerMove={onCanvasPointerMove}
+            onPointerUp={onCanvasPointerUp}
           />
           {display && tool === 'edittext' && textSpans && (
             <div aria-label="Existing text" className="absolute inset-0 overflow-hidden">
@@ -1133,6 +1591,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
           {display &&
             pageItems.map((item) => {
               const isEditing = editingId === item.id && item.type === 'text';
+              const inkBox = item.type === 'ink' ? inkBBox(item.points, item.widthFrac) : null;
               return (
                 <div
                   key={item.id}
@@ -1179,11 +1638,18 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                             height: `${item.hFrac * 100}%`,
                             backgroundColor: item.color,
                           }
-                        : {
-                            left: `${item.xFrac * 100}%`,
-                            top: `${item.yFrac * 100}%`,
-                            width: `${item.wFrac * 100}%`,
-                          }
+                        : item.type === 'ink'
+                          ? {
+                              left: `${inkBox!.xFrac * 100}%`,
+                              top: `${inkBox!.yFrac * 100}%`,
+                              width: `${inkBox!.wFrac * 100}%`,
+                              height: `${inkBox!.hFrac * 100}%`,
+                            }
+                          : {
+                              left: `${item.xFrac * 100}%`,
+                              top: `${item.yFrac * 100}%`,
+                              width: `${item.wFrac * 100}%`,
+                            }
                   }
                 >
                   {!isEditing && (
@@ -1191,12 +1657,32 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                       {item.type === 'image' ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img src={item.src} alt="Placed item" className="pointer-events-none w-full" draggable={false} />
-                      ) : item.type === 'rect' ? null : (
+                      ) : item.type === 'rect' ? null : item.type === 'ink' ? (
+                        <svg
+                          className="pointer-events-none h-full w-full"
+                          viewBox="0 0 1 1"
+                          preserveAspectRatio="none"
+                          aria-hidden="true"
+                        >
+                          {inkSegmentPoints(item.points, item.breaks).map((seg, si) => (
+                            <polyline
+                              key={si}
+                              points={seg}
+                              fill="none"
+                              stroke={item.color}
+                              strokeWidth={item.widthFrac * display.w}
+                              vectorEffect="non-scaling-stroke"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                          ))}
+                        </svg>
+                      ) : (
                         <span className="pointer-events-none">{item.text}</span>
                       )}
                     </>
                   )}
-                  {selectedId === item.id && (
+                  {selectedId === item.id && item.type !== 'ink' && (
                     <span
                       role="button"
                       aria-label="Resize"
@@ -1208,6 +1694,36 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                 </div>
               );
             })}
+          {/* active search result highlight */}
+          {display && activeResult && activeResult.pageIndex === pageIdx && (
+            <div
+              className="pointer-events-none absolute rounded-sm bg-yellow-300/60 outline-2 outline-yellow-500"
+              style={{
+                left: `${activeResult.span.xFrac * 100}%`,
+                top: `${activeResult.span.yFrac * 100}%`,
+                width: `${activeResult.span.wFrac * 100}%`,
+                height: `${activeResult.span.hFrac * 110}%`,
+              }}
+            />
+          )}
+          {/* live pencil stroke */}
+          {display && stroke && stroke.length > 0 && (
+            <svg
+              className="pointer-events-none absolute left-0 top-0"
+              width={display.w}
+              height={display.h}
+              aria-hidden="true"
+            >
+              <polyline
+                points={stroke.map((p) => `${p.xFrac * display.w},${p.yFrac * display.h}`).join(' ')}
+                fill="none"
+                stroke={inkColor}
+                strokeWidth={inkWidth * display.w}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          )}
           {/* crop gesture overlay — sits exactly over the cropping item */}
           {display &&
             (() => {
@@ -1459,6 +1975,50 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
             </Button>
           </div>
           <p className="mt-2 text-xs text-slate-400">Drag to move · blue handle to resize · Duplicate/Delete in the toolbar.</p>
+        </div>
+      )}
+
+      {/* Selected ink (pencil drawing / cross mark) */}
+      {selected?.type === 'ink' && (
+        <div className="rounded-2xl border border-brand-200 bg-brand-50/50 p-4">
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-sm font-bold text-slate-700">Drawing</p>
+            <Button size="md" variant="ghost" onClick={() => removeItem(selected.id)}>
+              <Trash2 className="h-4 w-4" aria-hidden="true" />
+              Remove
+            </Button>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <p className="text-xs font-medium text-slate-500">Color</p>
+              <div className="mt-1.5 flex gap-2">
+                {INK_COLORS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    aria-label={`Drawing color ${c}`}
+                    aria-pressed={selected.color === c}
+                    onClick={() => updateItem(selected.id, { color: c })}
+                    className={`h-7 w-7 rounded-full ring-2 ring-offset-2 transition-all ${selected.color === c ? 'ring-brand-600' : 'ring-transparent'}`}
+                    style={{ backgroundColor: c }}
+                  />
+                ))}
+              </div>
+            </div>
+            <div>
+              <p className="text-xs font-medium text-slate-500">Stroke width</p>
+              <Range
+                min={0.002}
+                max={0.02}
+                step={0.002}
+                value={selected.widthFrac}
+                onChange={(e) => updateItem(selected.id, { widthFrac: Number(e.target.value) })}
+                className="mt-2"
+                aria-label="Stroke width"
+              />
+            </div>
+          </div>
+          <p className="mt-2 text-xs text-slate-400">Drag to move the whole drawing.</p>
         </div>
       )}
 
