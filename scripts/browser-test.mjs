@@ -182,6 +182,8 @@ async function canvasBox(page) {
   const page = await newPage();
   await page.goto(`${BASE}/watermark-pdf/`, { waitUntil: 'networkidle' });
   await page.locator('input[type=file]').setInputFiles('/tmp/test-b.pdf');
+  // the live full-page preview must render with the staged file
+  await page.locator('canvas').first().waitFor({ timeout: 15000 });
   await page.getByRole('button', { name: 'Add Watermark' }).click();
   await page.getByText('Done!').waitFor({ timeout: 30000 });
   check('watermark E2E done', true);

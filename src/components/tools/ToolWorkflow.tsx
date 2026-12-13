@@ -13,8 +13,9 @@ import { Button } from '@/components/ui';
 
 interface ToolWorkflowProps {
   config: ToolConfig;
-  /** Tool-specific option controls, rendered in the ready phase. */
-  optionsForm?: ReactNode;
+  /** Tool-specific option controls, rendered in the ready phase. A function
+   * form receives the staged files (e.g. for live page previews). */
+  optionsForm?: ReactNode | ((state: { files: File[] }) => ReactNode);
   /** The tool's processing function. */
   run: ToolRun;
   /** Current option values (controlled by the page). */
@@ -105,7 +106,11 @@ export function ToolWorkflow({
               onRemove={tool.removeFile}
               onReorder={tool.reorderFiles}
             />
-            {optionsForm && <div className="rounded-2xl border border-slate-200 bg-white p-5">{optionsForm}</div>}
+            {optionsForm && (
+              <div className="rounded-2xl border border-slate-200 bg-white p-5">
+                {typeof optionsForm === 'function' ? optionsForm({ files: tool.files }) : optionsForm}
+              </div>
+            )}
             {readyNote}
             {!hideAction && (
               <Button

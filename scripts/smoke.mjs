@@ -198,5 +198,14 @@ check('ocr txt carries copied-page text', ocrTxt.includes('===== Page 1 =====') 
 check('ocr output choice: txt only', (await ocr.ocrPdf(ctx([ocrTarget], { pages: '1', dpi: 200, skipTextPages: true, output: 'txt' }))).length === 1);
 check('ocr bad range rejected', await ocr.ocrPdf(ctx([ocrTarget], { pages: '99', dpi: 200, skipTextPages: true, output: 'both' })).catch((e) => e) instanceof Error);
 
+// 11. watermark position calculator (shared by engine + live preview)
+const { calcWatermarkPosition } = await import('../src/lib/tools/watermark.ts');
+const bl = calcWatermarkPosition('bottom-left', 500, 700, 100, 30);
+check('watermark pos: bottom-left margin-anchored', bl.x === 40 && bl.y === 40, JSON.stringify(bl));
+const tr = calcWatermarkPosition('top-right', 500, 700, 100, 30);
+check('watermark pos: top-right margin-anchored', tr.x === 500 - 100 - 40 && tr.y === 700 - 30 - 40, JSON.stringify(tr));
+const ctr = calcWatermarkPosition('center', 500, 700, 100, 30);
+check('watermark pos: center centered', ctr.x === 200 && ctr.y === 335, JSON.stringify(ctr));
+
 console.log(out.join('\n'));
 console.log(`\n${out.filter((l) => l.startsWith('PASS')).length}/${out.length} passed`);

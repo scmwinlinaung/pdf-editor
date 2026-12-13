@@ -20,7 +20,16 @@ export interface WatermarkOptions {
   pages: string; // '' = all, else range expression
 }
 
-function calcPosition(position: WatermarkPosition, pageW: number, pageH: number, textW: number, textH: number, margin = 40) {
+/** 9-grid placement in PDF points (bottom-left origin, baseline anchor).
+ * Shared by the burn engine and the live preview so they always agree. */
+export function calcWatermarkPosition(
+  position: WatermarkPosition,
+  pageW: number,
+  pageH: number,
+  textW: number,
+  textH: number,
+  margin = 40,
+) {
   const x = position.endsWith('left')
     ? margin
     : position.endsWith('right')
@@ -55,7 +64,7 @@ export async function watermarkPdf({ files, options, report, signal }: ToolConte
     const { width, height } = page.getSize();
     const textWidth = font.widthOfTextAtSize(text, opts.fontSize);
     const textHeight = font.heightAtSize(opts.fontSize);
-    const { x, y } = calcPosition(opts.position, width, height, textWidth, textHeight);
+    const { x, y } = calcWatermarkPosition(opts.position, width, height, textWidth, textHeight);
     page.drawText(text, {
       x,
       y,
