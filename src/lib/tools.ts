@@ -264,6 +264,126 @@ export const TOOLS: ToolConfig[] = [
     related: ['jpg-to-pdf', 'compress-pdf', 'split-pdf'],
   },
   {
+    slug: 'pdf-to-word',
+    name: 'PDF to Word',
+    h1: 'Convert PDF to Word (DOCX)',
+    tagline: 'Turn your PDF into an editable Word document — headings, paragraphs, and lists preserved.',
+    metaDescription:
+      'Convert PDF to Word online for free. Turn any text PDF into an editable DOCX with headings and paragraphs — private, in your browser, no upload.',
+    seoTitle: 'PDF to Word Converter — Free DOCX Export, No Upload',
+    keywords: [
+      'pdf to word',
+      'pdf to docx',
+      'convert pdf to word',
+      'pdf to word converter free',
+      'editable word document from pdf',
+      'pdf to word online',
+    ],
+    intro: {
+      heading: 'Convert PDF to Word — without uploading your document',
+      paragraphs: [
+        'Stop retyping PDFs by hand. This PDF to Word converter rebuilds your document as an editable DOCX right inside your browser: paragraphs and lists flow as real text, and headings are detected from font sizes, so the Word file is ready to edit — not a flat image of the page.',
+        'Because conversion runs on your device, contracts, reports, and confidential files are never uploaded anywhere. The result is a standard .docx that opens in Microsoft Word, Google Docs, and LibreOffice.',
+      ],
+    },
+    icon: 'file-text',
+    category: 'convert',
+    accept: 'application/pdf',
+    extensions: ['.pdf'],
+    minFiles: 1,
+    maxFiles: 1,
+    maxFileMb: 100,
+    reorderable: false,
+    faqs: [
+      {
+        q: 'Is my document uploaded to a server?',
+        a: 'No. The conversion runs entirely inside your browser — your PDF and the Word file never leave your device.',
+      },
+      {
+        q: 'How well is the layout preserved?',
+        a: 'Text is rebuilt as real paragraphs with headings detected from font sizes — made for editing, not pixel-perfect cloning. Complex multi-column or table layouts may need a little cleanup in Word.',
+      },
+      {
+        q: 'Does it work with scanned PDFs?',
+        a: 'Not directly — scans are just images with no text to convert. Run the file through the free OCR PDF tool first, then convert the searchable copy.',
+      },
+      {
+        q: 'Can I open the result in Google Docs or LibreOffice?',
+        a: 'Yes. The output is a standard .docx file that opens in Microsoft Word, Google Docs, LibreOffice, and Pages.',
+      },
+      {
+        q: 'What does the page-break option do?',
+        a: 'With page breaks on, each PDF page starts a new Word page. Off (default) lets the text flow continuously like a normal document.',
+      },
+    ],
+    howTo: [
+      'Select the text-based PDF you want to convert.',
+      'Optionally choose whether each PDF page should start a new Word page.',
+      'Click Convert to Word and download your editable DOCX.',
+    ],
+    related: ['pdf-to-excel', 'ocr-pdf', 'pdf-to-speech'],
+  },
+  {
+    slug: 'pdf-to-excel',
+    name: 'PDF to Excel',
+    h1: 'Convert PDF to Excel (XLSX)',
+    tagline: 'Extract rows, columns, and tables from your PDF into a clean spreadsheet.',
+    metaDescription:
+      'Convert PDF to Excel online for free. Extract text rows into an XLSX spreadsheet with real number cells — private, in your browser, no upload.',
+    seoTitle: 'PDF to Excel Converter — Free XLSX Export, Private',
+    keywords: [
+      'pdf to excel',
+      'pdf to xlsx',
+      'convert pdf to spreadsheet',
+      'extract tables from pdf',
+      'pdf table to excel',
+      'pdf to excel converter free',
+    ],
+    intro: {
+      heading: 'Convert PDF tables to Excel — on your own device',
+      paragraphs: [
+        'Copying table after table out of a PDF is slow and error-prone. This PDF to Excel converter reads the text positions on each page and rebuilds them as spreadsheet rows and columns — numbers land as real number cells, ready for SUM and sorting.',
+        'Everything runs inside your browser: your PDF and the XLSX are generated locally and never uploaded. Choose one combined sheet, or one sheet per PDF page.',
+      ],
+    },
+    icon: 'file-spreadsheet',
+    category: 'convert',
+    accept: 'application/pdf',
+    extensions: ['.pdf'],
+    minFiles: 1,
+    maxFiles: 1,
+    maxFileMb: 100,
+    reorderable: false,
+    faqs: [
+      {
+        q: 'Is my PDF uploaded anywhere?',
+        a: 'No. The spreadsheet is built entirely inside your browser — your file and the XLSX never leave your device.',
+      },
+      {
+        q: 'How are tables detected?',
+        a: 'Columns are reconstructed from the horizontal positions of text on the page, so tables with aligned columns convert cleanly. Free-form paragraphs come across as single-cell rows.',
+      },
+      {
+        q: 'Will numbers be usable in formulas?',
+        a: 'Yes — values that look like numbers are written as real number cells, so SUM, AVERAGE, and sorting work right away.',
+      },
+      {
+        q: 'Does it work with scanned PDFs?',
+        a: 'Not directly — scans have no text to extract. Make the file searchable with the free OCR PDF tool first, then convert it here.',
+      },
+      {
+        q: 'One sheet or one per page?',
+        a: 'By default all rows land in a single sheet in page order. The "sheet per page" option creates a separate worksheet for each PDF page.',
+      },
+    ],
+    howTo: [
+      'Select the text-based PDF containing your table or data.',
+      'Choose a single sheet or one sheet per PDF page.',
+      'Click Convert to Excel and download your XLSX.',
+    ],
+    related: ['pdf-to-word', 'ocr-pdf', 'pdf-to-jpg'],
+  },
+  {
     slug: 'pdf-to-speech',
     name: 'PDF to Speech',
     h1: 'Convert PDF to voice — listen to any document',

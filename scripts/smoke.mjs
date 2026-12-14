@@ -453,5 +453,137 @@ check('columnAnchors empty → []', tl.columnAnchors([]).length === 0);
   check('orderLines skips column guard when a line is wide', tl.orderLines(wide, 595).length === wide.length, 'ok');
 }
 
+// 23. minimalXlsx — pure builders
+const xl = await import('../src/lib/xlsx/minimalXlsx.ts');
+check(
+  'colName covers A→Z→AA→AZ→AAA',
+  xl.colName(1) === 'A' && xl.colName(26) === 'Z' && xl.colName(27) === 'AA' && xl.colName(52) === 'AZ' && xl.colName(703) === 'AAA',
+  `${xl.colName(1)},${xl.colName(27)},${xl.colName(703)}`,
+);
+check('cellRef composes col+row', xl.cellRef(27, 3) === 'AA3', xl.cellRef(27, 3));
+check(
+  'escapeXml escapes XML specials',
+  xl.escapeXml(`<&>"'`) === '&lt;&amp;&gt;&quot;&apos;',
+  xl.escapeXml(`<&>"'`),
+);
+check(
+  'numberLike: numbers → number, currency/percent → string',
+  xl.numberLike('1,234.5') === 1234.5 && xl.numberLike('-42') === -42 && xl.numberLike('+7') === 7 && xl.numberLike('50%') === null && xl.numberLike('$5') === null && xl.numberLike('3.2.1') === null,
+  `50%→${xl.numberLike('50%')}`,
+);
+
+// 24. minimalXlsx — buildXlsx round-trip through jszip
+const JSZip = (await import('jszip')).default;
+{
+  const blob = await xl.buildXlsx([
+    { name: 'Data', rows: [[{ type: 'string', value: 'Name & <rank>' }, { type: 'number', value: 42 }], [{ type: 'string', value: 'Ada' }]] },
+    { name: 'Page 2', rows: [[{ type: 'number', value: 1.5 }]] },
+  ]);
+  check('buildXlsx returns spreadsheetml blob', blob.type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' && blob.size > 0, blob.type);
+  const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+  for (const part of ['[Content_Types].xml', '_rels/.rels', 'xl/workbook.xml', 'xl/_rels/workbook.xml.rels', 'xl/styles.xml', 'xl/worksheets/sheet1.xml', 'xl/worksheets/sheet2.xml']) {
+    check(`xlsx part present: ${part}`, zip.file(part) !== null);
+  }
+  const sheet1 = await zip.file('xl/worksheets/sheet1.xml').async('string');
+  check(
+    'sheet1 has inlineStr at A1 (escaped) + number cell at B1',
+    sheet1.includes('<c r="A1" t="inlineStr">') && sheet1.includes('Name &amp; &lt;rank&gt;') && sheet1.includes('<c r="B1"><v>42</v></c>'),
+    sheet1.slice(0, 200),
+  );
+  const workbook = await zip.file('xl/workbook.xml').async('string');
+  check('workbook names both sheets', workbook.includes('name="Data"') && workbook.includes('name="Page 2"'), workbook.slice(-150));
+}
+
+// 25/27. convert error paths — scanned/blank PDFs suggest OCR before heavy imports
+const d2w = await import('../src/lib/tools/pdfToDocx.ts');
+const d2x = await import('../src/lib/tools/pdfToXlsx.ts');
+const docxErr = await d2w.pdfToDocx(ctx([blankFile], { pageBreaks: false })).catch((e) => e);
+check(
+  'no-text PDF → pdfToDocx ToolSuggestError → ocr-pdf',
+  docxErr instanceof Error && docxErr.name === 'ToolSuggestError' && docxErr.suggestSlug === 'ocr-pdf',
+  docxErr.message,
+);
+const xlsxErr = await d2x.pdfToXlsx(ctx([blankFile], { layout: 'single-sheet' })).catch((e) => e);
+check(
+  'no-text PDF → pdfToXlsx ToolSuggestError → ocr-pdf',
+  xlsxErr instanceof Error && xlsxErr.name === 'ToolSuggestError' && xlsxErr.suggestSlug === 'ocr-pdf',
+  xlsxErr.message,
+);
+
+// 26. docx assembly — headings, bullets, page breaks land in document.xml
+{
+  const bytes = await d2w.paragraphsToDocx(
+    [
+      { text: 'Report title', page: 1, kind: 'heading', level: 1, fontSize: 20 },
+      { text: 'Body text flows here.', page: 1, kind: 'body', level: 0, fontSize: 11 },
+      { text: '- item one', page: 2, kind: 'list', level: 0, fontSize: 11 },
+      { text: 'Second section', page: 2, kind: 'heading', level: 2, fontSize: 16 },
+    ],
+    true,
+  );
+  const zip = await JSZip.loadAsync(bytes);
+  const xml = await zip.file('word/document.xml').async('string');
+  check(
+    'docx has Heading1/2 styles, bullet, body text, page break',
+    xml.includes('Heading1') && xml.includes('Heading2') && xml.includes('numPr') && xml.includes('Body text flows here.') && /pageBreakBefore/i.test(xml),
+    `${xml.length} bytes`,
+  );
+}
+
+// 28. xlsx grid assembly — anchors, numbers, column preservation
+{
+  const rows = d2x.spansToRows(
+    [
+      [lspan('Item', 50, 100), lspan('Qty', 200, 100)],
+      [lspan('Apples', 52, 84), lspan('4', 202, 84)],
+      [lspan('Bananas', 48, 68), lspan('12.5', 198, 68)],
+    ],
+    [50, 200],
+  );
+  check(
+    'spansToRows maps columns by anchor and types numbers',
+    rows.length === 3 && rows[0][0]?.value === 'Item' && rows[0][1]?.value === 'Qty' && rows[1][1]?.type === 'number' && rows[1][1]?.value === 4 && rows[2][1]?.value === 12.5 && rows[1][0]?.type === 'string',
+    JSON.stringify(rows),
+  );
+  const gap = d2x.spansToRows([[lspan('a', 50, 100), lspan('b', 300, 100)]], [50, 175, 300]);
+  check('spansToRows keeps column gaps', gap[0][0]?.value === 'a' && gap[0][1] === undefined && gap[0][2]?.value === 'b', JSON.stringify(gap));
+  const noAnchors = d2x.spansToRows([[lspan('only', 50, 100)]], []);
+  check('spansToRows with no anchors → single column', noAnchors[0][0]?.value === 'only', JSON.stringify(noAnchors));
+}
+
+// 29. full happy path in Node — real sample PDF through both run fns
+{
+  const sample = await makeSamplePdf(2, 'conv'); // has real text
+  const docxOut = await d2w.pdfToDocx(ctx([sample], { pageBreaks: true }));
+  check(
+    'pdfToDocx happy path → sample.docx with correct mime',
+    docxOut.length === 1 && docxOut[0].name === 'conv.docx' && docxOut[0].blob.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    `${docxOut[0]?.name} ${docxOut[0]?.blob.type}`,
+  );
+  const dzip = await JSZip.loadAsync(await docxOut[0].blob.arrayBuffer());
+  const dxml = await dzip.file('word/document.xml').async('string');
+  // the two sample lines are same-size body text at the same indent, so the
+  // designed cross-page carry-over flows them into one paragraph — a hard page
+  // break between them would be wrong; §26 covers pageBreakBefore explicitly
+  check('docx carries the sample text', dxml.includes('conv page 1') && dxml.includes('conv page 2'), dxml.slice(0, 120));
+  const noBreakOut = await d2w.pdfToDocx(ctx([sample], { pageBreaks: false }));
+  const nbxml = await (await JSZip.loadAsync(await noBreakOut[0].blob.arrayBuffer())).file('word/document.xml').async('string');
+  check('pageBreaks off → no page break in docx', !/pageBreakBefore/i.test(nbxml));
+
+  const xlsxOut = await d2x.pdfToXlsx(ctx([sample], { layout: 'single-sheet' }));
+  check(
+    'pdfToXlsx happy path → sample.xlsx with correct mime',
+    xlsxOut.length === 1 && xlsxOut[0].name === 'conv.xlsx' && xlsxOut[0].blob.type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    `${xlsxOut[0]?.name} ${xlsxOut[0]?.blob.type}`,
+  );
+  const xzip = await JSZip.loadAsync(await xlsxOut[0].blob.arrayBuffer());
+  const sheet1 = await xzip.file('xl/worksheets/sheet1.xml').async('string');
+  check('xlsx sheet carries the sample text', sheet1.includes('conv page 1') && sheet1.includes('conv page 2'), sheet1.slice(0, 200));
+  const xpp = await d2x.pdfToXlsx(ctx([sample], { layout: 'sheet-per-page' }));
+  const xzip2 = await JSZip.loadAsync(await xpp[0].blob.arrayBuffer());
+  const workbook2 = await xzip2.file('xl/workbook.xml').async('string');
+  check('sheet-per-page emits two named sheets', workbook2.includes('name="Page 1"') && workbook2.includes('name="Page 2"'), workbook2.slice(-200));
+}
+
 console.log(out.join('\n'));
 console.log(`\n${out.filter((l) => l.startsWith('PASS')).length}/${out.length} passed`);

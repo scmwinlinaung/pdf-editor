@@ -65,42 +65,17 @@ function median(values: number[]): number {
 }
 
 /**
- * Sweep baseline-sorted spans into visual lines. Spans join the current line
- * while their baseline stays within a font-aware tolerance (tolerates
- * sub/superscripts); within a line, spans are ordered by x and single spaces
- * are inserted where the gap between spans exceeds 0.22 em and neither side
- * already carries whitespace.
+ * Sweep baseline-sorted spans into visual lines, keeping the span groups —
+ * used directly by the Excel grid (cells per line) and by groupIntoLines.
  */
-export function groupIntoLines(spans: LayoutSpan[]): LayoutLine[] {
+export function groupIntoLineSpans(spans: LayoutSpan[]): LayoutSpan[][] {
   const sorted = [...spans].sort((a, b) => b.baselineY - a.baselineY || a.x - b.x);
-  const lines: LayoutLine[] = [];
+  const lines: LayoutSpan[][] = [];
   let current: LayoutSpan[] = [];
 
   const flush = () => {
     if (!current.length) return;
-    const ordered = [...current].sort((a, b) => a.x - b.x);
-    const size = Math.max(...current.map((s) => s.fontSize));
-    let text = '';
-    let prev: LayoutSpan | null = null;
-    for (const s of ordered) {
-      if (prev) {
-        const gap = s.x - (prev.x + prev.width);
-        const junctionWs = /\s$/.test(prev.text) || /^\s/.test(s.text);
-        if (gap > 0.22 * size && !junctionWs) text += ' ';
-      }
-      text += s.text;
-      prev = s;
-    }
-    const first = ordered[0];
-    const last = ordered[ordered.length - 1];
-    lines.push({
-      text: text.replace(/\s+/g, ' ').trim(),
-      x: first.x,
-      baselineY: median(current.map((s) => s.baselineY)),
-      fontSize: size,
-      width: last.x + last.width - first.x,
-      page: first.page,
-    });
+    lines.push([...current].sort((a, b) => a.x - b.x));
     current = [];
   };
 
@@ -114,6 +89,40 @@ export function groupIntoLines(spans: LayoutSpan[]): LayoutLine[] {
   }
   flush();
   return lines;
+}
+
+/**
+ * Sweep baseline-sorted spans into visual lines. Spans join the current line
+ * while their baseline stays within a font-aware tolerance (tolerates
+ * sub/superscripts); within a line, spans are ordered by x and single spaces
+ * are inserted where the gap between spans exceeds 0.22 em and neither side
+ * already carries whitespace.
+ */
+export function groupIntoLines(spans: LayoutSpan[]): LayoutLine[] {
+  return groupIntoLineSpans(spans).map((group) => {
+    const size = Math.max(...group.map((s) => s.fontSize));
+    let text = '';
+    let prev: LayoutSpan | null = null;
+    for (const s of group) {
+      if (prev) {
+        const gap = s.x - (prev.x + prev.width);
+        const junctionWs = /\s$/.test(prev.text) || /^\s/.test(s.text);
+        if (gap > 0.22 * size && !junctionWs) text += ' ';
+      }
+      text += s.text;
+      prev = s;
+    }
+    const first = group[0];
+    const last = group[group.length - 1];
+    return {
+      text: text.replace(/\s+/g, ' ').trim(),
+      x: first.x,
+      baselineY: median(group.map((s) => s.baselineY)),
+      fontSize: size,
+      width: last.x + last.width - first.x,
+      page: first.page,
+    };
+  });
 }
 
 /**
