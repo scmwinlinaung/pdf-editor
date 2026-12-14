@@ -4,12 +4,14 @@ import type { ToolConfig } from './tools';
 
 export function toolMetadata(t: ToolConfig): Metadata {
   const url = `${SITE.url}/${t.slug}/`;
+  const title = t.seoTitle ?? `${t.name} — Free & Private`;
   return {
-    title: `${t.name} — Free & Private`,
+    title,
+    ...(t.keywords?.length ? { keywords: t.keywords } : {}),
     description: t.metaDescription,
     alternates: { canonical: url },
     openGraph: {
-      title: `${t.name} — Free & Private | ${SITE.name}`,
+      title: `${title} | ${SITE.name}`,
       description: t.metaDescription,
       url,
       siteName: SITE.name,
@@ -18,7 +20,7 @@ export function toolMetadata(t: ToolConfig): Metadata {
     },
     twitter: {
       card: 'summary_large_image',
-      title: `${t.name} — Free & Private | ${SITE.name}`,
+      title: `${title} | ${SITE.name}`,
       description: t.metaDescription,
       images: [`/og/${t.slug}.png`],
     },
@@ -37,6 +39,7 @@ export function webAppJsonLd(t: ToolConfig) {
     browserRequirements: 'Requires a modern browser with JavaScript enabled.',
     offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
     isAccessibleForFree: true,
+    ...(t.keywords?.length ? { keywords: t.keywords.join(', ') } : {}),
   };
 }
 

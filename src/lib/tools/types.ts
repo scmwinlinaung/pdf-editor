@@ -16,6 +16,12 @@ export interface ToolConfig {
   tagline: string;
   /** Unique meta description (~150–160 chars) */
   metaDescription: string;
+  /** Keyword-rich <title> override (~50–60 chars); falls back to "${name} — Free & Private" */
+  seoTitle?: string;
+  /** Target search keywords — feeds meta keywords + WebApplication JSON-LD */
+  keywords?: string[];
+  /** Keyword-rich intro copy shown on the tool page below the tool UI */
+  intro?: { heading: string; paragraphs: string[] };
   /** lucide-react icon key rendered by <ToolIcon /> */
   icon: string;
   category: ToolCategory;

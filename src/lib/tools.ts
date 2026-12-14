@@ -17,6 +17,15 @@ export const TOOLS: ToolConfig[] = [
     tagline: 'Combine multiple PDFs into one document — in your order, in seconds.',
     metaDescription:
       'Merge PDF files online for free. Combine multiple PDFs into a single document right in your browser — no upload, no signup, files never leave your device.',
+    seoTitle: 'Merge PDF Files Online Free — Combine PDFs Securely',
+    keywords: ['merge pdf', 'combine pdf files', 'pdf joiner', 'combine pdfs into one', 'merge pdf files online'],
+    intro: {
+      heading: 'A free way to merge PDF files — securely, in your browser',
+      paragraphs: [
+        'Merging PDF files online usually means trusting a stranger’s server with your documents. Here, combining PDFs works differently: the joiner runs entirely inside your browser, so your files are merged locally on your device and never uploaded. That makes it a secure choice even for contracts, invoices, and confidential reports.',
+        'Need to combine PDFs into one document in a specific order? Drag the files into place, click Merge PDF, and download the result instantly. Pages are copied losslessly, so text stays selectable and images keep their original quality.',
+      ],
+    },
     icon: 'combine',
     category: 'organize',
     accept: 'application/pdf',
@@ -61,6 +70,15 @@ export const TOOLS: ToolConfig[] = [
     tagline: 'Extract specific pages or split a PDF into single pages.',
     metaDescription:
       'Split PDF files online for free. Extract page ranges or split every page into its own file — all locally in your browser, nothing is uploaded.',
+    seoTitle: 'Split PDF Online Free — Extract Pages Securely',
+    keywords: ['split pdf', 'extract pages from pdf', 'pdf splitter', 'separate pdf pages', 'split pdf online free'],
+    intro: {
+      heading: 'Split a PDF securely — without uploading it anywhere',
+      paragraphs: [
+        'Most PDF splitters ask you to upload your document first. This one extracts pages right on your device: the split runs in your browser, so sensitive files — contracts, medical records, financial statements — never leave your computer.',
+        'Pull out a page range with Extract pages (for example 1-3,5,8-10), or split every page into its own file and receive them bundled as a ZIP. Splitting is lossless, so extracted pages keep their exact original quality.',
+      ],
+    },
     icon: 'scissors',
     category: 'organize',
     accept: 'application/pdf',
@@ -105,6 +123,15 @@ export const TOOLS: ToolConfig[] = [
     tagline: 'Reorder, rotate, and delete pages with a visual page overview.',
     metaDescription:
       'Organize PDF pages online. Visually reorder, rotate, and delete pages in your PDF — free, instant, and 100% private in your browser.',
+    seoTitle: 'Organize PDF Pages Online — Reorder, Rotate & Delete',
+    keywords: ['organize pdf', 'reorder pdf pages', 'rotate pdf pages', 'delete pages from pdf', 'rearrange pdf pages'],
+    intro: {
+      heading: 'Reorder, rotate, and delete PDF pages — visually and privately',
+      paragraphs: [
+        'See every page as a thumbnail, then rearrange PDF pages by dragging, rotate sideways scans with one click, and delete the pages you no longer need — all with a live visual overview.',
+        'Because organizing happens locally in your browser, it is a secure way to rework confidential documents. Only the page order, rotation, or presence changes — the content of every page is untouched.',
+      ],
+    },
     icon: 'layout-grid',
     category: 'organize',
     accept: 'application/pdf',
@@ -145,6 +172,15 @@ export const TOOLS: ToolConfig[] = [
     tagline: 'Shrink PDF file size while keeping documents sharp and readable.',
     metaDescription:
       'Compress PDF files online for free. Reduce PDF file size with quality presets — processed entirely in your browser, no uploads required.',
+    seoTitle: 'Compress PDF Online Free — Reduce PDF File Size',
+    keywords: ['compress pdf', 'reduce pdf file size', 'make pdf smaller', 'shrink pdf', 'pdf compressor'],
+    intro: {
+      heading: 'Reduce PDF file size — free, fast, and without uploads',
+      paragraphs: [
+        'Email rejecting your attachment? This PDF compressor reduces file size right in your browser — there is no upload step, so even large or confidential documents can be shrunk securely on your own device.',
+        'Choose how hard to squeeze: Lossless mode re-saves the file without touching content, while Light, Balanced, and Strong modes re-render pages at different resolutions. Scanned documents often shrink by 50–90%.',
+      ],
+    },
     icon: 'minimize-2',
     category: 'optimize',
     accept: 'application/pdf',
@@ -185,6 +221,15 @@ export const TOOLS: ToolConfig[] = [
     tagline: 'Turn every PDF page into a high-quality JPG image.',
     metaDescription:
       'Convert PDF to JPG online for free. Render each PDF page as a high-quality image at up to 300 DPI — private and instant in your browser.',
+    seoTitle: 'PDF to JPG Converter — Free & Private, Up to 300 DPI',
+    keywords: ['pdf to jpg', 'pdf to image', 'convert pdf to jpg', 'pdf to png', 'pdf page to image'],
+    intro: {
+      heading: 'Convert PDF pages to JPG or PNG images — privately',
+      paragraphs: [
+        'Turn each PDF page into a high-quality image without handing the document to a server. Conversion happens in your browser, so it works offline and keeps private files private.',
+        'Pick JPG for smaller files or PNG for lossless sharpness, and choose a resolution from 72 DPI (screen) to 300 DPI (print). Multi-page PDFs come back as page-001, page-002, … bundled in a single ZIP.',
+      ],
+    },
     icon: 'image',
     category: 'convert',
     accept: 'application/pdf',
@@ -221,10 +266,28 @@ export const TOOLS: ToolConfig[] = [
   {
     slug: 'pdf-to-speech',
     name: 'PDF to Speech',
-    h1: 'Convert PDF to speech audio',
-    tagline: 'Listen to any document — natural AI voices generated right in your browser.',
+    h1: 'Convert PDF to voice — listen to any document',
+    tagline: 'Natural AI voices read your documents aloud — generated right in your browser.',
     metaDescription:
-      'Convert PDF to speech MP3 online for free. Natural AI voices read your documents aloud — generated privately in your browser, no upload required.',
+      'Free PDF to voice converter. Turn any PDF into natural spoken audio (MP3) with AI voices that read your documents aloud — private, in your browser, no upload.',
+    seoTitle: 'PDF to Voice Converter — Free AI Speech from Any PDF',
+    keywords: [
+      'pdf to voice',
+      'pdf to speech',
+      'pdf to mp3',
+      'read pdf aloud',
+      'listen to pdf',
+      'text to speech pdf',
+      'pdf audio converter',
+      'pdf to voice converter',
+    ],
+    intro: {
+      heading: 'A PDF to voice converter that never uploads your document',
+      paragraphs: [
+        'Want to listen to a PDF instead of reading it? This PDF to voice converter turns documents into natural speech audio with six AI voices in American and British English. Unlike cloud text-to-speech services, the voice model runs inside your browser — your document and the generated audio never leave your device.',
+        'The output is a standard MP3 you can play on your phone, in the car, or import into podcast and note-taking apps — great for commuting, proofreading with your ears, or making documents accessible. Speaking speed is adjustable from 0.8x to 1.5x.',
+      ],
+    },
     icon: 'volume-2',
     category: 'convert',
     accept: 'application/pdf',
@@ -269,10 +332,27 @@ export const TOOLS: ToolConfig[] = [
   {
     slug: 'speech-to-pdf',
     name: 'Speech to PDF',
-    h1: 'Turn speech into a PDF document',
+    h1: 'Voice to PDF — turn speech into a document',
     tagline: 'Record your voice or upload audio — get a tidy transcript PDF, generated on your device.',
     metaDescription:
-      'Transcribe audio to text and download a PDF — free and private. Record your voice or upload MP3/WAV; speech recognition runs entirely in your browser.',
+      'Voice to PDF converter: transcribe speech, voice memos, or audio files to text and download a tidy PDF. Free, auto language detection, 100% in your browser.',
+    seoTitle: 'Voice to PDF — Transcribe Speech & Audio to Text PDF',
+    keywords: [
+      'voice to pdf',
+      'speech to pdf',
+      'voice to text',
+      'transcribe audio to pdf',
+      'audio to text converter',
+      'record voice to pdf',
+      'voice memo to pdf',
+    ],
+    intro: {
+      heading: 'Turn voice recordings into PDF documents — on your device',
+      paragraphs: [
+        'Voice to PDF in one step: record your voice or drop in an MP3/WAV/M4A file and get a clean, typed transcript as a PDF. The speech recognition model runs entirely inside your browser, so recordings of meetings, interviews, and voice memos are never uploaded anywhere.',
+        'Languages are auto-detected from a dozen options, with English the most accurate. The first run downloads the model once and caches it, so every transcription after that starts instantly — and even works offline.',
+      ],
+    },
     icon: 'mic',
     category: 'convert',
     accept: 'audio/*',
@@ -317,6 +397,15 @@ export const TOOLS: ToolConfig[] = [
     tagline: 'Combine JPG and PNG images into a single, tidy PDF document.',
     metaDescription:
       'Convert JPG and PNG images to PDF online for free. Combine multiple photos into one PDF with page size and margin options — fully in your browser.',
+    seoTitle: 'JPG to PDF Converter — Combine Images into One PDF Free',
+    keywords: ['jpg to pdf', 'png to pdf', 'convert images to pdf', 'photo to pdf', 'image to pdf converter'],
+    intro: {
+      heading: 'Convert JPG and PNG images to PDF — without uploading your photos',
+      paragraphs: [
+        'Wrap your photos and scans into a portable PDF right on your device. Images are embedded at their original resolution — no compression, no quality loss, and no server ever sees your pictures.',
+        'Combine up to 100 images in any order, choose A4, Letter, or fit-to-image pages, and download a tidy document instantly — perfect for photo albums, receipts, and scanned paperwork.',
+      ],
+    },
     icon: 'file-image',
     category: 'convert',
     accept: 'image/jpeg,image/png',
@@ -357,6 +446,15 @@ export const TOOLS: ToolConfig[] = [
     tagline: 'Recognize text in scanned PDFs right in your browser — searchable, selectable, copyable.',
     metaDescription:
       'OCR PDF files online for free. Make scanned PDFs searchable with in-browser text recognition and download a searchable PDF or text file — no uploads.',
+    seoTitle: 'OCR PDF Online — Make Scanned PDFs Searchable Free',
+    keywords: ['ocr pdf', 'searchable pdf', 'scanned pdf to text', 'pdf text recognition', 'ocr online free'],
+    intro: {
+      heading: 'OCR a PDF securely — recognition that runs in your browser',
+      paragraphs: [
+        'Turn scanned pages into a searchable PDF without uploading them. The OCR engine is served by this site and runs entirely inside your browser, so sensitive scans — IDs, contracts, certificates — stay on your device.',
+        'Recognized text is embedded invisibly under the original page image, so the scan keeps its look while becoming selectable, copyable, and Ctrl+F searchable. You also get a plain text file for quick spot-checks.',
+      ],
+    },
     icon: 'scan-text',
     category: 'convert',
     accept: 'application/pdf',
@@ -400,7 +498,22 @@ export const TOOLS: ToolConfig[] = [
     h1: 'Password-protect a PDF',
     tagline: 'Add a password and permissions to keep your document private.',
     metaDescription:
-      'Protect PDF files with a password online for free. Strong AES-256 encryption applied locally in your browser — your file is never uploaded.',
+      'Password protect PDF files online for free. Secure your PDF with strong AES-256 encryption applied locally in your browser — your file is never uploaded.',
+    seoTitle: 'Password Protect PDF — Secure Your PDF Free (AES-256)',
+    keywords: [
+      'password protect pdf',
+      'secure pdf',
+      'encrypt pdf',
+      'pdf password protection',
+      'lock pdf',
+    ],
+    intro: {
+      heading: 'Secure a PDF with a password — without uploading it',
+      paragraphs: [
+        'To truly secure a PDF, encrypt it before it ever touches the internet. Here, AES-256 encryption is applied on your own device: your file and password stay in your browser, and the protected document is created locally.',
+        'Set a user password readers must enter to open the file, optionally restrict printing and copying with an owner password, and download the encrypted PDF instantly. It opens in any standards-compliant PDF reader.',
+      ],
+    },
     icon: 'lock',
     category: 'secure',
     accept: 'application/pdf',
@@ -441,6 +554,15 @@ export const TOOLS: ToolConfig[] = [
     tagline: 'Unlock PDFs you own — the password never leaves your device.',
     metaDescription:
       'Unlock PDF files online for free. Remove the password from PDFs you own — decryption runs locally in your browser, nothing is uploaded.',
+    seoTitle: 'Unlock PDF — Remove PDF Password Online Free & Private',
+    keywords: ['unlock pdf', 'remove pdf password', 'decrypt pdf', 'remove password from pdf'],
+    intro: {
+      heading: 'Unlock a PDF you own — the password never leaves your device',
+      paragraphs: [
+        'Enter the password you already have and get an unrestricted copy of your document — decrypted locally in your browser, with pages, text, and images preserved exactly.',
+        'This is not password cracking: it only removes protection from PDFs you are authorized to access. Because nothing is uploaded, it is also the most private way to do it.',
+      ],
+    },
     icon: 'lock-open',
     category: 'secure',
     accept: 'application/pdf',
@@ -481,6 +603,15 @@ export const TOOLS: ToolConfig[] = [
     tagline: 'Draw or type a signature and place it anywhere on the document.',
     metaDescription:
       'Sign PDF documents online for free. Draw or type your signature and place it on any page — no upload, no signup, fully private in your browser.',
+    seoTitle: 'Sign PDF Online Free — Draw or Type Your Signature',
+    keywords: ['sign pdf online', 'electronic signature pdf', 'esign pdf', 'add signature to pdf', 'pdf signer'],
+    intro: {
+      heading: 'Sign PDF documents online — privately, without an account',
+      paragraphs: [
+        'Draw your signature with a finger, trackpad, or mouse — or type it and let a handwriting font do the work. Drag it onto any page, resize it, and place it as many times as you need.',
+        'The whole signing flow runs in your browser: your document and signature are burned into the PDF locally and never uploaded. No signup, no subscription, no per-signature fees.',
+      ],
+    },
     icon: 'pen-tool',
     category: 'edit',
     accept: 'application/pdf',
@@ -518,9 +649,25 @@ export const TOOLS: ToolConfig[] = [
     slug: 'edit-pdf',
     name: 'Edit PDF',
     h1: 'Edit PDF files online',
-    tagline: 'Add text and images to your PDF exactly where you need them.',
+    tagline: 'Add text and images, fix existing content — secure PDF editing right in your browser.',
     metaDescription:
-      'Edit PDF files online for free. Add text and images, replace or cover existing pictures, and download the result — private, in-browser PDF editing.',
+      'Secure PDF editing in your browser: add text and images, white-out text, replace pictures, then download — free online PDF editor with no uploads or signup.',
+    seoTitle: 'Edit PDF Online Free — Secure PDF Editor, No Upload',
+    keywords: [
+      'edit pdf online',
+      'free pdf editor',
+      'secure pdf editing',
+      'online pdf editor',
+      'add text to pdf',
+      'edit pdf files',
+    ],
+    intro: {
+      heading: 'A secure online PDF editor — your files stay on your device',
+      paragraphs: [
+        'Most online PDF editors upload your document to their servers before showing an editing screen. This editor is different: secure PDF editing happens entirely in your browser, so contracts, IDs, and confidential forms are never sent anywhere.',
+        'Add text boxes and images anywhere on the page, white-out existing text and retype it, or replace, cover, and crop pictures that are already there. When you download, edits are burned into the PDF as real content that looks the same on every device.',
+      ],
+    },
     icon: 'file-pen',
     category: 'edit',
     accept: 'application/pdf',
@@ -565,6 +712,15 @@ export const TOOLS: ToolConfig[] = [
     tagline: 'Stamp text across your pages — diagonal, transparent, and unmistakably yours.',
     metaDescription:
       'Add a text watermark to PDF files online for free. Control position, rotation, size, and opacity — processed privately in your browser.',
+    seoTitle: 'Add Watermark to PDF Online Free — Text Stamp, Private',
+    keywords: ['add watermark to pdf', 'pdf watermark', 'watermark pdf online', 'stamp pdf'],
+    intro: {
+      heading: 'Watermark PDF files online — without uploading them',
+      paragraphs: [
+        'Stamp DRAFT, CONFIDENTIAL, or your company name across every page. Choose one of nine positions plus rotation, size, and opacity — all applied locally in your browser.',
+        'Apply it to all pages or just a range (for example 2-8). Nothing is uploaded, so marking up sensitive drafts is as safe as editing them on your desktop.',
+      ],
+    },
     icon: 'stamp',
     category: 'edit',
     accept: 'application/pdf',
@@ -605,6 +761,15 @@ export const TOOLS: ToolConfig[] = [
     tagline: 'Insert page numbers with custom format, position, and range.',
     metaDescription:
       'Add page numbers to PDF files online for free. Choose format, position, margins, and starting page — instant and private in your browser.',
+    seoTitle: 'Add Page Numbers to PDF Online Free — Format & Position',
+    keywords: ['add page numbers to pdf', 'pdf page numbering', 'insert page numbers in pdf', 'page number generator'],
+    intro: {
+      heading: 'Insert page numbers into a PDF — instantly, in your browser',
+      paragraphs: [
+        'Choose a format (1, 1 / 10, or Page 1 of 10), a position on the page, margins, and where numbering starts — ideal for skipping cover pages or continuing an existing count.',
+        'Numbers are placed relative to each page, so mixed portrait/landscape and A4/Letter documents are numbered correctly. Everything happens on your device, keeping your files private.',
+      ],
+    },
     icon: 'hash',
     category: 'edit',
     accept: 'application/pdf',

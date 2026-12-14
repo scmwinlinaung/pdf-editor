@@ -3,7 +3,7 @@ export const SITE = {
   domain: 'pdfeditor.asia',
   url: process.env.NEXT_PUBLIC_SITE_URL ?? 'https://pdfeditor.asia',
   description:
-    'Edit and master your PDFs — easily, quickly, securely. Free online PDF tools that work 100% in your browser. Your files never leave your device.',
+    'Free & secure online PDF tools. Edit, merge, compress and convert PDFs, turn PDF into voice and voice into PDF — 100% in your browser, files never leave your device.',
   email: 'winlinaung2813@gmail.com',
   tagline: 'Edit and master your PDFs — easily, quickly, securely.',
 } as const;

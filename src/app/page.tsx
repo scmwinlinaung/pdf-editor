@@ -5,11 +5,25 @@ import { JsonLd } from '@/components/seo/JsonLd';
 import { HomePage } from '@/components/home/Sections';
 
 export const metadata: Metadata = {
-  title: `${SITE.name} — Free Online PDF Tools`,
+  title: `${SITE.name} — Free & Secure Online PDF Tools`,
   description: SITE.description,
+  keywords: [
+    'free pdf tools',
+    'online pdf editor',
+    'secure pdf editing',
+    'edit pdf online',
+    'pdf to voice',
+    'voice to pdf',
+    'pdf to speech',
+    'speech to pdf',
+    'merge pdf',
+    'compress pdf',
+    'ocr pdf',
+    'sign pdf online',
+  ],
   alternates: { canonical: `${SITE.url}/` },
   openGraph: {
-    title: `${SITE.name} — Free Online PDF Tools`,
+    title: `${SITE.name} — Free & Secure Online PDF Tools`,
     description: SITE.description,
     url: `${SITE.url}/`,
     siteName: SITE.name,
@@ -18,7 +32,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: 'summary_large_image',
-    title: `${SITE.name} — Free Online PDF Tools`,
+    title: `${SITE.name} — Free & Secure Online PDF Tools`,
     description: SITE.description,
     images: ['/og/default.png'],
   },
@@ -31,6 +45,7 @@ export default function Page() {
     name: SITE.name,
     url: `${SITE.url}/`,
     description: SITE.description,
+    keywords: 'free pdf tools, secure pdf editing, pdf to voice, voice to pdf, online pdf editor',
   };
   const orgJsonLd = {
     '@context': 'https://schema.org',

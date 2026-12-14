@@ -55,6 +55,23 @@ export function PrivacyNote() {
   );
 }
 
+/** Keyword-rich intro copy — rendered below the tool UI, above the How-to steps. */
+export function IntroSection({ tool }: { tool: ToolConfig }) {
+  if (!tool.intro) return null;
+  return (
+    <section className="mt-14 max-w-3xl" aria-labelledby="intro-heading">
+      <h2 id="intro-heading" className="text-xl font-bold text-slate-900 sm:text-2xl">
+        {tool.intro.heading}
+      </h2>
+      {tool.intro.paragraphs.map((p, i) => (
+        <p key={i} className="mt-3 text-sm leading-relaxed text-slate-600">
+          {p}
+        </p>
+      ))}
+    </section>
+  );
+}
+
 /**
  * Common scaffold for every tool page: JSON-LD, H1, workflow slot,
  * in-content ad, How-to steps, FAQ, related links.
@@ -81,6 +98,7 @@ export function ToolPageShell({
         <div className="mt-8">{children}</div>
         <PrivacyNote />
         <AdSlot slotEnvKey="INCONTENT" format="horizontal" minHeight={280} className="mt-10" />
+        <IntroSection tool={tool} />
         <HowToSection tool={tool} />
         <FAQSection faqs={tool.faqs} />
         <RelatedTools slugs={tool.related} />

@@ -27,14 +27,14 @@ const tools = {
   'pdf-to-jpg': ['PDF to JPG', 'Turn every page into an image'],
   'jpg-to-pdf': ['JPG to PDF', 'Combine images into one PDF'],
   'ocr-pdf': ['OCR PDF', 'Make scanned PDFs searchable'],
-  'protect-pdf': ['Protect PDF', 'Add a password with AES-256'],
+  'protect-pdf': ['Protect PDF', 'Secure your PDF with AES-256 — free'],
   'unlock-pdf': ['Unlock PDF', 'Remove a password you know'],
   'sign-pdf': ['Sign PDF', 'Draw or type your signature'],
-  'edit-pdf': ['Edit PDF', 'Add text and images anywhere'],
+  'edit-pdf': ['Edit PDF', 'Secure PDF editing — no upload needed'],
   'watermark-pdf': ['Watermark PDF', 'Stamp text across your pages'],
   'page-numbers': ['Page Numbers', 'Custom format, position and range'],
-  'pdf-to-speech': ['PDF to Speech', 'Turn PDF text into spoken MP3 audio'],
-  'speech-to-pdf': ['Speech to PDF', 'Transcribe voice recordings into documents'],
+  'pdf-to-speech': ['PDF to Voice', 'Turn any PDF into natural MP3 speech'],
+  'speech-to-pdf': ['Voice to PDF', 'Transcribe speech and audio into documents'],
 };
 
 await mkdir('public/og', { recursive: true });

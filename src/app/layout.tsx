@@ -13,7 +13,7 @@ const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
 export const metadata: Metadata = {
   metadataBase: new URL(SITE.url),
   title: {
-    default: `${SITE.name} — Free Online PDF Tools`,
+    default: `${SITE.name} — Free & Secure Online PDF Tools`,
     template: `%s | ${SITE.name}`,
   },
   description: SITE.description,
