@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Download, FileArchive, RotateCcw, ShieldCheck } from 'lucide-react';
 import type { OutputFile } from '@/lib/tools/types';
 import { saveBlob, zipAndSave } from '@/lib/download';
@@ -12,6 +12,13 @@ interface ResultPanelProps {
   zipName: string;
   onReset: () => void;
   resetLabel?: string;
+}
+
+/** Inline play/pause preview for audio outputs (object URL revoked on unmount). */
+function AudioPreview({ blob }: { blob: Blob }) {
+  const url = useMemo(() => URL.createObjectURL(blob), [blob]);
+  useEffect(() => () => URL.revokeObjectURL(url), [url]);
+  return <audio controls preload="metadata" src={url} className="mt-2 w-full" />;
 }
 
 export function ResultPanel({ outputs, zipName, onReset, resetLabel = 'Process another file' }: ResultPanelProps) {
@@ -46,20 +53,23 @@ export function ResultPanel({ outputs, zipName, onReset, resetLabel = 'Process a
         {outputs.map((o, i) => (
           <li
             key={`${o.name}-${i}`}
-            className="flex items-center gap-3 rounded-xl border border-slate-200 px-3 py-2.5"
+            className="rounded-xl border border-slate-200 px-3 py-2.5"
           >
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-medium text-slate-800">{o.name}</span>
-              <span className="text-xs text-slate-400">{formatBytes(o.blob.size)}</span>
-            </span>
-            <Button
-              size="md"
-              onClick={() => saveBlob(o.blob, o.name)}
-              className="shrink-0"
-            >
-              <Download className="h-4 w-4" aria-hidden="true" />
-              Download
-            </Button>
+            <div className="flex items-center gap-3">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium text-slate-800">{o.name}</span>
+                <span className="text-xs text-slate-400">{formatBytes(o.blob.size)}</span>
+              </span>
+              <Button
+                size="md"
+                onClick={() => saveBlob(o.blob, o.name)}
+                className="shrink-0"
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                Download
+              </Button>
+            </div>
+            {o.blob.type.startsWith('audio/') && <AudioPreview blob={o.blob} />}
           </li>
         ))}
       </ul>

@@ -42,7 +42,7 @@ function ToolsDropdown() {
         <ChevronDown className={`h-4 w-4 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
       </button>
       {open && (
-        <div className="absolute left-1/2 top-full z-50 mt-2 w-[36rem] -translate-x-1/2 rounded-2xl border border-slate-200 bg-white p-4 shadow-xl">
+        <div className="absolute left-1/2 top-full z-50 mt-2 max-h-[calc(100vh-8rem)] w-[min(36rem,calc(100vw-2rem))] -translate-x-1/2 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-xl">
           <div className="grid grid-cols-2 gap-x-6">
             {categories.map(({ category, tools }) => (
               <div key={category} className="py-2">

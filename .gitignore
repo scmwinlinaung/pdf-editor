@@ -13,6 +13,9 @@ next-env.d.ts
 # generated at prebuild/predev from node_modules/tesseract.js (OCR engine)
 /public/tesseract/
 
+# generated at prebuild/predev (TTS model, voice bins, ONNX wasm — see scripts/copy-kokoro-assets.mjs)
+/public/kokoro/
+
 # misc
 .DS_Store
 *.pem

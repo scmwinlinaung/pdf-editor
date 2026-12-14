@@ -32,7 +32,7 @@ const WHY = [
   {
     icon: Wallet,
     title: 'Free forever',
-    text: 'All thirteen tools, unlimited use, full-quality output. No premium tier hiding the features you need.',
+    text: `All ${TOOLS.length} tools, unlimited use, full-quality output. No premium tier hiding the features you need.`,
   },
   {
     icon: Ban,
@@ -65,8 +65,8 @@ export function HomePage() {
             Edit and master your PDFs — <span className="text-brand-600">easily, quickly, securely</span>
           </h1>
           <p className="mx-auto mt-4 max-w-2xl text-base text-slate-600 sm:text-lg">
-            Thirteen free tools to merge, split, compress, convert, OCR, sign, edit, and protect
-            PDF documents. Everything runs 100% in your browser.
+            {TOOLS.length} free tools to merge, split, compress, convert, OCR, sign, edit, and protect
+            PDF documents — even listen to them. Everything runs 100% in your browser.
           </p>
           <HomeDropzone />
         </div>

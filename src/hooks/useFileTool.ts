@@ -5,6 +5,7 @@ import type { OutputFile, Progress, ToolContext } from '@/lib/tools/types';
 import type { ToolConfig } from '@/lib/tools';
 import { fileExtension, validateFiles } from '@/lib/files';
 import { PdfEncryptedError, PdfPasswordError } from '@/lib/pdf/pdfLib';
+import { ToolSuggestError } from '@/lib/tools/errors';
 
 export type ToolPhase = 'idle' | 'ready' | 'processing' | 'done' | 'error';
 
@@ -124,7 +125,10 @@ export function useFileTool(
         setPhase('ready');
         return;
       }
-      if (err instanceof PdfEncryptedError) {
+      if (err instanceof ToolSuggestError) {
+        setError(err.message);
+        setErrorSlug(err.suggestSlug);
+      } else if (err instanceof PdfEncryptedError) {
         setError('This PDF is password-protected. Remove the password first — it only takes a second.');
         setErrorSlug('unlock-pdf');
       } else {

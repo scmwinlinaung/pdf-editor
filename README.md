@@ -5,9 +5,10 @@ never uploaded, stored, or seen by any server. Monetized with Google AdSense.
 
 **Edit and master your PDFs — easily, quickly, securely.**
 
-## Tools (12)
+## Tools (14)
 
 Merge · Split · Organize pages · Compress · PDF→JPG/PNG · JPG/PNG→PDF ·
+OCR (scanned → searchable) · PDF→Speech (MP3, in-browser AI voices) ·
 Protect (password) · Unlock (remove known password) · Sign · Edit (text &
 images) · Watermark · Page numbers
 
@@ -16,6 +17,7 @@ images) · Watermark · Page numbers
 - Next.js 15.5 (App Router, TypeScript) with `output: 'export'` — pure static site
 - `@cantoo/pdf-lib` (MIT) — all PDF writing incl. AES-256 encryption/decryption
 - `pdfjs-dist` — rendering (thumbnails, rasterize, editor canvas); worker self-hosted
+- `@huggingface/transformers` + `phonemizer` — self-hosted Kokoro-82M TTS (vendored engine in `src/lib/tts/`)
 - Tailwind CSS v4 · lucide-react icons · jszip for multi-file downloads
 
 ## Develop

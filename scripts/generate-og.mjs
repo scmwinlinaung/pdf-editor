@@ -33,6 +33,7 @@ const tools = {
   'edit-pdf': ['Edit PDF', 'Add text and images anywhere'],
   'watermark-pdf': ['Watermark PDF', 'Stamp text across your pages'],
   'page-numbers': ['Page Numbers', 'Custom format, position and range'],
+  'pdf-to-speech': ['PDF to Speech', 'Turn PDF text into spoken MP3 audio'],
 };
 
 await mkdir('public/og', { recursive: true });

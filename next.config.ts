@@ -7,6 +7,10 @@ const nextConfig: NextConfig = {
   trailingSlash: true,
   // No server image optimization in a static export.
   images: { unoptimized: true },
+  // Keep transformers.js out of the SSR bundle — it pulls in onnxruntime-node's
+  // native binary, which webpack cannot parse. The browser build lazy-imports
+  // src/lib/tts/kokoro.ts.
+  serverExternalPackages: ['@huggingface/transformers'],
 };
 
 export default nextConfig;

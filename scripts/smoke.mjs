@@ -237,5 +237,96 @@ check(
   JSON.stringify(sImgs.map((im) => ({ w: im.drawWidth, h: im.drawHeight }))),
 );
 
+// 14. TTS text helpers (pure — no models loaded)
+const ttsText = await import('../src/lib/tts/text.ts');
+const sentences = ttsText.splitSentences('Dr. Smith visited Washington. He arrived at 5 p.m. on Tue.');
+check(
+  'splitSentences abbreviation-safe',
+  sentences.length === 2 && sentences[0] === 'Dr. Smith visited Washington.' && sentences[1].startsWith('He arrived'),
+  JSON.stringify(sentences),
+);
+const runOn = 'word '.repeat(200).trim(); // 1000 chars, no terminators
+const chunks = ttsText.splitIntoChunks(runOn, 400);
+check(
+  'splitIntoChunks packs long text ≤ 400 chars',
+  chunks.length >= 3 && chunks.every((c) => c.length <= 400) && chunks.join(' ').split(/\s+/).length === 200,
+  JSON.stringify(chunks.map((c) => c.length)),
+);
+check(
+  'splitIntoChunks empty → []',
+  ttsText.splitIntoChunks('   \n  ').length === 0,
+);
+check(
+  'cleanupForSpeech strips ligatures/soft hyphens/control chars',
+  ttsText.cleanupForSpeech('ﬁle­name \u0000x') === 'filename x',
+  JSON.stringify(ttsText.cleanupForSpeech('ﬁle­name \u0000x')),
+);
+
+// 15. MP3 encoding primitives (lamejs is pure JS — works in Node)
+const mp3 = await import('../src/lib/tts/mp3.ts');
+const clamped = mp3.floatToInt16(new Float32Array([-2, -0.5, 0, 0.5, 2]));
+check(
+  'floatToInt16 clamps ±1 and rounds',
+  clamped[0] === -32768 && clamped[1] === -16384 && clamped[2] === 0 && clamped[3] === 16384 && clamped[4] === 32767,
+  JSON.stringify([...clamped]),
+);
+const enc = await mp3.Mp3StreamEncoder.create();
+enc.addPcm(new Float32Array(24000)); // one second of silence
+const mp3Blob = enc.finish();
+check(
+  'Mp3StreamEncoder produces audio/mpeg blob',
+  mp3Blob.type === 'audio/mpeg' && mp3Blob.size > 44,
+  `type=${mp3Blob.type} size=${mp3Blob.size}`,
+);
+
+// 16. pdfToSpeech error paths (both fire BEFORE any model load)
+const tts = await import('../src/lib/tools/pdfToSpeech.ts');
+const blankDoc = await PDFDocument.create();
+blankDoc.addPage([595.28, 841.89]); // no text drawn
+const blankFile = new File([await blankDoc.save()], 'blank.pdf', { type: 'application/pdf' });
+const noTextErr = await tts.pdfToSpeech(ctx([blankFile], { voice: 'af_heart', speed: 1 })).catch((e) => e);
+check(
+  'no-text PDF → ToolSuggestError → ocr-pdf',
+  noTextErr instanceof Error && noTextErr.name === 'ToolSuggestError' && noTextErr.suggestSlug === 'ocr-pdf',
+  noTextErr.message,
+);
+
+// over-cap document (~160k chars) → suggests split-pdf
+async function makeLongPdf(totalChars) {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const line = 'the quick brown fox jumps over the lazy dog '.repeat(10); // 450 chars
+  let remaining = totalChars;
+  while (remaining > 0) {
+    const page = doc.addPage([595.28, 841.89]);
+    for (let l = 0; l < 8 && remaining > 0; l++) {
+      page.drawText(line.slice(0, Math.min(line.length, remaining)), { x: 30, y: 780 - l * 24, size: 10, font });
+      remaining -= Math.min(line.length, remaining);
+    }
+  }
+  return new File([await doc.save()], 'long.pdf', { type: 'application/pdf' });
+}
+const longErr = await tts.pdfToSpeech(ctx([await makeLongPdf(160_000)], { voice: 'af_heart', speed: 1 })).catch((e) => e);
+check(
+  'over-cap document → ToolSuggestError → split-pdf',
+  longErr instanceof Error && longErr.name === 'ToolSuggestError' && longErr.suggestSlug === 'split-pdf',
+  longErr.message,
+);
+
+// 17. phonemizer (espeak-ng pure-JS build — no network, no wasm)
+const { phonemizeSentence } = await import('../src/lib/tts/phonemize.ts');
+const ipa = await phonemizeSentence('Hello world.', 'a');
+check(
+  'phonemizeSentence converts to IPA',
+  typeof ipa === 'string' && ipa.length > 0 && !/hello/i.test(ipa) && !/world/i.test(ipa),
+  ipa,
+);
+const numPhonemes = await phonemizeSentence('It costs $5 in 1960.', 'a');
+check(
+  'phonemizeSentence expands money and years',
+  !numPhonemes.includes('$') && numPhonemes.length > 10,
+  numPhonemes,
+);
+
 console.log(out.join('\n'));
 console.log(`\n${out.filter((l) => l.startsWith('PASS')).length}/${out.length} passed`);

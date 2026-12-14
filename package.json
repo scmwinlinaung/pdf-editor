@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "assets": "node scripts/copy-pdf-worker.mjs && node scripts/copy-tesseract-assets.mjs",
+    "assets": "node scripts/copy-pdf-worker.mjs && node scripts/copy-tesseract-assets.mjs && node scripts/copy-kokoro-assets.mjs",
     "predev": "npm run assets",
     "dev": "next dev",
     "prebuild": "npm run assets",
@@ -16,13 +16,16 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@breezystack/lamejs": "1.2.7",
     "@cantoo/pdf-lib": "^2.11.1",
+    "@huggingface/transformers": "3.8.1",
     "@pdf-lib/fontkit": "^1.1.1",
     "@tesseract.js-data/eng": "^1.0.0",
     "jszip": "^3.10.2",
     "lucide-react": "^1.91.0",
     "next": "15.5.29",
     "pdfjs-dist": "6.5.438",
+    "phonemizer": "1.2.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "tesseract.js": "^7.0.0"

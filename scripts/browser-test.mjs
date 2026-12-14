@@ -18,6 +18,7 @@ async function makePdf(pages, name) {
 
 await writeFile('/tmp/test-a.pdf', await makePdf(3, 'Alpha'));
 await writeFile('/tmp/test-b.pdf', await makePdf(2, 'Beta'));
+await writeFile('/tmp/test-tts.pdf', await makePdf(1, 'Hello there.'));
 
 // sample with an embedded image for the Edit Images flow (1px PNG scaled up)
 const PNG_1PX = Buffer.from(
@@ -533,6 +534,77 @@ async function canvasBox(page) {
   await page.getByText('Done!').waitFor({ timeout: 60000 });
   check('privacy: no third-party endpoints during processing', outbound.length === 0, outbound.join(', ') || 'only same-origin + Google ad hosts');
   await page.close();
+}
+
+// --- Test 11: pdf-to-speech — real in-browser Kokoro synthesis → MP3 download ---
+// (SKIP_TTS_E2E=1 skips this test — the one-time ~114 MB model load makes it slow)
+if (!process.env.SKIP_TTS_E2E) {
+  const page = await context.newPage();
+  const outbound = [];
+  const AD_HOSTS = /googlesyndication\.com|doubleclick\.net|adtrafficquality\.google|(^|\.)google\.com$|googleapis\.com|gstatic\.com/;
+  page.on('request', (req) => {
+    const url = new URL(req.url());
+    // stricter than the OCR monitors: huggingface.co, jsdelivr, unpkg — anything
+    // non-same-origin beyond the ad hosts is a violation of the privacy claim
+    if (url.origin !== BASE && !AD_HOSTS.test(url.hostname)) outbound.push(url.origin);
+  });
+  await page.goto(`${BASE}/pdf-to-speech/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-tts.pdf');
+  await page.getByRole('button', { name: 'Convert to Speech' }).click();
+  // first run downloads the model from localhost + runs q8 wasm inference —
+  // allow generous time, the cache makes repeat runs near-instant
+  await page.getByText('Done!').waitFor({ timeout: 300000 });
+  check('tts: mp3 output listed', await page.locator('li', { hasText: 'test-tts.mp3' }).isVisible());
+  check('tts: inline audio preview renders', await page.locator('audio[controls]').isVisible());
+  const mp3Dl = page.waitForEvent('download');
+  await page.locator('li', { hasText: 'test-tts.mp3' }).getByRole('button', { name: 'Download' }).click();
+  const mp3 = await mp3Dl;
+  check('tts: mp3 filename', /\.mp3$/.test(mp3.suggestedFilename()), mp3.suggestedFilename());
+  const head = Buffer.from(await readFile(await mp3.path())).subarray(0, 3);
+  const isMp3 = head[0] === 0xff || head.toString('latin1') === 'ID3';
+  check('tts: valid MP3 bytes', isMp3, `first bytes: ${head.toString('hex')}`);
+  check('tts: no CDN requests (model is self-hosted)', outbound.length === 0, outbound.join(', ') || 'same-origin only');
+  await page.close();
+} else {
+  console.log('SKIP_TTS_E2E=1 — skipping pdf-to-speech generation test');
+}
+
+// --- Test 12: scanned PDF → friendly error with OCR cross-link ---
+{
+  const page = await context.newPage();
+  await page.goto(`${BASE}/pdf-to-speech/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-scan.pdf');
+  await page.getByRole('button', { name: 'Convert to Speech' }).click();
+  await page.getByText(/no readable text/, { exact: false }).waitFor({ timeout: 30000 });
+  // scope to the error alert — the footer also contains an "OCR PDF" link
+  const alert = page.getByRole('alert').filter({ hasText: 'no readable text' });
+  check('tts: scanned pdf suggests OCR', await alert.getByRole('link', { name: 'OCR PDF' }).isVisible());
+  await page.close();
+}
+
+// --- Test 13: tablet responsiveness — no horizontal overflow at tablet sizes ---
+{
+  const VIEWPORTS = [
+    [768, 1024], // iPad portrait
+    [1024, 768], // iPad landscape
+    [800, 1280], // Android tablet portrait
+  ];
+  const PAGES = ['/', '/edit-pdf/', '/pdf-to-speech/', '/ocr-pdf/'];
+  const overflows = [];
+  for (const [width, height] of VIEWPORTS) {
+    const page = await context.newPage();
+    await page.setViewportSize({ width, height });
+    for (const path of PAGES) {
+      await page.goto(`${BASE}${path}`, { waitUntil: 'networkidle' });
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      if (overflow > 1) overflows.push(`${width}x${height} ${path}: +${overflow}px`);
+      await page.screenshot({ path: `/tmp/tablet-${width}x${height}${path.replaceAll('/', '_')}.png`, fullPage: false });
+    }
+    await page.close();
+  }
+  check('tablet: no horizontal overflow', overflows.length === 0, overflows.join(' · ') || 'all clean (screenshots in /tmp)');
 }
 
 await browser.close();

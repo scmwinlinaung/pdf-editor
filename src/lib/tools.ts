@@ -219,6 +219,54 @@ export const TOOLS: ToolConfig[] = [
     related: ['jpg-to-pdf', 'compress-pdf', 'split-pdf'],
   },
   {
+    slug: 'pdf-to-speech',
+    name: 'PDF to Speech',
+    h1: 'Convert PDF to speech audio',
+    tagline: 'Listen to any document — natural AI voices generated right in your browser.',
+    metaDescription:
+      'Convert PDF to speech MP3 online for free. Natural AI voices read your documents aloud — generated privately in your browser, no upload required.',
+    icon: 'volume-2',
+    category: 'convert',
+    accept: 'application/pdf',
+    extensions: ['.pdf'],
+    minFiles: 1,
+    maxFiles: 1,
+    maxFileMb: 100,
+    reorderable: false,
+    faqs: [
+      {
+        q: 'Is my document uploaded anywhere?',
+        a: 'No. The speech is generated entirely on your device. The voice model is served by this site itself and runs inside your browser — your PDF and the audio never leave it.',
+      },
+      {
+        q: 'Which voices are available?',
+        a: 'Six natural English voices at launch — Heart, Bella, Nicole, Emma, Michael, and George — in American and British English, with a speed control from 0.8x to 1.5x.',
+      },
+      {
+        q: 'Does it work with scanned PDFs?',
+        a: 'Not directly. Speech needs real text, and scans are just images. Run your file through the free OCR PDF tool first, then convert the searchable copy.',
+      },
+      {
+        q: 'Why does the first conversion take longer?',
+        a: 'The first run downloads the voice model once (about 90 MB) from this site and caches it in your browser. Every conversion after that starts immediately — and even works offline.',
+      },
+      {
+        q: 'How long can my document be?',
+        a: 'About 150,000 characters per conversion — roughly two hours of audio. For longer documents, split the PDF into parts with the Split PDF tool and convert each one.',
+      },
+      {
+        q: 'What format is the audio?',
+        a: 'A standard MP3 (mono, 24 kHz) that plays anywhere — phone, car, laptop — and imports into podcast, note-taking, and e-reader apps.',
+      },
+    ],
+    howTo: [
+      'Select the text-based PDF you want to listen to.',
+      'Pick a voice and a speaking speed.',
+      'Click Convert to Speech, then play it right here or download the MP3.',
+    ],
+    related: ['ocr-pdf', 'split-pdf', 'pdf-to-jpg'],
+  },
+  {
     slug: 'jpg-to-pdf',
     name: 'JPG to PDF',
     h1: 'Convert JPG images to PDF',
