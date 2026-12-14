@@ -33,17 +33,19 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { getPdfJs } from '@/lib/pdf/pdfjs';
-import { loadPdf } from '@/lib/pdf/pdfLib';
-import { fileToUint8Array } from '@/lib/files';
 import { setPendingFiles } from '@/lib/pendingFiles';
 import type { EditorImageItem, EditorInkItem, EditorItem, EditorRectItem } from '@/lib/tools/annotate';
-import { toImageSpan, type ImageSpan } from '@/lib/tools/imageSpans';
+import type { ImageSpan } from '@/lib/tools/imageSpans';
 import { cropImage, flipImage, loadImage, rotateImage, sampleCoverColor } from '@/lib/tools/imageTransforms';
 import { SignaturePad } from './SignaturePad';
 import { inkBBox, inkSegmentPoints } from './inkGeometry';
 import { ToolbarMenu } from './toolbar/ToolbarMenu';
 import { toolBtn } from './toolbar/styles';
+import { usePdfDocument, MAX_THUMBS } from './hooks/usePdfDocument';
+import { usePageRender } from './hooks/usePageRender';
+import { useEditorTextSpans, type TextSpan } from './hooks/useEditorTextSpans';
+import { useDocumentSearch } from './hooks/useDocumentSearch';
+import { useImageSpans } from './hooks/useImageSpans';
 import { Button, Range } from '@/components/ui';
 
 interface PdfEditorProps {
@@ -61,23 +63,11 @@ const TEXT_COLORS = ['#111827', '#dc2626', '#1d4ed8', '#059669'];
 const COVER_COLORS = ['#ffffff', '#fff7ed', '#fef9c3'];
 const RECT_COLORS = ['#ffffff', '#fef9c3', '#fecaca'];
 const INK_COLORS = ['#111827', '#dc2626', '#1d4ed8', '#059669'];
-const MAX_RENDER_WIDTH = 1000;
-const THUMB_WIDTH = 96;
-const MAX_THUMBS = 40;
 const ZOOM_MIN = 0.5;
 const ZOOM_MAX = 2.5;
 
 let idCounter = 0;
 const nextId = () => `item-${Date.now()}-${idCounter++}`;
-
-interface TextSpan {
-  str: string;
-  xFrac: number;
-  yFrac: number;
-  hFrac: number;
-  wFrac: number;
-  fontSizeFrac: number;
-}
 
 /** Crop window as normalized edges (0..1) of the item box, top-left origin. */
 interface CropEdges {
@@ -93,22 +83,13 @@ interface CropEdges {
  * text (pdf.js text layer), white-out boxes, undo/redo, inline text editing.
  */
 export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = false, doneLabel = 'Done' }: PdfEditorProps) {
-  const [doc, setDoc] = useState<import('pdfjs-dist').PDFDocumentProxy | null>(null);
-  const [numPages, setNumPages] = useState(0);
-  const [pageIdx, setPageIdx] = useState(0);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [display, setDisplay] = useState<{ w: number; h: number } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [placingId, setPlacingId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [signPadOpen, setSignPadOpen] = useState(false);
   const [tool, setTool] = useState<'move' | 'edittext' | 'editimages' | 'draw'>('move');
   const [textSpans, setTextSpans] = useState<TextSpan[] | null>(null);
-  const [thumbs, setThumbs] = useState<Record<number, string>>({});
-  // Edit Images mode: detected existing-image boxes + crop gesture state
-  const [imageSpans, setImageSpans] = useState<ImageSpan[] | null>(null);
-  const [spanError, setSpanError] = useState(false);
-  const [selectedSpanIdx, setSelectedSpanIdx] = useState<number | null>(null);
+  // Edit Images mode: crop gesture state (detected spans live in useImageSpans)
   const [croppingId, setCroppingId] = useState<string | null>(null);
   const [cropRect, setCropRect] = useState<CropEdges | null>(null);
   const [transformBusy, setTransformBusy] = useState(false);
@@ -118,22 +99,26 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
   const [inkWidth, setInkWidth] = useState(0.004);
   // Zoom — 1 = fit page width
   const [zoom, setZoom] = useState(1);
-  // Search
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<Array<{ pageIndex: number; span: TextSpan }> | null>(null);
-  const [searchIdx, setSearchIdx] = useState(-1);
-  const [searching, setSearching] = useState(false);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const wrapperRef = useRef<HTMLDivElement>(null);
-  const [wrapperW, setWrapperW] = useState(0);
   const router = useRouter();
   const cropBoxRef = useRef<HTMLDivElement>(null);
   const cropDragRef = useRef<{ corner: 'nw' | 'ne' | 'sw' | 'se' } | null>(null);
-  const pdfLibDocRef = useRef<Awaited<ReturnType<typeof loadPdf>> | null>(null);
-  const spansCacheRef = useRef<Map<number, ImageSpan[]>>(new Map());
-  const spanUrlsRef = useRef<string[]>([]);
-  const textSpansCacheRef = useRef<Map<number, TextSpan[]>>(new Map());
+
+  const { doc, numPages, pageIdx, setPageIdx, thumbs, loadError, setLoadError } = usePdfDocument(file);
+  const { canvasRef, wrapperRef, wrapperW, display } = usePageRender(doc, pageIdx, zoom, setLoadError);
+  const { extractSpans, getCachedSpans } = useEditorTextSpans(doc);
+  const {
+    searchOpen,
+    setSearchOpen,
+    searchQuery,
+    setSearchQuery,
+    searching,
+    searchResults,
+    searchIdx,
+    activeResult,
+    closeSearch,
+    cycleResult,
+  } = useDocumentSearch(doc, getCachedSpans, setPageIdx);
+  const { imageSpans, spanError, selectedSpanIdx, setSelectedSpanIdx } = useImageSpans(tool, doc, pageIdx, file);
 
   // undo/redo history
   const pastRef = useRef<EditorItem[][]>([]);
@@ -207,157 +192,6 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
     commit(dir === 'front' ? [...rest, sel] : [sel, ...rest]);
   }
 
-  // track available width — measured on the flexible container around the page
-  useEffect(() => {
-    const el = wrapperRef.current;
-    if (!el) return;
-    const ro = new ResizeObserver((entries) => {
-      const w = Math.floor(entries[0].contentRect.width);
-      setWrapperW(Math.min(w, MAX_RENDER_WIDTH));
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
-  // load document
-  useEffect(() => {
-    let cancelled = false;
-    let loadingTask: import('pdfjs-dist').PDFDocumentLoadingTask | null = null;
-    (async () => {
-      try {
-        const pdfjs = await getPdfJs();
-        const data = await fileToUint8Array(file);
-        loadingTask = pdfjs.getDocument({ data });
-        const loaded = await loadingTask.promise;
-        if (cancelled) {
-          void loadingTask.destroy();
-          return;
-        }
-        setDoc(loaded);
-        setNumPages(loaded.numPages);
-        setPageIdx(0);
-        setThumbs({});
-        setLoadError(null);
-      } catch (err) {
-        if (!cancelled) {
-          setLoadError(err instanceof Error ? err.message : 'Could not open this PDF');
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-      void loadingTask?.destroy();
-      setDoc(null);
-      setThumbs({});
-    };
-  }, [file]);
-
-  // sidebar thumbnails (small, sequential, capped)
-  useEffect(() => {
-    if (!doc) return;
-    let cancelled = false;
-    (async () => {
-      const canvas = document.createElement('canvas');
-      const count = Math.min(doc.numPages, MAX_THUMBS);
-      for (let i = 1; i <= count; i++) {
-        if (cancelled) return;
-        try {
-          const page = await doc.getPage(i);
-          const base = page.getViewport({ scale: 1 });
-          const scale = THUMB_WIDTH / base.width;
-          const viewport = page.getViewport({ scale });
-          canvas.width = Math.ceil(viewport.width);
-          canvas.height = Math.ceil(viewport.height);
-          const ctx = canvas.getContext('2d');
-          if (!ctx) return;
-          await page.render({ canvas, canvasContext: ctx, viewport }).promise;
-          const url = canvas.toDataURL('image/jpeg', 0.7);
-          setThumbs((prev) => ({ ...prev, [i - 1]: url }));
-          page.cleanup();
-        } catch {
-          break;
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [doc]);
-
-  // render current page — cancellable and sequence-guarded so overlapping
-  // invocations (doc load, page change, resize) never share the canvas
-  const renderSeqRef = useRef(0);
-  const renderTaskRef = useRef<{ cancel: () => void } | null>(null);
-  const renderPage = useCallback(async () => {
-    const canvas = canvasRef.current;
-    if (!doc || !canvas || wrapperW <= 0) return;
-    const seq = ++renderSeqRef.current;
-    try {
-      renderTaskRef.current?.cancel();
-      const page = await doc.getPage(pageIdx + 1);
-      if (seq !== renderSeqRef.current) return;
-      const base = page.getViewport({ scale: 1 });
-      const cssW = wrapperW * zoom;
-      const scale = cssW / base.width;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const viewport = page.getViewport({ scale: scale * dpr });
-      canvas.width = Math.ceil(viewport.width);
-      canvas.height = Math.ceil(viewport.height);
-      canvas.style.width = `${cssW}px`;
-      canvas.style.height = `${Math.round(base.height * scale)}px`;
-      const ctx = canvas.getContext('2d')!;
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      renderTaskRef.current?.cancel();
-      const task = page.render({ canvas, canvasContext: ctx, viewport });
-      renderTaskRef.current = task;
-      await task.promise;
-      if (seq !== renderSeqRef.current) return;
-      setDisplay({ w: cssW, h: Math.round(base.height * scale) });
-      page.cleanup();
-    } catch (err) {
-      const name = (err as { name?: string } | undefined)?.name;
-      if (name !== 'RenderingCancelledException' && name !== 'AbortException') {
-        setLoadError(err instanceof Error ? err.message : 'Rendering failed');
-      }
-    }
-  }, [doc, pageIdx, wrapperW, zoom]);
-
-  useEffect(() => {
-    void renderPage();
-  }, [renderPage]);
-
-  /** Text spans of a page (viewport-transformed fractions) — shared by the
-   * Edit Text overlays and document search. */
-  const extractSpans = useCallback(
-    async (pageNum: number): Promise<TextSpan[]> => {
-      if (!doc) return [];
-      const pdfjs = await getPdfJs();
-      const page = await doc.getPage(pageNum);
-      const viewport = page.getViewport({ scale: 1 });
-      const content = await page.getTextContent();
-      const spans: TextSpan[] = [];
-      for (const item of content.items) {
-        if (!('str' in item) || !item.str.trim()) continue;
-        const tx = pdfjs.Util.transform(viewport.transform, item.transform);
-        const fontHeight = Math.hypot(tx[2], tx[3]);
-        if (fontHeight <= 0) continue;
-        // item.width is the real string width in user-space units (pt at scale 1)
-        const width = item.width > 0 ? item.width : item.str.length * fontHeight * 0.5;
-        spans.push({
-          str: item.str,
-          xFrac: tx[4] / viewport.width,
-          yFrac: (tx[5] - fontHeight) / viewport.height,
-          hFrac: fontHeight / viewport.height,
-          wFrac: width / viewport.width,
-          fontSizeFrac: fontHeight / viewport.width,
-        });
-      }
-      page.cleanup();
-      return spans;
-    },
-    [doc],
-  );
-
   // extract clickable existing-text spans when Edit Text mode is active
   useEffect(() => {
     if (tool !== 'edittext' || !doc) {
@@ -378,165 +212,11 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
     };
   }, [tool, doc, pageIdx, extractSpans]);
 
-  // Edit Images mode teardown — revoke preview URLs and drop per-page caches
-  const exitImageMode = useCallback(() => {
-    for (const u of spanUrlsRef.current) URL.revokeObjectURL(u);
-    spanUrlsRef.current = [];
-    spansCacheRef.current.clear();
-    setImageSpans(null);
-    setSelectedSpanIdx(null);
-    setSpanError(false);
-  }, []);
-
-  useEffect(() => {
-    if (tool !== 'editimages') exitImageMode();
-    return exitImageMode; // also on unmount
-  }, [tool, exitImageMode]);
-
-  // a new document invalidates all cached spans and their previews
-  useEffect(() => {
-    for (const u of spanUrlsRef.current) URL.revokeObjectURL(u);
-    spanUrlsRef.current = [];
-    spansCacheRef.current.clear();
-    textSpansCacheRef.current.clear();
-    pdfLibDocRef.current = null;
-    setImageSpans(null);
-    setSelectedSpanIdx(null);
-    setSearchResults(null);
-    setSearchIdx(-1);
-  }, [doc]);
-
-  // document search — lazily extract text per page (cached), match the query
-  useEffect(() => {
-    if (!searchOpen || !doc) return;
-    const q = searchQuery.trim().toLowerCase();
-    if (q.length < 2) {
-      setSearchResults(null);
-      setSearching(false);
-      return;
-    }
-    let cancelled = false;
-    setSearching(true);
-    const timer = setTimeout(async () => {
-      try {
-        const found: Array<{ pageIndex: number; span: TextSpan }> = [];
-        for (let p = 1; p <= doc.numPages && found.length < 200; p++) {
-          let spans = textSpansCacheRef.current.get(p - 1);
-          if (!spans) {
-            spans = await extractSpans(p);
-            textSpansCacheRef.current.set(p - 1, spans);
-          }
-          for (const span of spans) {
-            if (span.str.toLowerCase().includes(q)) {
-              found.push({ pageIndex: p - 1, span });
-              if (found.length >= 200) break;
-            }
-          }
-          if (cancelled) return;
-        }
-        if (cancelled) return;
-        setSearchResults(found);
-        setSearchIdx(found.length > 0 ? 0 : -1);
-        setSearching(false);
-      } catch {
-        if (!cancelled) {
-          setSearchResults([]);
-          setSearchIdx(-1);
-          setSearching(false);
-        }
-      }
-    }, 300);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [searchOpen, searchQuery, doc, extractSpans]);
-
-  const activeResult = searchResults && searchIdx >= 0 ? searchResults[searchIdx] : null;
-
-  // jumping to a search result opens its page
-  useEffect(() => {
-    if (activeResult) setPageIdx(activeResult.pageIndex);
-  }, [activeResult]);
-
-  function closeSearch() {
-    setSearchOpen(false);
-    setSearchQuery('');
-    setSearchResults(null);
-    setSearchIdx(-1);
-  }
-
-  function cycleResult(dir: 1 | -1) {
-    const n = searchResults?.length ?? 0;
-    if (!n) return;
-    setSearchIdx((i) => (i + dir + n) % n);
-  }
-
   /** Hand the (unedited) original file to another tool via the homepage handoff. */
   function handOff(slug: string) {
     setPendingFiles([file]);
     router.push(slug);
   }
-
-  // extract clickable existing-image boxes when Edit Images mode is active
-  useEffect(() => {
-    if (tool !== 'editimages' || !doc) {
-      setImageSpans(null);
-      setSelectedSpanIdx(null);
-      return;
-    }
-    const cached = spansCacheRef.current.get(pageIdx);
-    if (cached) {
-      setSpanError(false);
-      setImageSpans(cached);
-      return;
-    }
-    let cancelled = false;
-    (async () => {
-      try {
-        if (!pdfLibDocRef.current) {
-          pdfLibDocRef.current = await loadPdf(await fileToUint8Array(file));
-        }
-        const page = await pdfLibDocRef.current.getPage(pageIdx); // pdf-lib pages are 0-indexed
-        const { width: pageW, height: pageH } = page.getSize();
-        const spans: ImageSpan[] = [];
-        const urls: string[] = [];
-        for (const asset of page.extractContents()) {
-          if (asset.kind !== 'image') continue;
-          const span = toImageSpan(asset, pageW, pageH);
-          if (!span) continue;
-          try {
-            const bytes = asset.getBytes();
-            if (bytes && bytes.byteLength > 0 && bytes.byteLength <= 8 * 1024 * 1024) {
-              // getBytes() returns a fresh copy, so its buffer is the whole array
-              const url = URL.createObjectURL(new Blob([bytes.buffer as ArrayBuffer], { type: span.mime }));
-              span.previewUrl = url;
-              urls.push(url);
-            }
-          } catch {
-            // preview is optional — unsupported color spaces return no bytes
-          }
-          spans.push(span);
-        }
-        if (cancelled) {
-          for (const u of urls) URL.revokeObjectURL(u);
-          return;
-        }
-        spansCacheRef.current.set(pageIdx, spans);
-        spanUrlsRef.current.push(...urls);
-        setSpanError(false);
-        setImageSpans(spans);
-      } catch {
-        if (!cancelled) {
-          setSpanError(true);
-          setImageSpans(null);
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [tool, doc, pageIdx, file]);
 
   const pageItems = items.filter((it) => it.pageIndex === pageIdx);
 
