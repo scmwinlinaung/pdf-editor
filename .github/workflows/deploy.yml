@@ -27,8 +27,11 @@ jobs:
       - run: npm run build
         env:
           # AdSense publisher ID (public identifier, safe to commit).
-          # Ad slot IDs stay unset until ad units are created in AdSense.
           NEXT_PUBLIC_ADSENSE_CLIENT: ca-pub-3550184481313879
+          # Ad slot IDs (public identifiers) — created in AdSense → Ads →
+          # By ad unit. Missing slots simply render nothing.
+          NEXT_PUBLIC_ADSENSE_SLOT_INCONTENT: "1557196923"
+          # pending: HEADER, FOOTER, SIDEBAR — paste IDs as units are created
       - uses: actions/upload-pages-artifact@v3
         with:
           path: out
