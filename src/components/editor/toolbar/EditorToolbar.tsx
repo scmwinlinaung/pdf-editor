@@ -1,0 +1,328 @@
+'use client';
+
+import type { Dispatch, SetStateAction } from 'react';
+import {
+  ArrowDownToLine,
+  ArrowUpToLine,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Eraser,
+  Image as ImageIcon,
+  Images,
+  Lock,
+  LockOpen,
+  MoreHorizontal,
+  Move,
+  MousePointerClick,
+  Pencil,
+  PenLine,
+  Redo2,
+  Search,
+  Trash2,
+  Type,
+  Undo2,
+  X as XIcon,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import { ToolbarMenu } from './ToolbarMenu';
+import { toolBtn } from './styles';
+import type { EditorItem } from '@/lib/tools/annotate';
+import { Button } from '@/components/ui';
+
+export type EditorTool = 'move' | 'edittext' | 'editimages' | 'draw';
+
+const ZOOM_MIN = 0.5;
+const ZOOM_MAX = 2.5;
+
+interface EditorToolbarProps {
+  mode: 'sign' | 'edit';
+  tool: EditorTool;
+  setTool: Dispatch<SetStateAction<EditorTool>>;
+  setStroke: Dispatch<SetStateAction<Array<{ xFrac: number; yFrac: number }> | null>>;
+  setSelectedId: (id: string | null) => void;
+  placingId: string | null;
+  setPlacingId: (id: string | null) => void;
+  addText: () => void;
+  addWhiteOut: () => void;
+  addCross: () => void;
+  addImageFile: (file: File) => void;
+  cancelCrop: () => void;
+  setSignPadOpen: Dispatch<SetStateAction<boolean>>;
+  items: EditorItem[];
+  selected: EditorItem | null;
+  selectedId: string | null;
+  removeItem: (id: string) => void;
+  duplicateSelected: () => void;
+  reorderSelected: (dir: 'front' | 'back') => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  undo: () => void;
+  redo: () => void;
+  handOff: (slug: string) => void;
+  searchOpen: boolean;
+  setSearchOpen: Dispatch<SetStateAction<boolean>>;
+  zoom: number;
+  setZoom: Dispatch<SetStateAction<number>>;
+  pageIdx: number;
+  numPages: number;
+  setPageIdx: Dispatch<SetStateAction<number>>;
+  onDone?: () => void;
+  doneDisabled?: boolean;
+  doneLabel?: string;
+}
+
+/** pdfmaster-parity editor toolbar: tools, history, handoff menus, zoom, page nav. */
+export function EditorToolbar({
+  mode,
+  tool,
+  setTool,
+  setStroke,
+  setSelectedId,
+  placingId,
+  setPlacingId,
+  addText,
+  addWhiteOut,
+  addCross,
+  addImageFile,
+  cancelCrop,
+  setSignPadOpen,
+  items,
+  selected,
+  selectedId,
+  removeItem,
+  duplicateSelected,
+  reorderSelected,
+  canUndo,
+  canRedo,
+  undo,
+  redo,
+  handOff,
+  searchOpen,
+  setSearchOpen,
+  zoom,
+  setZoom,
+  pageIdx,
+  numPages,
+  setPageIdx,
+  onDone,
+  doneDisabled,
+  doneLabel = 'Done',
+}: EditorToolbarProps) {
+  return (
+    <div className="flex flex-wrap items-center gap-1 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
+      <button type="button" onClick={() => { setTool('move'); setStroke(null); }} className={toolBtn(tool === 'move' && !placingId)} title="Select and move items">
+        <Move className="h-5 w-5" aria-hidden="true" />
+        Move
+      </button>
+      {mode === 'edit' && (
+        <>
+          <button
+            type="button"
+            onClick={() => { setSelectedId(null); setPlacingId(null); setStroke(null); setTool((t) => (t === 'edittext' ? 'move' : 'edittext')); }}
+            aria-pressed={tool === 'edittext'}
+            className={toolBtn(tool === 'edittext')}
+            title="Edit the PDF's existing text"
+          >
+            <MousePointerClick className="h-5 w-5" aria-hidden="true" />
+            Edit Text
+          </button>
+          <button type="button" onClick={addText} className={toolBtn(false)} title="Add a new text box">
+            <Type className="h-5 w-5" aria-hidden="true" />
+            Add Text
+          </button>
+          <button type="button" onClick={addWhiteOut} className={toolBtn(false)} title="Erase content with an opaque box">
+            <Eraser className="h-5 w-5" aria-hidden="true" />
+            Eraser
+          </button>
+          <button
+            type="button"
+            onClick={() => { setSelectedId(null); setPlacingId(null); setStroke(null); setTool((t) => (t === 'draw' ? 'move' : 'draw')); }}
+            aria-pressed={tool === 'draw'}
+            className={toolBtn(tool === 'draw')}
+            title="Draw freely on the page"
+          >
+            <Pencil className="h-5 w-5" aria-hidden="true" />
+            Pencil
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedId(null);
+              setPlacingId(null);
+              cancelCrop();
+              setStroke(null);
+              setTool((t) => (t === 'editimages' ? 'move' : 'editimages'));
+            }}
+            aria-pressed={tool === 'editimages'}
+            className={toolBtn(tool === 'editimages')}
+            title="Replace, cover, or delete images already on the page"
+          >
+            <Images className="h-5 w-5" aria-hidden="true" />
+            Edit Object
+          </button>
+        </>
+      )}
+      <label className={`${toolBtn(false)} cursor-pointer`} title="Insert an image">
+        <ImageIcon className="h-5 w-5" aria-hidden="true" />
+        Add Image
+        <input
+          type="file"
+          accept="image/png,image/jpeg"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) addImageFile(f);
+            e.target.value = '';
+          }}
+        />
+      </label>
+      <button type="button" onClick={() => setSignPadOpen(true)} className={toolBtn(false)} title="Add a signature">
+        <PenLine className="h-5 w-5" aria-hidden="true" />
+        Sign
+      </button>
+      {mode === 'edit' && (
+        <button type="button" onClick={addCross} className={toolBtn(false)} title="Mark an X over content">
+          <XIcon className="h-5 w-5" aria-hidden="true" />
+          Cross
+        </button>
+      )}
+      <ToolbarMenu
+        label="More"
+        icon={<MoreHorizontal className="h-5 w-5" aria-hidden="true" />}
+        title="More actions"
+        items={[
+          { label: 'Duplicate selected', icon: <Copy className="h-4 w-4" aria-hidden="true" />, disabled: !selected, onSelect: duplicateSelected, title: 'Duplicate the selected item' },
+          {
+            label: 'Stack front/back',
+            icon: <ArrowUpToLine className="h-4 w-4" aria-hidden="true" />,
+            disabled: !selected,
+            onSelect: () => {
+              if (!selected) return;
+              reorderSelected(items.indexOf(selected) === items.length - 1 ? 'back' : 'front');
+            },
+            title: 'Change stacking order of the selected item',
+          },
+          { label: 'Delete selected', icon: <Trash2 className="h-4 w-4" aria-hidden="true" />, disabled: !selected, onSelect: () => selectedId && removeItem(selectedId), title: 'Delete the selected item' },
+        ]}
+      />
+
+      <div className="mx-1 hidden h-8 w-px bg-slate-200 sm:block" />
+
+      <button
+        type="button"
+        onClick={undo}
+        disabled={!canUndo}
+        title="Undo (Ctrl+Z)"
+        aria-label="Undo"
+        className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 disabled:text-slate-300"
+      >
+        <Undo2 className="h-4.5 w-4.5" aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        onClick={redo}
+        disabled={!canRedo}
+        title="Redo (Ctrl+Shift+Z)"
+        aria-label="Redo"
+        className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 disabled:text-slate-300"
+      >
+        <Redo2 className="h-4.5 w-4.5" aria-hidden="true" />
+      </button>
+
+      <div className="mx-1 hidden h-8 w-px bg-slate-200 sm:block" />
+
+      <ToolbarMenu
+        label="Secure"
+        icon={<Lock className="h-5 w-5" aria-hidden="true" />}
+        title={items.length > 0 ? 'Download your edited PDF first, then protect it' : 'Protect or unlock this PDF'}
+        disabled={items.length > 0}
+        items={[
+          { label: 'Password protect…', icon: <Lock className="h-4 w-4" aria-hidden="true" />, onSelect: () => handOff('/protect-pdf/') },
+          { label: 'Remove password…', icon: <LockOpen className="h-4 w-4" aria-hidden="true" />, onSelect: () => handOff('/unlock-pdf/') },
+        ]}
+      />
+      <button
+        type="button"
+        onClick={() => setSearchOpen((o) => !o)}
+        aria-pressed={searchOpen}
+        className={toolBtn(searchOpen)}
+        title="Find text in the document"
+      >
+        <Search className="h-5 w-5" aria-hidden="true" />
+        Search
+      </button>
+
+      {/* zoom */}
+      <div className="flex items-center gap-0.5">
+        <button
+          type="button"
+          onClick={() => setZoom((z) => Math.max(ZOOM_MIN, z - 0.25))}
+          disabled={zoom <= ZOOM_MIN}
+          title="Zoom out"
+          aria-label="Zoom out"
+          className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 disabled:text-slate-300"
+        >
+          <ZoomOut className="h-4.5 w-4.5" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          onClick={() => setZoom(1)}
+          title="Reset zoom (fit width)"
+          className="min-w-12 rounded-lg px-1 py-2 text-center text-xs font-semibold text-slate-600 hover:bg-slate-100"
+        >
+          {Math.round(zoom * 100)}%
+        </button>
+        <button
+          type="button"
+          onClick={() => setZoom((z) => Math.min(ZOOM_MAX, z + 0.25))}
+          disabled={zoom >= ZOOM_MAX}
+          title="Zoom in"
+          aria-label="Zoom in"
+          className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 disabled:text-slate-300"
+        >
+          <ZoomIn className="h-4.5 w-4.5" aria-hidden="true" />
+        </button>
+      </div>
+
+      {/* page nav */}
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          onClick={() => setPageIdx((p) => Math.max(0, p - 1))}
+          disabled={pageIdx === 0}
+          aria-label="Previous page"
+          className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 disabled:text-slate-300"
+        >
+          <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+        </button>
+        <span className="min-w-16 text-center text-xs font-medium text-slate-600">
+          {numPages > 0 ? `${pageIdx + 1} / ${numPages}` : '…'}
+        </span>
+        <button
+          type="button"
+          onClick={() => setPageIdx((p) => Math.min(numPages - 1, p + 1))}
+          disabled={pageIdx >= numPages - 1}
+          aria-label="Next page"
+          className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 disabled:text-slate-300"
+        >
+          <ChevronRight className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
+
+      {onDone && (
+        <Button
+          size="md"
+          onClick={onDone}
+          disabled={doneDisabled}
+          className="ml-auto rounded-lg px-5 py-2.5 text-sm"
+        >
+          <Check className="h-4 w-4" aria-hidden="true" />
+          {doneLabel}
+        </Button>
+      )}
+    </div>
+  );
+}
