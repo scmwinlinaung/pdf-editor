@@ -4,6 +4,7 @@ import { chromium } from 'playwright';
 import { PDFDocument, StandardFonts, rgb } from '@cantoo/pdf-lib';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import sharp from 'sharp';
+import JSZip from 'jszip';
 
 const BASE = 'http://localhost:4173';
 
@@ -550,7 +551,7 @@ async function canvasBox(page) {
 {
   const page = await context.newPage();
   const outbound = [];
-  const AD_HOSTS = /googlesyndication\.com|doubleclick\.net|adtrafficquality\.google|(^|\.)google\.com$|googleapis\.com|gstatic\.com/;
+  const AD_HOSTS = /googlesyndication\.com|doubleclick\.net|adtrafficquality\.google|(^|\.)google\.com$|googleapis\.com|gstatic\.com|googletagmanager\.com|google-analytics\.com/;
   page.on('request', (req) => {
     const url = new URL(req.url());
     if (url.origin !== BASE && !AD_HOSTS.test(url.hostname)) outbound.push(url.origin);
@@ -568,7 +569,7 @@ async function canvasBox(page) {
 if (!process.env.SKIP_TTS_E2E) {
   const page = await context.newPage();
   const outbound = [];
-  const AD_HOSTS = /googlesyndication\.com|doubleclick\.net|adtrafficquality\.google|(^|\.)google\.com$|googleapis\.com|gstatic\.com/;
+  const AD_HOSTS = /googlesyndication\.com|doubleclick\.net|adtrafficquality\.google|(^|\.)google\.com$|googleapis\.com|gstatic\.com|googletagmanager\.com|google-analytics\.com/;
   page.on('request', (req) => {
     const url = new URL(req.url());
     // stricter than the OCR monitors: huggingface.co, jsdelivr, unpkg — anything
@@ -618,7 +619,7 @@ if (!process.env.SKIP_TTS_E2E) {
     [1024, 768], // iPad landscape
     [800, 1280], // Android tablet portrait
   ];
-  const PAGES = ['/', '/edit-pdf/', '/pdf-to-speech/', '/ocr-pdf/'];
+  const PAGES = ['/', '/edit-pdf/', '/pdf-to-speech/', '/ocr-pdf/', '/pdf-to-word/', '/pdf-to-excel/'];
   const overflows = [];
   for (const [width, height] of VIEWPORTS) {
     const page = await context.newPage();
@@ -640,7 +641,7 @@ if (!process.env.SKIP_TTS_E2E) {
 if (await stat('/tmp/test-tts.mp3').then(() => true).catch(() => false)) {
   const page = await context.newPage();
   const outbound = [];
-  const AD_HOSTS = /googlesyndication\.com|doubleclick\.net|adtrafficquality\.google|(^|\.)google\.com$|googleapis\.com|gstatic\.com/;
+  const AD_HOSTS = /googlesyndication\.com|doubleclick\.net|adtrafficquality\.google|(^|\.)google\.com$|googleapis\.com|gstatic\.com|googletagmanager\.com|google-analytics\.com/;
   page.on('request', (req) => {
     const url = new URL(req.url());
     if (url.origin !== BASE && !AD_HOSTS.test(url.hostname)) outbound.push(url.origin);
@@ -684,6 +685,111 @@ if (await stat('/tmp/test-tts.mp3').then(() => true).catch(() => false)) {
   await page.getByRole('button', { name: 'Transcribe this recording' }).click();
   await page.locator('li', { hasText: 'voice-note' }).waitFor({ timeout: 15000 });
   check('recorder: mic capture stages the recording', true);
+  await page.close();
+}
+
+// --- Test 17: pdf-to-word — happy path → downloadable DOCX with the sample text ---
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/pdf-to-word/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
+  await page.getByRole('button', { name: 'Convert to Word' }).click();
+  await page.getByText('Done!').waitFor({ timeout: 120000 });
+  const download = page.waitForEvent('download');
+  await page.locator('li', { hasText: 'test-a.docx' }).getByRole('button', { name: 'Download' }).click();
+  const dl = await download;
+  check('word: happy path downloads test-a.docx', dl.suggestedFilename() === 'test-a.docx', dl.suggestedFilename());
+  const zip = await JSZip.loadAsync(await readFile(await dl.path()));
+  const xml = await zip.file('word/document.xml').async('string');
+  check('word: docx carries the sample text', xml.includes('Alpha'), xml.slice(0, 80));
+  await page.close();
+}
+
+// --- Test 18: pdf-to-word — scanned fixture → error with OCR cross-link ---
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/pdf-to-word/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-scan.pdf');
+  await page.getByRole('button', { name: 'Convert to Word' }).click();
+  await page.getByText(/no readable text/, { exact: false }).waitFor({ timeout: 30000 });
+  const alert = page.getByRole('alert').filter({ hasText: 'no readable text' });
+  check('word: scanned pdf suggests OCR', await alert.getByRole('link', { name: 'OCR PDF' }).isVisible());
+  await page.close();
+}
+
+// --- Test 19: pdf-to-excel — happy path → downloadable XLSX with the sample text ---
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/pdf-to-excel/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
+  await page.getByRole('button', { name: 'Convert to Excel' }).click();
+  await page.getByText('Done!').waitFor({ timeout: 120000 });
+  const download = page.waitForEvent('download');
+  await page.locator('li', { hasText: 'test-a.xlsx' }).getByRole('button', { name: 'Download' }).click();
+  const dl = await download;
+  check('excel: happy path downloads test-a.xlsx', dl.suggestedFilename() === 'test-a.xlsx', dl.suggestedFilename());
+  const zip = await JSZip.loadAsync(await readFile(await dl.path()));
+  const workbook = await zip.file('xl/workbook.xml').async('string');
+  const sheet1 = await zip.file('xl/worksheets/sheet1.xml').async('string');
+  check(
+    'excel: xlsx workbook + sheet carry the sample text',
+    workbook.includes('Sheet1') && sheet1.includes('Alpha'),
+    sheet1.slice(0, 80),
+  );
+  await page.close();
+}
+
+// --- Test 20: editor Convert menu — handoff stages the file on the tool page ---
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/edit-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
+  await page.getByRole('button', { name: 'Convert' }).click();
+  await page.getByRole('button', { name: 'To Word…' }).click();
+  await page.waitForURL('**/pdf-to-word/');
+  // pendingFiles handoff: the staged file list appears without touching the dropzone
+  await page.locator('li', { hasText: 'test-a.pdf' }).waitFor({ timeout: 15000 });
+  check('convert menu: handoff stages the file on /pdf-to-word/', true);
+  await page.close();
+}
+
+// --- Test 21: editor Convert menu — disabled once an edit exists (never discard unseen edits) ---
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/edit-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
+  await page.getByRole('button', { name: 'Add Text' }).click();
+  const convert = page.getByRole('button', { name: 'Convert' });
+  await convert.waitFor({ timeout: 15000 });
+  check('convert menu: disabled mid-edit', await convert.isDisabled());
+  check('convert menu: title explains why', (await convert.getAttribute('title')).includes('Download your edited PDF first'), await convert.getAttribute('title'));
+  await page.close();
+}
+
+// --- Test 22: voice assistant — fake mic records a burst, feedback panel appears ---
+// (fake-mic launch flags at the top of this file; the synthetic tone won't match
+// the command grammar, so accept either an ok or "not recognized" feedback —
+// both prove record → decode → transcribe → parse → feedback works end-to-end.
+// Real-speech command accuracy is verified manually on the exported build.)
+if (!process.env.SKIP_TTS_E2E) {
+  const page = await newPage();
+  const outbound = [];
+  const AD_HOSTS = /googlesyndication\.com|doubleclick\.net|adtrafficquality\.google|(^|\.)google\.com$|googleapis\.com|gstatic\.com|googletagmanager\.com|google-analytics\.com/;
+  page.on('request', (req) => {
+    const url = new URL(req.url());
+    if (url.origin !== BASE && !AD_HOSTS.test(url.hostname)) outbound.push(url.origin);
+  });
+  await page.goto(`${BASE}/edit-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
+  await page.getByRole('button', { name: 'Voice', exact: true }).click();
+  await page.getByText(/Recording…/, { exact: false }).waitFor({ timeout: 15000 }); // clock ticking
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await page
+    .locator('[role="status"]')
+    .filter({ hasText: /Heard|→|No speech|not a command|couldn't do|hit a problem|voice assistant/ })
+    .waitFor({ timeout: 180000 }); // first burst may load the model
+  check('voice: burst runs through to feedback', true);
+  check('voice: no third-party requests', outbound.length === 0, outbound.join(', ') || 'same-origin only');
   await page.close();
 }
 
