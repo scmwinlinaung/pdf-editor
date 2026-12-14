@@ -1,12 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   ArrowDownToLine,
   ArrowUpToLine,
   Check,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -42,6 +41,9 @@ import type { EditorImageItem, EditorInkItem, EditorItem, EditorRectItem } from 
 import { toImageSpan, type ImageSpan } from '@/lib/tools/imageSpans';
 import { cropImage, flipImage, loadImage, rotateImage, sampleCoverColor } from '@/lib/tools/imageTransforms';
 import { SignaturePad } from './SignaturePad';
+import { inkBBox, inkSegmentPoints } from './inkGeometry';
+import { ToolbarMenu } from './toolbar/ToolbarMenu';
+import { toolBtn } from './toolbar/styles';
 import { Button, Range } from '@/components/ui';
 
 interface PdfEditorProps {
@@ -67,127 +69,6 @@ const ZOOM_MAX = 2.5;
 
 let idCounter = 0;
 const nextId = () => `item-${Date.now()}-${idCounter++}`;
-
-const toolBtn = (active: boolean) =>
-  `flex flex-col items-center gap-1 rounded-lg px-2.5 py-2 text-[10px] font-semibold transition-colors ${
-    active ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-slate-100'
-  }`;
-
-const menuItemClass =
-  'flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:pointer-events-none disabled:text-slate-300';
-
-/** Bounding box of an ink stroke's points, padded by half the stroke width. */
-function inkBBox(points: Array<{ xFrac: number; yFrac: number }>, widthFrac: number) {
-  const xs = points.map((p) => p.xFrac);
-  const ys = points.map((p) => p.yFrac);
-  const pad = widthFrac / 2;
-  const minX = Math.min(...xs) - pad;
-  const minY = Math.min(...ys) - pad;
-  return {
-    xFrac: minX,
-    yFrac: minY,
-    wFrac: Math.max(Math.max(...xs) + pad - minX, 1e-6),
-    hFrac: Math.max(Math.max(...ys) + pad - minY, 1e-6),
-  };
-}
-
-/** Split an ink stroke's points into polyline point-strings at its breaks,
- * normalized to the stroke's exact extent (0..1 box). */
-function inkSegmentPoints(points: Array<{ xFrac: number; yFrac: number }>, breaks?: number[]): string[] {
-  const b = inkBBox(points, 0);
-  const segs: string[] = [];
-  let current: string[] = [];
-  points.forEach((p, i) => {
-    if (i > 0 && breaks?.includes(i - 1)) {
-      segs.push(current.join(' '));
-      current = [];
-    }
-    current.push(`${(p.xFrac - b.xFrac) / b.wFrac},${(p.yFrac - b.yFrac) / b.hFrac}`);
-  });
-  if (current.length) segs.push(current.join(' '));
-  return segs;
-}
-
-interface ToolbarMenuItem {
-  label: string;
-  icon?: ReactNode;
-  onSelect?: () => void;
-  disabled?: boolean;
-  title?: string;
-  /** render a non-interactive divider */
-  divider?: boolean;
-}
-
-/** Toolbar dropdown (More ▾ / Secure ▾) — closes on outside click or Escape. */
-function ToolbarMenu({ label, icon, title, disabled, items }: {
-  label: string;
-  icon: ReactNode;
-  title?: string;
-  disabled?: boolean;
-  items: ToolbarMenuItem[];
-}) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    function onDocPointerDown(e: PointerEvent) {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
-    }
-    function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') setOpen(false);
-    }
-    document.addEventListener('pointerdown', onDocPointerDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('pointerdown', onDocPointerDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
-
-  return (
-    <div ref={ref} className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        disabled={disabled}
-        title={title ?? label}
-        aria-expanded={open}
-        className={`${toolBtn(false)} ${disabled ? 'disabled:text-slate-300' : ''}`}
-      >
-        {icon}
-        <span className="flex items-center gap-0.5">
-          {label}
-          <ChevronDown className="h-3 w-3" aria-hidden="true" />
-        </span>
-      </button>
-      {open && (
-        <div className="absolute left-0 top-full z-30 mt-1 w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
-          {items.map((item, i) =>
-            item.divider ? (
-              <div key={i} className="my-1 h-px bg-slate-200" />
-            ) : (
-              <button
-                key={i}
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  item.onSelect?.();
-                }}
-                disabled={item.disabled}
-                title={item.title}
-                className={menuItemClass}
-              >
-                {item.icon}
-                {item.label}
-              </button>
-            ),
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
 
 interface TextSpan {
   str: string;

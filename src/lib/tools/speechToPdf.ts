@@ -36,7 +36,7 @@ export const MAX_AUDIO_SECONDS = 3600;
  * Decode any browser-supported audio (mp3/wav/m4a/webm/…) into 16 kHz mono
  * float PCM — the format Whisper expects.
  */
-async function decodeTo16kMono(bytes: ArrayBuffer, report: ToolContext['report']): Promise<{ pcm: Float32Array; duration: number }> {
+export async function decodeTo16kMono(bytes: ArrayBuffer, report: ToolContext['report']): Promise<{ pcm: Float32Array; duration: number }> {
   report({ percent: 2, label: 'Decoding audio…' });
   const ctx = new AudioContext();
   let decoded: AudioBuffer;

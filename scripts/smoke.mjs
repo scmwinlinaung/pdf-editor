@@ -353,5 +353,25 @@ check('buildTranscriptPdf produces A4 pages', tDoc.getPageCount() >= 1 && Math.r
 const tAssets = await tDoc.getPage(0).extractContents();
 check('transcript pdf carries the text', tAssets.some((a) => a.kind === 'text' && (a.getText?.() ?? '').includes('transcription test')));
 
+// 19. ink geometry helpers (extracted from PdfEditor — pure)
+const ink = await import('../src/components/editor/inkGeometry.ts');
+const approx = (a, b) => Math.abs(a - b) < 1e-9;
+const sq = ink.inkBBox([{ xFrac: 0.2, yFrac: 0.2 }, { xFrac: 0.4, yFrac: 0.4 }], 0.04);
+check(
+  'inkBBox pads by half width around the stroke extent',
+  approx(sq.xFrac, 0.18) && approx(sq.yFrac, 0.18) && approx(sq.wFrac, 0.24) && approx(sq.hFrac, 0.24),
+  JSON.stringify(sq),
+);
+const degenerate = ink.inkBBox([{ xFrac: 0.5, yFrac: 0.5 }], 0);
+check('inkBBox keeps zero-area strokes non-degenerate', degenerate.wFrac >= 1e-6 && degenerate.hFrac >= 1e-6, JSON.stringify(degenerate));
+const segs = ink.inkSegmentPoints([{ xFrac: 0, yFrac: 0 }, { xFrac: 0.5, yFrac: 0 }, { xFrac: 0.5, yFrac: 1 }, { xFrac: 1, yFrac: 1 }], [1]);
+check(
+  'inkSegmentPoints splits at breaks normalized to the 0..1 box',
+  segs.length === 2 && segs[0] === '0,0 0.5,0' && segs[1] === '0.5,1 1,1',
+  JSON.stringify(segs),
+);
+const unbroken = ink.inkSegmentPoints([{ xFrac: 0, yFrac: 0.25 }, { xFrac: 1, yFrac: 0.75 }]);
+check('inkSegmentPoints without breaks → one segment', unbroken.length === 1 && unbroken[0] === '0,0 1,1', JSON.stringify(unbroken));
+
 console.log(out.join('\n'));
 console.log(`\n${out.filter((l) => l.startsWith('PASS')).length}/${out.length} passed`);
