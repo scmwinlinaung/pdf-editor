@@ -31,7 +31,8 @@ jobs:
           # Ad slot IDs (public identifiers) — created in AdSense → Ads →
           # By ad unit. Missing slots simply render nothing.
           NEXT_PUBLIC_ADSENSE_SLOT_INCONTENT: "1557196923"
-          # pending: HEADER, FOOTER, SIDEBAR — paste IDs as units are created
+          NEXT_PUBLIC_ADSENSE_SLOT_SIDEBAR: "1693441648"
+          # pending: HEADER, FOOTER — paste IDs as units are created
       - uses: actions/upload-pages-artifact@v3
         with:
           path: out
