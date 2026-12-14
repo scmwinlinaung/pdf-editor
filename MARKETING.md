@@ -160,19 +160,21 @@ Perfect for meeting minutes, interviews, lectures, voice journals, and dictating
 
 ---
 
-## 9. Feature spotlight — PDF ↔ Speech (Burmese — မြန်မာလို)
+## 9. Feature spotlight — PDF ↔ Speech (English)
 
-**PDF ကို နားထောင်လို့ရမယ် 🎧 အသံကနေ စာပြန်ရမယ် 🎙 — နှစ်ခုလုံး browser ထဲမှာပဲ။**
+**Your PDFs can talk — and your voice can become a document 🎧🎙**
 
-**PDF → Speech:** စာဖတ်ရမောတဲ့အခါ၊ ခရီးထဲမှာ — PDF စာတွေကို သဘာဝကျ အသံနဲ့ ဖတ်ပေးလိုက်ပါတယ်။ Browser ထဲမှာ နားထောင်လို့ရတယ် (သို့) MP3 ရဒေါင်းလုပ်ပြီး ဘယ်နေရာမဆို နားထောင်ပါ။ အသံ ၆ မျိုး၊ ပြောမြန်နှုန်း ချိန်နိုင်။
+Two new tools on pdfeditor.asia, and they're perfect opposites:
 
-**Speech → PDF:** တွေးမိသလောက် အသံဖမ်းပြီး (သို့) အသံဖိုင် တင်လိုက်ရုံ — စာသားစုစည်းပြီးသား PDF အဖြစ် ပြောင်းပေးပါတယ်။ ဘာသာ ၁၂ ဘာသာ အလိုအလျောက် ခွဲခြားသိတယ်။ အစည်းအဝေး မှတ်စု၊ အင်တာဗျူး၊ လက်စာမေးခွန်း အသံဖြေတွေ အတွက် အဆင်ပြေ။
+🎧 **PDF → Speech** — turn any document into natural AI audio. Play it right in the browser or download the MP3. Six voices, adjustable speed — great for notes, papers, and reports you'd rather hear than read.
 
-နှစ်ခုလုံးမှာ ဖိုင်တွေကို **upload လုံးဝ မတင်ရ** — အလုပ်အားလုံး သင့်စက်ထဲမှာပဲ ဖြစ်တယ်။ အခမဲ့၊ account မလို။
+🎙 **Speech → PDF** — speak, and get a formatted transcript PDF. Record in the browser or upload an audio file (MP3, WAV, M4A…); it auto-detects from a dozen languages. Meeting minutes, interviews, lectures — done.
+
+Both run **entirely inside your browser** — nothing is ever uploaded, and both are free with no signup.
 👉 https://pdfeditor.asia/pdf-to-speech/
 👉 https://pdfeditor.asia/speech-to-pdf/
 
-#PDF #အသံ #မြန်မာ #အခမဲ့ #နည်းပညာ
+#PDF #AI #texttospeech #transcription #privacy
 
 ---
 
