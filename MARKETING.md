@@ -97,11 +97,13 @@ And yes — it's free, no signup, and your file never leaves your browser.
 ✅ ကိုယ်ရေးအကြောင်းဖိုင်တွေ၊ contract တွေအတွက်ပါ စိတ်ချလုံခြုံ
 ✅ ဖုန်းနဲ့ရေ desktop နဲ့ရေ ရမယ်
 
-**ကိရိယာ ၁၃ ခုပါဝင်:**
+**ကိရိယာ ၁၅ ခုပါဝင်:**
 • PDF တွေကို ပေါင်းတာ၊ ခွဲတာ၊ စာမျက်နှာ စီစဉ်တာ
 • ဖိုင်ဆိုဒ် ၉၀% အထိ ချုံ့တာ
 • PDF ↔ JPG ပြောင်းတာ
 • **OCR — scan ထားတဲ့ PDF ကို ရှာဖွေနိုင်အောင် လုပ်ပေးတာ** (browser ထဲမှာပဲ)
+• **PDF → Speech — PDF စာတွေကို သဘာဝကျ အသံနဲ့ ဖတ်ပေးတာ (MP3)** (browser ထဲမှာပဲ)
+• **Speech → PDF — အသံဖိုင်/အသံဖမ်းမှုကနေ စာသား PDF ရတာ** (browser ထဲမှာပဲ)
 • PDF တည်းဖြန်း — စာသား၊ ပုံ ထည့်တာ၊ ပုံတွေ အစားထိုးတာ၊ ပင်န်ဆွဲတာ
 • လက်မှတ်ထိုးတာ
 • Watermark ထိုးတာ
@@ -119,16 +121,67 @@ And yes — it's free, no signup, and your file never leaves your browser.
 ## 6. Short post — Burmese (မြန်မာလို)
 
 PDF ဖိုင်တွေကို **upload မလုပ်တဲ့** အခမဲ့ tool တွေ 📄✨
-ပေါင်း · ခွဲ · ချုံ့ · OCR · တည်းဖြန်း · လက်မှတ် · Password — အားလုံး ၁၃ ခု၊ browser ထဲမှာပဲ။
+ပေါင်း · ခွဲ · ချုံ့ · OCR · တည်းဖြန်း · လက်မှတ် · Password · PDF ↔ အသံ — အားလုံး ၁၅ ခု၊ browser ထဲမှာပဲ။
 Account မလို။ အကန့်အသတ်မရှိ။ အခမဲ့။
 👉 https://pdfeditor.asia
 
 ---
 
-## 7. Suggested channels & posting tips
+## 7. Feature spotlight — PDF → Speech (English)
+
+**Got 40 pages of notes to read and zero energy left to read them? 🎧**
+
+**PDF → Speech** on pdfeditor.asia turns any text PDF into natural-sounding AI audio — play it right in the browser or download the MP3 for the road.
+
+Why it beats the popular "listen to your PDF" apps:
+🔒 Your document is **never uploaded** — the AI voice runs inside your browser (most other apps send your files to their servers)
+🆓 Free & unlimited — no premium voices locked behind a subscription
+🗣 6 natural voices (US & UK English) + reading speed control
+📶 Works offline after the first one-time model download
+
+Perfect for study notes, research papers, contracts you need to review, long reports — or tired eyes at the end of the day.
+👉 https://pdfeditor.asia/pdf-to-speech/
+
+---
+
+## 8. Feature spotlight — Speech → PDF (English)
+
+**Ideas hitting you while you're walking? Meeting notes piling up as voice memos? 🎙**
+
+**Speech → PDF** on pdfeditor.asia transcribes your voice into a clean, formatted PDF document — record right in the browser or upload an audio file (MP3, WAV, M4A, OGG…).
+
+🔒 The recording is **never uploaded** — speech recognition runs entirely on your device (unlike pretty much every transcription app out there)
+🌍 Auto-detects from a dozen languages — English is the most accurate
+📄 You get a formatted PDF *and* a plain .txt for easy editing
+🆓 Free, no signup — up to one hour per recording
+
+Perfect for meeting minutes, interviews, lectures, voice journals, and dictating documents on the go.
+👉 https://pdfeditor.asia/speech-to-pdf/
+
+---
+
+## 9. Feature spotlight — PDF ↔ Speech (Burmese — မြန်မာလို)
+
+**PDF ကို နားထောင်လို့ရမယ် 🎧 အသံကနေ စာပြန်ရမယ် 🎙 — နှစ်ခုလုံး browser ထဲမှာပဲ။**
+
+**PDF → Speech:** စာဖတ်ရမောတဲ့အခါ၊ ခရီးထဲမှာ — PDF စာတွေကို သဘာဝကျ အသံနဲ့ ဖတ်ပေးလိုက်ပါတယ်။ Browser ထဲမှာ နားထောင်လို့ရတယ် (သို့) MP3 ရဒေါင်းလုပ်ပြီး ဘယ်နေရာမဆို နားထောင်ပါ။ အသံ ၆ မျိုး၊ ပြောမြန်နှုန်း ချိန်နိုင်။
+
+**Speech → PDF:** တွေးမိသလောက် အသံဖမ်းပြီး (သို့) အသံဖိုင် တင်လိုက်ရုံ — စာသားစုစည်းပြီးသား PDF အဖြစ် ပြောင်းပေးပါတယ်။ ဘာသာ ၁၂ ဘာသာ အလိုအလျောက် ခွဲခြားသိတယ်။ အစည်းအဝေး မှတ်စု၊ အင်တာဗျူး၊ လက်စာမေးခွန်း အသံဖြေတွေ အတွက် အဆင်ပြေ။
+
+နှစ်ခုလုံးမှာ ဖိုင်တွေကို **upload လုံးဝ မတင်ရ** — အလုပ်အားလုံး သင့်စက်ထဲမှာပဲ ဖြစ်တယ်။ အခမဲ့၊ account မလို။
+👉 https://pdfeditor.asia/pdf-to-speech/
+👉 https://pdfeditor.asia/speech-to-pdf/
+
+#PDF #အသံ #မြန်မာ #အခမဲ့ #နည်းပညာ
+
+---
+
+## 10. Suggested channels & posting tips
 
 - **Facebook groups**: tech/Myanmar digital groups, freelancers, office-worker productivity groups, university groups. Post the launch post (1) once, then feature spotlights (3/4) a week apart — groups often flag repeated identical links as spam, so vary the text and lead with a real use-case story each time.
 - **Telegram channels**: use the short versions (2/6).
 - **Reddit**: r/pdf, r/software, r/InternetIsBeautiful — use the launch post but lead with the privacy story; Reddit dislikes pure marketing, so mention you built it and invite feedback.
 - **Twitter/X / Threads**: split the launch post into a thread — one tweet per tool with a screenshot/GIF.
 - **Best performing asset you can add**: a 15-second screen recording (drop a scanned PDF into OCR → Ctrl+F finds text). Post it with spotlight #3.
+- **For the speech pair (7/8/9)**: a 10-second clip is gold — play a PDF with the AI voice, then speak a sentence and show the transcript appearing. Post it with spotlight #7 or #9; the "wait, that runs in the browser?" reaction is the hook.
+- **Privacy framing works best as contrast**: "most apps upload your files — this one can't, there's no server" lands harder than "private" alone.
