@@ -373,5 +373,85 @@ check(
 const unbroken = ink.inkSegmentPoints([{ xFrac: 0, yFrac: 0.25 }, { xFrac: 1, yFrac: 0.75 }]);
 check('inkSegmentPoints without breaks → one segment', unbroken.length === 1 && unbroken[0] === '0,0 1,1', JSON.stringify(unbroken));
 
+// 20. textLayout — line grouping (pure)
+const tl = await import('../src/lib/pdf/textLayout.ts');
+const lspan = (text, x, baselineY, fontSize = 11, page = 1, width = text.length * fontSize * 0.5) =>
+  ({ text, x, baselineY, width, fontSize, page });
+{
+  // gap > 0.22em inserts exactly one space; pre-existing spaces are not doubled
+  const lines = tl.groupIntoLines([lspan('Hello', 50, 100), lspan('world', 150, 100), lspan('again ', 260, 100), lspan('now', 330, 100)]);
+  check('groupIntoLines joins same baseline with one space', lines.length === 1 && lines[0].text === 'Hello world again now', JSON.stringify(lines.map((l) => l.text)));
+}
+{
+  // 6pt baseline offset at 12pt body (tol 4.2) splits; 2pt superscript offset joins
+  const split = tl.groupIntoLines([lspan('top', 50, 100, 12), lspan('bottom', 50, 94, 12)]);
+  const sup = tl.groupIntoLines([lspan('E', 50, 100, 12), lspan('mc2', 58, 102, 8)]);
+  check('groupIntoLines splits 6pt offset, keeps 2pt superscript', split.length === 2 && sup.length === 1 && sup[0].text === 'Emc2', `split=${split.length} sup="${sup.map((l) => l.text).join('|')}"`);
+}
+{
+  // x-order restored from shuffled input; line fontSize = max span size
+  const lines = tl.groupIntoLines([lspan('world', 150, 100, 11), lspan('Hello', 50, 100, 18)]);
+  check('groupIntoLines orders by x and takes max size', lines[0].text === 'Hello world' && lines[0].fontSize === 18, JSON.stringify(lines[0]));
+}
+
+// 21. textLayout — body size + paragraph merging
+const body11 = [
+  lspan('First regular sentence here.', 50, 800, 11),
+  lspan('Second regular sentence here.', 50, 784, 11),
+  lspan('Third regular sentence here.', 50, 768, 11),
+  lspan('Fourth regular sentence.', 50, 740, 11), // 28pt gap > 1.55 × 16pt leading → new paragraph
+  lspan('Fifth continues that paragraph.', 50, 724, 11),
+];
+check('bodyFontSize = char-weighted mode', tl.bodyFontSize([...body11, lspan('Big heading', 50, 700, 20), lspan('Another heading', 50, 680, 20)]) === 11, String(tl.bodyFontSize(body11)));
+const paras = tl.mergeParagraphs(tl.orderLines(body11.map((s) => ({ text: s.text, x: s.x, baselineY: s.baselineY, fontSize: s.fontSize, width: s.width, page: s.page })), 595), 11);
+check('mergeParagraphs gap rule splits paragraphs', paras.length === 2 && paras[0].text.startsWith('First regular') && paras[1].text.startsWith('Fourth regular'), JSON.stringify(paras.map((p) => p.text)));
+{
+  const indented = [
+    lspan('No indent start of text.', 50, 800),
+    lspan('  Indented continuation splits off.', 70, 784), // 20pt > 1.2 × 11pt indent
+  ];
+  const p = tl.mergeParagraphs(indented, 11);
+  check('mergeParagraphs indent rule splits', p.length === 2, JSON.stringify(p.map((x) => x.text)));
+}
+{
+  const listed = [lspan('- first bullet point', 50, 800), lspan('and it keeps flowing on', 50, 784), lspan('1. numbered item', 50, 768)];
+  const p = tl.mergeParagraphs(listed, 11);
+  check('mergeParagraphs list markers never merge', p.length === 3 && p[0].kind === 'list' && p[1].kind === 'body' && p[2].kind === 'list', JSON.stringify(p.map((x) => `${x.kind}:${x.text}`)));
+}
+{
+  const heads = [lspan('Heading one', 50, 800, 20), lspan('Heading two', 50, 780, 16), lspan('Heading three', 50, 760, 13.5), lspan('Body size text', 50, 744, 11.5)];
+  const p = tl.mergeParagraphs(heads, 11);
+  const lv = p.map((x) => x.level);
+  check('mergeParagraphs heading levels by size ratio', JSON.stringify(lv) === '[1,2,3,0]', JSON.stringify(lv));
+}
+{
+  const long = lspan('L'.repeat(300), 50, 800, 16);
+  const p = tl.mergeParagraphs([long], 11);
+  check('mergeParagraphs keeps 300-char large text as body', p.length === 1 && p[0].kind === 'body' && p[0].level === 0, JSON.stringify(p[0]?.kind));
+}
+{
+  const hyphen = [lspan('it was a docu-', 50, 800), lspan('ment of record.', 50, 784)];
+  const p = tl.mergeParagraphs(hyphen, 11);
+  check('mergeParagraphs dehyphenates across lines', p.length === 1 && p[0].text === 'it was a document of record.', JSON.stringify(p));
+}
+{
+  const carry = [lspan('Page one ends mid-thought', 50, 800), lspan('page two resumes it here', 50, 810, 11, 2)];
+  const p = tl.mergeParagraphs(carry, 11);
+  check('mergeParagraphs carries open body across pages', p.length === 1 && p[0].text === 'Page one ends mid-thought page two resumes it here', JSON.stringify(p));
+}
+
+// 22. textLayout — column anchors
+check('columnAnchors clusters within 6pt', JSON.stringify(tl.columnAnchors([lspan('a', 20, 0), lspan('b', 24, 0), lspan('c', 220, 0), lspan('d', 424, 0), lspan('e', 420, 0)])) === '[22,220,422]', JSON.stringify(tl.columnAnchors([lspan('a', 20, 0), lspan('b', 24, 0), lspan('c', 220, 0), lspan('d', 424, 0), lspan('e', 420, 0)])));
+check('columnAnchors empty → []', tl.columnAnchors([]).length === 0);
+{
+  // two-column guard: narrow lines in two x-clusters → left column first
+  const col = (x, ys) => ys.map((y, i) => ({ text: `L${i}`, x, baselineY: y, fontSize: 11, width: 100, page: 1 }));
+  const twoCol = [...col(50, [800, 780, 760]), ...col(350, [790, 770, 750])];
+  const ordered = tl.orderLines(twoCol, 595);
+  check('orderLines column guard emits left column first', ordered.slice(0, 3).every((l) => l.x === 50) && ordered.slice(3).every((l) => l.x === 350), JSON.stringify(ordered.map((l) => l.x)));
+  const wide = [...col(50, [800, 780, 760]), { text: 'W'.repeat(400), x: 50, baselineY: 700, fontSize: 11, width: 500, page: 1 }];
+  check('orderLines skips column guard when a line is wide', tl.orderLines(wide, 595).length === wide.length, 'ok');
+}
+
 console.log(out.join('\n'));
 console.log(`\n${out.filter((l) => l.startsWith('PASS')).length}/${out.length} passed`);
