@@ -4,6 +4,16 @@ import { useEffect } from 'react';
 
 type SlotEnvKey = 'HEADER' | 'INCONTENT' | 'FOOTER' | 'SIDEBAR';
 
+// Static member accesses ONLY — Next.js inlines process.env.NEXT_PUBLIC_* at
+// build time and a computed lookup (process.env[`..._${key}`]) silently stays
+// undefined in the browser bundle.
+const SLOT_BY_KEY: Record<SlotEnvKey, string | undefined> = {
+  HEADER: process.env.NEXT_PUBLIC_ADSENSE_SLOT_HEADER,
+  INCONTENT: process.env.NEXT_PUBLIC_ADSENSE_SLOT_INCONTENT,
+  FOOTER: process.env.NEXT_PUBLIC_ADSENSE_SLOT_FOOTER,
+  SIDEBAR: process.env.NEXT_PUBLIC_ADSENSE_SLOT_SIDEBAR,
+};
+
 interface AdSlotProps {
   slotEnvKey: SlotEnvKey;
   format?: 'auto' | 'horizontal' | 'rectangle';
@@ -20,7 +30,7 @@ interface AdSlotProps {
  */
 export function AdSlot({ slotEnvKey, format = 'auto', minHeight, className = '' }: AdSlotProps) {
   const client = process.env.NEXT_PUBLIC_ADSENSE_CLIENT;
-  const slot = process.env[`NEXT_PUBLIC_ADSENSE_SLOT_${slotEnvKey}`];
+  const slot = SLOT_BY_KEY[slotEnvKey];
 
   useEffect(() => {
     if (!client || !slot) return;
