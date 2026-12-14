@@ -125,7 +125,10 @@ export function EditorToolbar({
   voice,
 }: EditorToolbarProps) {
   return (
-    <div className="flex flex-wrap items-center gap-1 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
+    // relative + z keeps the dropdowns above the scrollable page area — iOS
+    // Safari paints composited overflow-auto siblings over positioned menus
+    // that don't sit in their own stacking context
+    <div className="relative z-30 flex flex-wrap items-center gap-1 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
       <button type="button" onClick={() => { setTool('move'); setStroke(null); }} className={toolBtn(tool === 'move' && !placingId)} title="Select and move items">
         <Move className="h-5 w-5" aria-hidden="true" />
         Move

@@ -58,7 +58,7 @@ export function ToolbarMenu({ label, icon, title, disabled, items }: {
         </span>
       </button>
       {open && (
-        <div className="absolute left-0 top-full z-30 mt-1 w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
+        <div className="absolute left-0 top-full z-40 mt-1 w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
           {items.map((item, i) =>
             item.divider ? (
               <div key={i} className="my-1 h-px bg-slate-200" />

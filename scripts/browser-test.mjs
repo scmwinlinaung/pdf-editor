@@ -637,6 +637,29 @@ if (!process.env.SKIP_TTS_E2E) {
   check('tablet: no horizontal overflow', overflows.length === 0, overflows.join(' · ') || 'all clean (screenshots in /tmp)');
 }
 
+// --- Test 13b: iPhone — editor toolbar dropdown must not be covered by the page area ---
+// (iOS Safari paints composited overflow-auto siblings over positioned menus
+// without their own stacking context; this pins the fix)
+{
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${BASE}/edit-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
+  await page.getByRole('button', { name: 'Convert' }).click();
+  const panel = page.locator('div.absolute.left-0.top-full');
+  await panel.waitFor({ timeout: 15000 });
+  const verdict = await page.evaluate(() => {
+    const menu = document.querySelector('div.absolute.left-0.top-full');
+    if (!menu) return 'menu missing';
+    const r = menu.getBoundingClientRect();
+    const top = document.elementFromPoint(r.left + r.width / 2, Math.min(r.top + 12, window.innerHeight - 1));
+    return top && menu.contains(top) ? 'on-top' : `covered-by:${top?.className?.slice?.(0, 60) ?? top?.tagName}`;
+  });
+  check('iphone: toolbar dropdown not covered by page area', verdict === 'on-top', verdict);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.close();
+}
+
 // --- Test 14: speech-to-pdf — real Whisper transcription of the TTS fixture ---
 if (await stat('/tmp/test-tts.mp3').then(() => true).catch(() => false)) {
   const page = await context.newPage();
