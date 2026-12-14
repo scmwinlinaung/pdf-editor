@@ -267,6 +267,50 @@ export const TOOLS: ToolConfig[] = [
     related: ['ocr-pdf', 'split-pdf', 'pdf-to-jpg'],
   },
   {
+    slug: 'speech-to-pdf',
+    name: 'Speech to PDF',
+    h1: 'Turn speech into a PDF document',
+    tagline: 'Record your voice or upload audio — get a tidy transcript PDF, generated on your device.',
+    metaDescription:
+      'Transcribe audio to text and download a PDF — free and private. Record your voice or upload MP3/WAV; speech recognition runs entirely in your browser.',
+    icon: 'mic',
+    category: 'convert',
+    accept: 'audio/*',
+    extensions: ['.mp3', '.wav', '.m4a', '.ogg', '.webm', '.flac', '.aac', '.opus'],
+    minFiles: 1,
+    maxFiles: 1,
+    maxFileMb: 50,
+    reorderable: false,
+    faqs: [
+      {
+        q: 'Is my recording uploaded anywhere?',
+        a: 'No. Speech recognition runs entirely inside your browser on an open-source model served by this site. Your audio and the transcript never leave your device.',
+      },
+      {
+        q: 'Which languages can it recognize?',
+        a: 'It auto-detects from a dozen languages, with English the most accurate. Chinese, Hindi, Japanese and others work reasonably; Burmese is experimental at this model size.',
+      },
+      {
+        q: 'Why does the first transcription take longer?',
+        a: 'The first run downloads the recognition model once (about 40 MB) from this site and caches it in your browser. After that it starts immediately — and even works offline.',
+      },
+      {
+        q: 'How accurate is the transcription?',
+        a: 'Clear, close-microphone speech transcribes very well. Background noise, distant speakers, and heavy accents reduce accuracy — the text file makes spot-checking easy.',
+      },
+      {
+        q: 'How long can my recording be?',
+        a: 'Up to one hour of audio per conversion. Longer recordings work best when split — processing speed is roughly real-time on most devices.',
+      },
+    ],
+    howTo: [
+      'Record your voice below or select an audio file.',
+      'Pick the language (or leave auto-detect on).',
+      'Click Transcribe and download the transcript PDF.',
+    ],
+    related: ['pdf-to-speech', 'ocr-pdf', 'page-numbers'],
+  },
+  {
     slug: 'jpg-to-pdf',
     name: 'JPG to PDF',
     h1: 'Convert JPG images to PDF',

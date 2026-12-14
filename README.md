@@ -5,10 +5,10 @@ never uploaded, stored, or seen by any server. Monetized with Google AdSense.
 
 **Edit and master your PDFs — easily, quickly, securely.**
 
-## Tools (14)
+## Tools (15)
 
 Merge · Split · Organize pages · Compress · PDF→JPG/PNG · JPG/PNG→PDF ·
-OCR (scanned → searchable) · PDF→Speech (MP3, in-browser AI voices) ·
+OCR (scanned → searchable) · PDF→Speech (MP3, in-browser AI voices) · Speech→PDF (Whisper transcript) ·
 Protect (password) · Unlock (remove known password) · Sign · Edit (text &
 images) · Watermark · Page numbers
 

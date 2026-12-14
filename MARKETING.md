@@ -1,7 +1,7 @@
 # Marketing content — pdfeditor.asia
 
 Copy/paste-ready posts for Facebook groups, Telegram, and other channels.
-Site: **https://pdfeditor.asia** — free, 14 tools, everything runs in the browser.
+Site: **https://pdfeditor.asia** — free, 15 tools, everything runs in the browser.
 
 ---
 
@@ -18,11 +18,12 @@ Most "free" PDF sites upload your documents to their servers. This one doesn't �
 ✅ Private by design — safe even for contracts, IDs, and financial documents
 ✅ Works on phone and desktop
 
-**14 tools included:**
+**15 tools included:**
 • Merge, Split & Organize pages
 • Compress (up to 90% smaller)
 • PDF ↔ JPG conversion
 • PDF → Speech: AI voices read your documents aloud (MP3) — 100% in-browser
+• Speech → PDF: transcribe voice recordings or audio files into text documents — 100% in-browser
 • **OCR — make scanned PDFs searchable** (runs in your browser!)
 • Edit PDF — add text & images, edit existing text, replace/cover images, draw with the pencil, zoom & search
 • eSign — draw or type your signature
@@ -42,7 +43,7 @@ Feedback very welcome — tell me which tool you need most and I'll build it nex
 ## 2. Short post (quick share / Telegram) — English
 
 Free PDF tools that never upload your files 📄✨
-Merge · Split · Compress · OCR · Edit · Sign · Protect · PDF→Speech — 14 tools, all inside your browser.
+Merge · Split · Compress · OCR · Edit · Sign · Protect · PDF↔Speech (AI voices + Whisper transcript) — 15 tools, all inside your browser.
 No signup. No limits. 100% free.
 👉 https://pdfeditor.asia
 

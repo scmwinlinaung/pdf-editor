@@ -34,6 +34,7 @@ const tools = {
   'watermark-pdf': ['Watermark PDF', 'Stamp text across your pages'],
   'page-numbers': ['Page Numbers', 'Custom format, position and range'],
   'pdf-to-speech': ['PDF to Speech', 'Turn PDF text into spoken MP3 audio'],
+  'speech-to-pdf': ['Speech to PDF', 'Transcribe voice recordings into documents'],
 };
 
 await mkdir('public/og', { recursive: true });

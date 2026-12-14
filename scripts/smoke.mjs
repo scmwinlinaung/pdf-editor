@@ -328,5 +328,30 @@ check(
   numPhonemes,
 );
 
+// 18. transcript → PDF layout (pure wrap + real PDF build)
+const transcript = await import('../src/lib/asr/transcript.ts');
+const measure = (s) => s.length * 5; // 5px per char → 40-char lines at maxWidth 200
+const wrapped = transcript.wrapText(
+  'The quick brown fox jumps over the lazy dog.\n\nSecond paragraph here.',
+  measure,
+  200,
+);
+check(
+  'wrapText wraps and keeps paragraph gap',
+  wrapped[0] === 'The quick brown fox jumps over the lazy' && wrapped.at(-1) === 'Second paragraph here.' && wrapped.includes(''),
+  JSON.stringify(wrapped),
+);
+const longWord = transcript.wrapText('supercalifragilistic', measure, 50);
+check('wrapText keeps overlong single words', longWord.length === 1 && longWord[0] === 'supercalifragilistic', JSON.stringify(longWord));
+const tPdf = await transcript.buildTranscriptPdf({
+  title: 'Voice note',
+  meta: 'Transcribed on your device · 1 min recording · just now',
+  text: 'Hello there. This is a transcription test with a few lines of text to lay out across the page.',
+});
+const tDoc = await PDFDocument.load(tPdf);
+check('buildTranscriptPdf produces A4 pages', tDoc.getPageCount() >= 1 && Math.round(tDoc.getPage(0).getWidth()) === 595, `pages=${tDoc.getPageCount()}`);
+const tAssets = await tDoc.getPage(0).extractContents();
+check('transcript pdf carries the text', tAssets.some((a) => a.kind === 'text' && (a.getText?.() ?? '').includes('transcription test')));
+
 console.log(out.join('\n'));
 console.log(`\n${out.filter((l) => l.startsWith('PASS')).length}/${out.length} passed`);

@@ -2,7 +2,7 @@
 // Verifies the real client pipeline: dropzone → processing → download.
 import { chromium } from 'playwright';
 import { PDFDocument, StandardFonts, rgb } from '@cantoo/pdf-lib';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import sharp from 'sharp';
 
 const BASE = 'http://localhost:4173';
@@ -19,6 +19,30 @@ async function makePdf(pages, name) {
 await writeFile('/tmp/test-a.pdf', await makePdf(3, 'Alpha'));
 await writeFile('/tmp/test-b.pdf', await makePdf(2, 'Beta'));
 await writeFile('/tmp/test-tts.pdf', await makePdf(1, 'Hello there.'));
+
+// 0.2 s sine-wave wav — trips the "too short to transcribe" guard deterministically
+function makeWav(seconds, freq = 440) {
+  const rate = 16000;
+  const n = Math.floor(rate * seconds);
+  const buf = Buffer.alloc(44 + n * 2);
+  buf.write('RIFF', 0);
+  buf.writeUInt32LE(36 + n * 2, 4);
+  buf.write('WAVEfmt ', 8);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20); // PCM
+  buf.writeUInt16LE(1, 22); // mono
+  buf.writeUInt32LE(rate, 24);
+  buf.writeUInt32LE(rate * 2, 28);
+  buf.writeUInt16LE(2, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write('data', 36);
+  buf.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) {
+    buf.writeInt16LE(Math.round(Math.sin((2 * Math.PI * freq * i) / rate) * 12000), 44 + i * 2);
+  }
+  return buf;
+}
+await writeFile('/tmp/test-short.wav', makeWav(0.2));
 
 // sample with an embedded image for the Edit Images flow (1px PNG scaled up)
 const PNG_1PX = Buffer.from(
@@ -61,7 +85,10 @@ function check(label, cond, extra = '') {
   if (!cond) process.exitCode = 1;
 }
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({
+  // fake mic (synthetic tone) for the speech-to-pdf recorder test — harmless elsewhere
+  args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-capture'],
+});
 const context = await browser.newContext({ acceptDownloads: true });
 // pre-accept consent so the banner doesn't overlay tool interactions
 // (the banner itself is tested separately at the end)
@@ -560,6 +587,8 @@ if (!process.env.SKIP_TTS_E2E) {
   await page.locator('li', { hasText: 'test-tts.mp3' }).getByRole('button', { name: 'Download' }).click();
   const mp3 = await mp3Dl;
   check('tts: mp3 filename', /\.mp3$/.test(mp3.suggestedFilename()), mp3.suggestedFilename());
+  // keep the generated speech — it becomes the ASR fixture for Test 14
+  await writeFile('/tmp/test-tts.mp3', await readFile(await mp3.path()));
   const head = Buffer.from(await readFile(await mp3.path())).subarray(0, 3);
   const isMp3 = head[0] === 0xff || head.toString('latin1') === 'ID3';
   check('tts: valid MP3 bytes', isMp3, `first bytes: ${head.toString('hex')}`);
@@ -605,6 +634,57 @@ if (!process.env.SKIP_TTS_E2E) {
     await page.close();
   }
   check('tablet: no horizontal overflow', overflows.length === 0, overflows.join(' · ') || 'all clean (screenshots in /tmp)');
+}
+
+// --- Test 14: speech-to-pdf — real Whisper transcription of the TTS fixture ---
+if (await stat('/tmp/test-tts.mp3').then(() => true).catch(() => false)) {
+  const page = await context.newPage();
+  const outbound = [];
+  const AD_HOSTS = /googlesyndication\.com|doubleclick\.net|adtrafficquality\.google|(^|\.)google\.com$|googleapis\.com|gstatic\.com/;
+  page.on('request', (req) => {
+    const url = new URL(req.url());
+    if (url.origin !== BASE && !AD_HOSTS.test(url.hostname)) outbound.push(url.origin);
+  });
+  await page.goto(`${BASE}/speech-to-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-tts.mp3');
+  await page.getByRole('button', { name: 'Transcribe' }).click();
+  await page.getByText('Done!').waitFor({ timeout: 300000 });
+  const txtDl = page.waitForEvent('download');
+  await page.locator('li', { hasText: 'test-tts-transcript.txt' }).getByRole('button', { name: 'Download' }).click();
+  const dl = await txtDl;
+  const txt = await readFile(await dl.path(), 'utf8');
+  // whisper-tiny on a clear "Hello there." — accept loose matches
+  check('asr: transcript mentions the spoken words', /hello|there|hi/i.test(txt), txt.slice(0, 60));
+  check('asr: transcript pdf listed', await page.locator('li', { hasText: 'test-tts-transcript.pdf' }).isVisible());
+  check('asr: no CDN requests (model is self-hosted)', outbound.length === 0, outbound.join(', ') || 'same-origin only');
+  await page.close();
+} else {
+  console.log('/tmp/test-tts.mp3 missing (Test 11 skipped?) — skipping ASR positive test');
+}
+
+// --- Test 15: too-short audio → friendly guard, no model load ---
+{
+  const page = await context.newPage();
+  await page.goto(`${BASE}/speech-to-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-short.wav');
+  await page.getByRole('button', { name: 'Transcribe' }).click();
+  await page.getByText(/too short to transcribe/, { exact: false }).waitFor({ timeout: 30000 });
+  check('asr: short audio rejected with guidance', true);
+  await page.close();
+}
+
+// --- Test 16: fake-mic recorder — record, stop, stage as input ---
+{
+  const page = await context.newPage();
+  await page.goto(`${BASE}/speech-to-pdf/`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'Start recording' }).click();
+  await page.getByText(/0:0\d/, { exact: false }).waitFor({ timeout: 15000 }); // timer ticking
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await page.locator('audio[controls]').first().waitFor({ timeout: 15000 }); // recorded preview
+  await page.getByRole('button', { name: 'Transcribe this recording' }).click();
+  await page.locator('li', { hasText: 'voice-note' }).waitFor({ timeout: 15000 });
+  check('recorder: mic capture stages the recording', true);
+  await page.close();
 }
 
 await browser.close();

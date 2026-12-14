@@ -34,6 +34,9 @@ function configureSameOriginEnv(): void {
   if (wasm) {
     wasm.wasmPaths = WASM_PATH;
     wasm.numThreads = 1; // no COOP/COEP on static hosts → single thread
+    wasm.proxy = true; // run session init + inference in a worker — without this
+    // the 92 MB model parse blocks the main thread and browsers show
+    // "Page Unresponsive" (seen in the wild on first run)
   }
   envConfigured = true;
 }
@@ -88,6 +91,10 @@ export async function getKokoroEngine(
           frac: Math.min(loaded / Math.max(total, 1), 1),
           label: `Downloading voice model — one time, then cached in your browser`,
         });
+      } else if (data.status === 'done' || data.status === 'initiate') {
+        // bytes for this file complete — session init happens next (in the
+        // ORT worker, so the page stays responsive meanwhile)
+        onProgress?.({ frac: 1, label: 'Preparing speech engine…' });
       }
     };
     basePromise = Promise.all([
