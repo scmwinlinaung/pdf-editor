@@ -14,6 +14,7 @@ import {
   Image as ImageIcon,
   Images,
   Lock,
+  Mic,
   LockOpen,
   MoreHorizontal,
   Move,
@@ -36,8 +37,16 @@ import { Button } from '@/components/ui';
 
 export type EditorTool = 'move' | 'edittext' | 'editimages' | 'draw';
 
-const ZOOM_MIN = 0.5;
-const ZOOM_MAX = 2.5;
+export const ZOOM_MIN = 0.5;
+export const ZOOM_MAX = 2.5;
+
+export interface VoiceToolbarApi {
+  supported: boolean;
+  recording: boolean;
+  /** model loading / transcribing — button is disabled while busy */
+  busy: boolean;
+  onToggle: () => void;
+}
 
 interface EditorToolbarProps {
   mode: 'sign' | 'edit';
@@ -74,6 +83,7 @@ interface EditorToolbarProps {
   onDone?: () => void;
   doneDisabled?: boolean;
   doneLabel?: string;
+  voice?: VoiceToolbarApi;
 }
 
 /** pdfmaster-parity editor toolbar: tools, history, handoff menus, zoom, page nav. */
@@ -112,6 +122,7 @@ export function EditorToolbar({
   onDone,
   doneDisabled,
   doneLabel = 'Done',
+  voice,
 }: EditorToolbarProps) {
   return (
     <div className="flex flex-wrap items-center gap-1 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
@@ -266,6 +277,19 @@ export function EditorToolbar({
         <Search className="h-5 w-5" aria-hidden="true" />
         Search
       </button>
+      {voice && voice.supported && (
+        <button
+          type="button"
+          onClick={voice.onToggle}
+          aria-pressed={voice.recording}
+          className={`${toolBtn(voice.recording)} ${voice.busy ? 'disabled:text-slate-300' : ''}`}
+          disabled={voice.busy}
+          title={voice.recording ? 'Stop and run the command' : 'Say a command — click, speak, click again'}
+        >
+          <Mic className="h-5 w-5" aria-hidden="true" />
+          Voice
+        </button>
+      )}
 
       {/* zoom */}
       <div className="flex items-center gap-0.5">

@@ -585,5 +585,65 @@ check(
   check('sheet-per-page emits two named sheets', workbook2.includes('name="Page 1"') && workbook2.includes('name="Page 2"'), workbook2.slice(-200));
 }
 
+// 32. voice command grammar (pure)
+const voice = await import('../src/lib/voice/commands.ts');
+{
+  const cases = [
+    ['go to page 3', 'go-to-page', 3],
+    ['jump to page twelve', 'go-to-page', 12],
+    ['Please go to page 7.', 'go-to-page', 7], // normalization: filler + punctuation
+    ['next page', 'next-page'],
+    ['go to next page', 'next-page'],
+    ['previous page', 'prev-page'],
+    ['go back a page', 'prev-page'],
+    ['zoom in', 'zoom-in'],
+    ['zoom out', 'zoom-out'],
+    ['reset zoom', 'zoom-reset'],
+    ['zoom to normal', 'zoom-reset'],
+    ['undo that', 'undo'],
+    ['redo it', 'redo'],
+    ['again', 'redo'],
+    ['add text', 'add-text'],
+    ['add text hello world', 'add-text-saying'],
+    ['add text saying Invoice total', 'add-text-saying'],
+    ['search for invoice', 'search-for'],
+    ['search the document for total due', 'search-for'],
+    ['close search', 'close-search'],
+    ['delete this', 'delete-selected'],
+    ['remove the selection', 'delete-selected'],
+    ['download', 'download'],
+    ['save', 'download'],
+    ['help', 'help'],
+    ['what can you do', 'help'],
+    ['show commands', 'help'],
+  ];
+  const bad = cases.filter(([phrase, id]) => {
+    const m = voice.parseVoiceCommand(phrase);
+    return !m || m.id !== id;
+  });
+  check(`parseVoiceCommand matches all ${cases.length} canonical phrases`, bad.length === 0, JSON.stringify(bad));
+}
+{
+  const m = voice.parseVoiceCommand('add text hello world');
+  check('add-text-saying priority over add-text + args', m.id === 'add-text-saying' && m.args.text === 'hello world', JSON.stringify(m));
+  const n = voice.parseVoiceCommand('jump to page twelve');
+  check('number words resolve in go-to-page', n.id === 'go-to-page' && n.args.page === 12, JSON.stringify(n));
+  const q = voice.parseVoiceCommand('search for  Total Due !');
+  check('search query normalized (lowercased, punctuation stripped)', q.args.query === 'total due', q.args.query);
+  check('unknown phrase → null', voice.parseVoiceCommand('make me a sandwich') === null);
+  check('go to page banana → null', voice.parseVoiceCommand('go to page banana') === null);
+  check('empty transcript → null', voice.parseVoiceCommand('   ') === null);
+}
+{
+  const ok = voice.resolveFeedback('zoom in', { id: 'zoom-in', args: {}, transcript: 'zoom in' }, 'Zoomed to 125%');
+  const noAction = voice.resolveFeedback('zoom in', { id: 'zoom-in', args: {}, transcript: 'zoom in' }, null);
+  const unknown = voice.resolveFeedback('gibberish stuff', null, null);
+  check(
+    'resolveFeedback messages per outcome',
+    ok === '→ Zoomed to 125%' && /couldn't do that/.test(noAction) && /not a command I know/.test(unknown),
+    `${ok} | ${noAction} | ${unknown}`,
+  );
+}
+
 console.log(out.join('\n'));
 console.log(`\n${out.filter((l) => l.startsWith('PASS')).length}/${out.length} passed`);

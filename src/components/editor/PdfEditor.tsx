@@ -9,13 +9,16 @@ import type { ImageSpan } from '@/lib/tools/imageSpans';
 import { cropImage, flipImage, loadImage, rotateImage, sampleCoverColor } from '@/lib/tools/imageTransforms';
 import { SignaturePad } from './SignaturePad';
 import { inkBBox, inkSegmentPoints } from './inkGeometry';
-import { EditorToolbar } from './toolbar/EditorToolbar';
+import { EditorToolbar, ZOOM_MIN, ZOOM_MAX } from './toolbar/EditorToolbar';
 import { ItemPanels } from './panels/ItemPanels';
 import { usePdfDocument, MAX_THUMBS } from './hooks/usePdfDocument';
 import { usePageRender } from './hooks/usePageRender';
 import { useEditorTextSpans, type TextSpan } from './hooks/useEditorTextSpans';
 import { useDocumentSearch } from './hooks/useDocumentSearch';
 import { useImageSpans } from './hooks/useImageSpans';
+import { useVoiceAssistant } from './voice/useVoiceAssistant';
+import { VoicePanel } from './voice/VoicePanel';
+import type { VoiceCommandMatch } from '@/lib/voice/commands';
 
 interface PdfEditorProps {
   file: File;
@@ -433,6 +436,26 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
     setEditingId(item.id);
   }
 
+  /** Voice variant of addText — arrives with its content, opens inline like the toolbar flow. */
+  function addTextSaying(text: string) {
+    const at = visibleCenterFrac();
+    const item: EditorItem = {
+      id: nextId(),
+      type: 'text',
+      pageIndex: pageIdx,
+      xFrac: at.xFrac,
+      yFrac: at.yFrac,
+      text,
+      fontSizeFrac: 0.03,
+      color: '#111827',
+      wFrac: 0.4,
+    };
+    commit([...items, item]);
+    setSelectedId(item.id);
+    setPlacingId(null);
+    setEditingId(item.id);
+  }
+
   function addWhiteOut() {
     const item: EditorItem = {
       id: nextId(),
@@ -771,6 +794,83 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
 
   const selected = items.find((it) => it.id === selectedId) ?? null;
 
+  /** Voice-command dispatch — returns a feedback message, or null when the
+   * action couldn't run (unknown context, out-of-range page, nothing selected). */
+  function voiceDispatch(match: VoiceCommandMatch): string | null {
+    switch (match.id) {
+      case 'go-to-page': {
+        const page = Number(match.args.page);
+        if (!numPages || page < 1 || page > numPages) return null;
+        setPageIdx(page - 1);
+        return `Page ${page}`;
+      }
+      case 'next-page': {
+        if (!numPages) return null;
+        const next = Math.min(pageIdx + 1, numPages - 1);
+        setPageIdx(next);
+        return `Page ${next + 1}`;
+      }
+      case 'prev-page': {
+        const prev = Math.max(pageIdx - 1, 0);
+        setPageIdx(prev);
+        return `Page ${prev + 1}`;
+      }
+      case 'zoom-in': {
+        const z = Math.min(ZOOM_MAX, zoom + 0.25);
+        setZoom(z);
+        return `Zoomed to ${Math.round(z * 100)}%`;
+      }
+      case 'zoom-out': {
+        const z = Math.max(ZOOM_MIN, zoom - 0.25);
+        setZoom(z);
+        return `Zoomed to ${Math.round(z * 100)}%`;
+      }
+      case 'zoom-reset':
+        setZoom(1);
+        return 'Zoom reset';
+      case 'undo':
+        undo();
+        return 'Undone';
+      case 'redo':
+        redo();
+        return 'Redone';
+      case 'add-text-saying':
+        addTextSaying(String(match.args.text));
+        return `Added text "${match.args.text}"`;
+      case 'add-text':
+        addText();
+        return 'Text box added';
+      case 'search-for':
+        setSearchOpen(true);
+        setSearchQuery(String(match.args.query));
+        return `Searching for "${match.args.query}"`;
+      case 'close-search':
+        closeSearch();
+        return 'Search closed';
+      case 'delete-selected':
+        if (!selectedId) return null;
+        removeItem(selectedId);
+        return 'Removed the selected item';
+      case 'download':
+        if (!onDone) return null;
+        onDone();
+        return 'Preparing your download…';
+      case 'help':
+        voice.setHelpOpen(true);
+        return 'Showing the command list';
+      default:
+        return null;
+    }
+  }
+
+  const voice = useVoiceAssistant(voiceDispatch);
+  const voiceApi = {
+    supported: voice.supported,
+    recording: voice.state === 'recording',
+    busy: voice.state === 'loading-model' || voice.state === 'transcribing' || voice.state === 'requesting-mic',
+    onToggle: voice.toggle,
+  };
+
   if (loadError) {
     return <p className="rounded-xl bg-red-50 p-4 text-sm text-red-700">{loadError}</p>;
   }
@@ -812,7 +912,11 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
         onDone={onDone}
         doneDisabled={doneDisabled}
         doneLabel={doneLabel}
+        voice={voiceApi}
       />
+
+      {/* Voice assistant */}
+      <VoicePanel voice={voice} />
 
       {/* Search bar */}
       {searchOpen && (
