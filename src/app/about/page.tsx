@@ -34,8 +34,8 @@ export default function AboutPage() {
         <h2>What you can do here</h2>
         <p>
           {TOOLS.length} free tools covering the whole life of a PDF: merge, split, and organize
-          pages; compress large files; convert between PDF and images; add or remove passwords;
-          sign documents; edit text and images; add watermarks and page numbers.
+          pages; compress large files; convert PDFs to Word, Excel, or images and back; add or
+          remove passwords; sign documents; edit text and images; add watermarks and page numbers.
         </p>
 
         <h2>Our promises</h2>

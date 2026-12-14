@@ -8,6 +8,10 @@ export const metadata: Metadata = {
   title: `${SITE.name} — Free & Secure Online PDF Tools`,
   description: SITE.description,
   keywords: [
+    '100% free pdf editor',
+    'free pdf editor',
+    'private pdf editor',
+    'ai powered pdf editor',
     'free pdf tools',
     'online pdf editor',
     'secure pdf editing',
@@ -16,6 +20,8 @@ export const metadata: Metadata = {
     'voice to pdf',
     'pdf to speech',
     'speech to pdf',
+    'pdf to word',
+    'pdf to excel',
     'merge pdf',
     'compress pdf',
     'ocr pdf',
@@ -45,7 +51,7 @@ export default function Page() {
     name: SITE.name,
     url: `${SITE.url}/`,
     description: SITE.description,
-    keywords: 'free pdf tools, secure pdf editing, pdf to voice, voice to pdf, online pdf editor',
+    keywords: '100% free pdf editor, private pdf editor, ai powered pdf editor, secure pdf editing, pdf to word, pdf to excel, pdf to voice, voice to pdf, online pdf editor',
   };
   const orgJsonLd = {
     '@context': 'https://schema.org',

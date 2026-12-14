@@ -25,6 +25,8 @@ const tools = {
   'organize-pdf': ['Organize PDF', 'Reorder, rotate and delete pages'],
   'compress-pdf': ['Compress PDF', 'Shrink file size, keep quality'],
   'pdf-to-jpg': ['PDF to JPG', 'Turn every page into an image'],
+  'pdf-to-word': ['PDF to Word', 'Editable DOCX from any text PDF'],
+  'pdf-to-excel': ['PDF to Excel', 'Tables and rows into a clean XLSX'],
   'jpg-to-pdf': ['JPG to PDF', 'Combine images into one PDF'],
   'ocr-pdf': ['OCR PDF', 'Make scanned PDFs searchable'],
   'protect-pdf': ['Protect PDF', 'Secure your PDF with AES-256 — free'],

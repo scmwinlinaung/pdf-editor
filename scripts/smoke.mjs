@@ -645,5 +645,53 @@ const voice = await import('../src/lib/voice/commands.ts');
   );
 }
 
+// 30. registry integrity — every tool resolves, cross-links and icons exist
+{
+  const { TOOLS, getTool } = await import('../src/lib/tools.ts');
+  const { ICONS } = await import('../src/components/layout/ToolIcon.tsx');
+  const slugs = TOOLS.map((t) => t.slug);
+  const uniq = new Set(slugs);
+  const brokenRelated = TOOLS.flatMap((t) => t.related.filter((r) => !getTool(r)).map((r) => `${t.slug}→${r}`));
+  const badIcons = TOOLS.filter((t) => !ICONS[t.icon]).map((t) => t.slug);
+  const badFaqs = TOOLS.filter((t) => t.faqs.length < 4 || t.faqs.length > 6 || t.howTo.length !== 3).map((t) => t.slug);
+  check(
+    `registry integrity (${TOOLS.length} tools, unique slugs, related+icons+faq/howTo shapes)`,
+    slugs.length === 17 && uniq.size === slugs.length && brokenRelated.length === 0 && badIcons.length === 0 && badFaqs.length === 0,
+    JSON.stringify({ brokenRelated, badIcons, badFaqs }),
+  );
+  const word = getTool('pdf-to-word');
+  const excel = getTool('pdf-to-excel');
+  check(
+    'new convert tools registered with expected shapes',
+    word?.category === 'convert' && excel?.category === 'convert' && word?.extensions[0] === '.pdf' && excel?.extensions[0] === '.pdf',
+    `${word?.slug}, ${excel?.slug}`,
+  );
+  const ttsTool = getTool('pdf-to-speech');
+  check('pdf-to-speech accepts .txt', ttsTool?.extensions.includes('.txt') && ttsTool?.accept.includes('.txt'), ttsTool?.accept);
+}
+
+// 31. OG images exist on disk for every tool slug
+{
+  const { TOOLS } = await import('../src/lib/tools.ts');
+  const { existsSync } = await import('node:fs');
+  const missing = TOOLS.filter((t) => !existsSync(`public/og/${t.slug}.png`)).map((t) => t.slug);
+  check('OG image on disk for every tool', missing.length === 0, JSON.stringify(missing));
+}
+
+// 33. pdf-to-speech reads .txt uploads directly (no pdf-lib path)
+{
+  const t = await import('../src/lib/tools/pdfToSpeech.ts');
+  const txtFile = new File([new TextEncoder().encode('Hello spoken words.\nSecond line.')], 'notes.txt', { type: 'text/plain' });
+  const { pageTexts, scannedPages } = await t.readSpeechSource(txtFile, noop, signal);
+  check(
+    'readSpeechSource decodes .txt content',
+    pageTexts.length === 1 && pageTexts[0].includes('Hello spoken words.') && scannedPages === 0,
+    JSON.stringify(pageTexts),
+  );
+  const emptyTxt = new File([new TextEncoder().encode('   ')], 'empty.txt', { type: 'text/plain' });
+  const emptyErr = await t.readSpeechSource(emptyTxt, noop, signal).catch((e) => e);
+  check('readSpeechSource rejects empty .txt', emptyErr instanceof Error && /empty/.test(emptyErr.message), emptyErr.message);
+}
+
 console.log(out.join('\n'));
 console.log(`\n${out.filter((l) => l.startsWith('PASS')).length}/${out.length} passed`);

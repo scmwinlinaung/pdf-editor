@@ -1,7 +1,7 @@
 # Marketing content — pdfeditor.asia
 
 Copy/paste-ready posts for Facebook groups, Telegram, and other channels.
-Site: **https://pdfeditor.asia** — free, 15 tools, everything runs in the browser.
+Site: **https://pdfeditor.asia** — free, 17 tools, everything runs in the browser.
 
 ---
 
@@ -18,14 +18,15 @@ Most "free" PDF sites upload your documents to their servers. This one doesn't �
 ✅ Private by design — safe even for contracts, IDs, and financial documents
 ✅ Works on phone and desktop
 
-**15 tools included:**
+**17 tools included:**
 • Merge, Split & Organize pages
 • Compress (up to 90% smaller)
 • PDF ↔ JPG conversion
+• **PDF → Word & PDF → Excel** — editable DOCX and clean XLSX spreadsheets, built in your browser
 • PDF → Speech: AI voices read your documents aloud (MP3) — 100% in-browser
 • Speech → PDF: transcribe voice recordings or audio files into text documents — 100% in-browser
 • **OCR — make scanned PDFs searchable** (runs in your browser!)
-• Edit PDF — add text & images, edit existing text, replace/cover images, draw with the pencil, zoom & search
+• Edit PDF — add text & images, edit existing text, replace/cover images, draw with the pencil, zoom & search, plus a **voice assistant** (say "next page", "zoom in", "add text …")
 • eSign — draw or type your signature
 • Watermark with live preview
 • Password protect / remove password
@@ -43,7 +44,7 @@ Feedback very welcome — tell me which tool you need most and I'll build it nex
 ## 2. Short post (quick share / Telegram) — English
 
 Free PDF tools that never upload your files 📄✨
-Merge · Split · Compress · OCR · Edit · Sign · Protect · PDF↔Speech (AI voices + Whisper transcript) — 15 tools, all inside your browser.
+Merge · Split · Compress · OCR · Edit (with voice commands) · Sign · Protect · PDF→Word · PDF→Excel · PDF↔Speech (AI voices + Whisper transcript) — 17 tools, all inside your browser.
 No signup. No limits. 100% free.
 👉 https://pdfeditor.asia
 
@@ -97,10 +98,11 @@ And yes — it's free, no signup, and your file never leaves your browser.
 ✅ ကိုယ်ရေးအကြောင်းဖိုင်တွေ၊ contract တွေအတွက်ပါ စိတ်ချလုံခြုံ
 ✅ ဖုန်းနဲ့ရေ desktop နဲ့ရေ ရမယ်
 
-**ကိရိယာ ၁၅ ခုပါဝင်:**
+**ကိရိယာ ၁၇ ခုပါဝင်:**
 • PDF တွေကို ပေါင်းတာ၊ ခွဲတာ၊ စာမျက်နှာ စီစဉ်တာ
 • ဖိုင်ဆိုဒ် ၉၀% အထိ ချုံ့တာ
 • PDF ↔ JPG ပြောင်းတာ
+• **PDF → Word / PDF → Excel** — တည်းဖြန်းနိုင်တဲ့ Word ဖိုင်နဲ့ Excel ဇယား (browser ထဲမှာပဲ)
 • **OCR — scan ထားတဲ့ PDF ကို ရှာဖွေနိုင်အောင် လုပ်ပေးတာ** (browser ထဲမှာပဲ)
 • **PDF → Speech — PDF စာတွေကို သဘာဝကျ အသံနဲ့ ဖတ်ပေးတာ (MP3)** (browser ထဲမှာပဲ)
 • **Speech → PDF — အသံဖိုင်/အသံဖမ်းမှုကနေ စာသား PDF ရတာ** (browser ထဲမှာပဲ)
@@ -121,7 +123,7 @@ And yes — it's free, no signup, and your file never leaves your browser.
 ## 6. Short post — Burmese (မြန်မာလို)
 
 PDF ဖိုင်တွေကို **upload မလုပ်တဲ့** အခမဲ့ tool တွေ 📄✨
-ပေါင်း · ခွဲ · ချုံ့ · OCR · တည်းဖြန်း · လက်မှတ် · Password · PDF ↔ အသံ — အားလုံး ၁၅ ခု၊ browser ထဲမှာပဲ။
+ပေါင်း · ခွဲ · ချုံ့ · OCR · တည်းဖြန်း · လက်မှတ် · Password · PDF ↔ အသံ — အားလုံး ၁၇ ခု၊ browser ထဲမှာပဲ။
 Account မလို။ အကန့်အသတ်မရှိ။ အခမဲ့။
 👉 https://pdfeditor.asia
 

@@ -389,7 +389,7 @@ export const TOOLS: ToolConfig[] = [
     h1: 'Convert PDF to voice — listen to any document',
     tagline: 'Natural AI voices read your documents aloud — generated right in your browser.',
     metaDescription:
-      'Free PDF to voice converter. Turn any PDF into natural spoken audio (MP3) with AI voices that read your documents aloud — private, in your browser, no upload.',
+      'Free PDF to voice converter. Turn any PDF or text file into natural spoken audio (MP3) with AI voices that read your documents aloud — private, in your browser, no upload.',
     seoTitle: 'PDF to Voice Converter — Free AI Speech from Any PDF',
     keywords: [
       'pdf to voice',
@@ -398,6 +398,7 @@ export const TOOLS: ToolConfig[] = [
       'read pdf aloud',
       'listen to pdf',
       'text to speech pdf',
+      'txt to speech',
       'pdf audio converter',
       'pdf to voice converter',
     ],
@@ -405,13 +406,13 @@ export const TOOLS: ToolConfig[] = [
       heading: 'A PDF to voice converter that never uploads your document',
       paragraphs: [
         'Want to listen to a PDF instead of reading it? This PDF to voice converter turns documents into natural speech audio with six AI voices in American and British English. Unlike cloud text-to-speech services, the voice model runs inside your browser — your document and the generated audio never leave your device.',
-        'The output is a standard MP3 you can play on your phone, in the car, or import into podcast and note-taking apps — great for commuting, proofreading with your ears, or making documents accessible. Speaking speed is adjustable from 0.8x to 1.5x.',
+        'The output is a standard MP3 you can play on your phone, in the car, or import into podcast and note-taking apps — great for commuting, proofreading with your ears, or making documents accessible. Plain .txt files work too, and speaking speed is adjustable from 0.8x to 1.5x.',
       ],
     },
     icon: 'volume-2',
     category: 'convert',
-    accept: 'application/pdf',
-    extensions: ['.pdf'],
+    accept: 'application/pdf,.txt',
+    extensions: ['.pdf', '.txt'],
     minFiles: 1,
     maxFiles: 1,
     maxFileMb: 100,
@@ -426,6 +427,10 @@ export const TOOLS: ToolConfig[] = [
         a: 'Six natural English voices at launch — Heart, Bella, Nicole, Emma, Michael, and George — in American and British English, with a speed control from 0.8x to 1.5x.',
       },
       {
+        q: 'Can I upload a plain text file?',
+        a: 'Yes — .txt files are accepted alongside PDFs, which is handy for drafts, notes, and scripts. The text is read directly and spoken with the same voices.',
+      },
+      {
         q: 'Does it work with scanned PDFs?',
         a: 'Not directly. Speech needs real text, and scans are just images. Run your file through the free OCR PDF tool first, then convert the searchable copy.',
       },
@@ -437,13 +442,9 @@ export const TOOLS: ToolConfig[] = [
         q: 'How long can my document be?',
         a: 'About 150,000 characters per conversion — roughly two hours of audio. For longer documents, split the PDF into parts with the Split PDF tool and convert each one.',
       },
-      {
-        q: 'What format is the audio?',
-        a: 'A standard MP3 (mono, 24 kHz) that plays anywhere — phone, car, laptop — and imports into podcast, note-taking, and e-reader apps.',
-      },
     ],
     howTo: [
-      'Select the text-based PDF you want to listen to.',
+      'Select the text-based PDF or .txt file you want to listen to.',
       'Pick a voice and a speaking speed.',
       'Click Convert to Speech, then play it right here or download the MP3.',
     ],
@@ -675,7 +676,7 @@ export const TOOLS: ToolConfig[] = [
     metaDescription:
       'Unlock PDF files online for free. Remove the password from PDFs you own — decryption runs locally in your browser, nothing is uploaded.',
     seoTitle: 'Unlock PDF — Remove PDF Password Online Free & Private',
-    keywords: ['unlock pdf', 'remove pdf password', 'decrypt pdf', 'remove password from pdf'],
+    keywords: ['unlock pdf', 'remove pdf password', 'decrypt pdf', 'remove password from pdf', 'secure pdf unlock', 'password remover'],
     intro: {
       heading: 'Unlock a PDF you own — the password never leaves your device',
       paragraphs: [
@@ -776,7 +777,13 @@ export const TOOLS: ToolConfig[] = [
     keywords: [
       'edit pdf online',
       'free pdf editor',
+      '100% free pdf editor',
+      'private pdf editor',
+      'ai powered pdf editor',
+      'secure pdf editor',
       'secure pdf editing',
+      'secure pdf editor online',
+      'private online pdf editor',
       'online pdf editor',
       'add text to pdf',
       'edit pdf files',
@@ -816,6 +823,10 @@ export const TOOLS: ToolConfig[] = [
       {
         q: 'Are my edits permanent?',
         a: 'Yes. When you download, the added text and images are burned into the PDF as real content, so they look the same everywhere.',
+      },
+      {
+        q: 'Is this PDF editor secure?',
+        a: 'Yes — that is the whole design. Every edit happens inside your browser: your file is never uploaded to a server, there is no signup or account, and the edited PDF is created on your own device before download.',
       },
     ],
     howTo: [

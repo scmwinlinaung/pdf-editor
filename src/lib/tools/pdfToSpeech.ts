@@ -36,19 +36,21 @@ interface PageAsset {
 }
 
 /**
- * Convert a text PDF into spoken audio: extract the born-digital text,
- * synthesize it sentence-by-sentence with the self-hosted Kokoro model, and
- * encode a downloadable MP3 — all inside the browser.
+ * Read the source text for a speech run: plain .txt uploads decode directly,
+ * PDFs go through born-digital extraction per page (same detection the OCR
+ * tool uses to classify scanned pages). Exported for the smoke test.
  */
-export async function pdfToSpeech({ files, options, report, signal }: ToolContext): Promise<OutputFile[]> {
-  const opts = options as unknown as PdfToSpeechOptions;
-  const file = files[0];
-  const base = file.name.replace(/\.pdf$/i, '');
-  const voiceId: VoiceId = VOICES.some((v) => v.id === opts.voice) ? (opts.voice as VoiceId) : 'af_heart';
-  const speed = typeof opts.speed === 'number' && opts.speed > 0 ? opts.speed : 1;
-
-  // 1) extract born-digital text per page (no pdf.js needed — same detection
-  //    the OCR tool uses to classify scanned pages)
+export async function readSpeechSource(
+  file: File,
+  report: ToolContext['report'],
+  signal: AbortSignal,
+): Promise<{ pageTexts: string[]; scannedPages: number }> {
+  if (/\.txt$/i.test(file.name)) {
+    report({ percent: 6, label: 'Reading text file…' });
+    const text = new TextDecoder().decode(await fileToUint8Array(file));
+    if (!text.trim()) throw new Error('This text file is empty — add some text first.');
+    return { pageTexts: [text], scannedPages: 0 };
+  }
   const srcDoc = await loadPdf(await fileToUint8Array(file));
   const pageCount = srcDoc.getPageCount();
   const pageTexts: string[] = [];
@@ -69,6 +71,23 @@ export async function pdfToSpeech({ files, options, report, signal }: ToolContex
       label: `Extracting text — page ${i + 1} of ${pageCount}`,
     });
   }
+  return { pageTexts, scannedPages };
+}
+
+/**
+ * Convert a text PDF into spoken audio: extract the born-digital text,
+ * synthesize it sentence-by-sentence with the self-hosted Kokoro model, and
+ * encode a downloadable MP3 — all inside the browser.
+ */
+export async function pdfToSpeech({ files, options, report, signal }: ToolContext): Promise<OutputFile[]> {
+  const opts = options as unknown as PdfToSpeechOptions;
+  const file = files[0];
+  const base = file.name.replace(/\.(pdf|txt)$/i, '');
+  const voiceId: VoiceId = VOICES.some((v) => v.id === opts.voice) ? (opts.voice as VoiceId) : 'af_heart';
+  const speed = typeof opts.speed === 'number' && opts.speed > 0 ? opts.speed : 1;
+
+  // 1) extract the source text (PDF pages or a plain .txt upload)
+  const { pageTexts, scannedPages } = await readSpeechSource(file, report, signal);
 
   const cleaned = cleanupForSpeech(pageTexts.join('\n\n'));
   if (!cleaned) throw new ToolSuggestError(NO_TEXT_MESSAGE, 'ocr-pdf');

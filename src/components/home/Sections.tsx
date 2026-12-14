@@ -63,12 +63,13 @@ export function HomePage() {
             Your files never leave your device
           </p>
           <h1 className="mx-auto mt-5 max-w-3xl text-4xl font-extrabold tracking-tight text-slate-900 sm:text-5xl">
-            Free online PDF tools — edit and master your PDFs{' '}
-            <span className="text-brand-600">easily, quickly, securely</span>
+            100% free, private, AI-powered PDF editor —{' '}
+            <span className="text-brand-600">edit and master your PDFs easily, quickly, securely</span>
           </h1>
           <p className="mx-auto mt-4 max-w-2xl text-base text-slate-600 sm:text-lg">
             {TOOLS.length} free tools to merge, split, compress, convert, OCR, sign, edit, and protect
-            PDF documents — even listen to them. Everything runs 100% in your browser.
+            PDF documents — with AI narration and voice commands built in. Everything runs 100% in
+            your browser, so your files stay private.
           </p>
           <HomeDropzone />
         </div>
