@@ -9,6 +9,8 @@ import {
   ChevronRight,
   Copy,
   Eraser,
+  FileSpreadsheet,
+  FileText,
   Image as ImageIcon,
   Images,
   Lock,
@@ -234,6 +236,16 @@ export function EditorToolbar({
 
       <div className="mx-1 hidden h-8 w-px bg-slate-200 sm:block" />
 
+      <ToolbarMenu
+        label="Convert"
+        icon={<FileText className="h-5 w-5" aria-hidden="true" />}
+        title={items.length > 0 ? 'Download your edited PDF first, then convert it' : 'Convert this PDF to Word or Excel'}
+        disabled={items.length > 0}
+        items={[
+          { label: 'To Word…', icon: <FileText className="h-4 w-4" aria-hidden="true" />, onSelect: () => handOff('/pdf-to-word/') },
+          { label: 'To Excel…', icon: <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />, onSelect: () => handOff('/pdf-to-excel/') },
+        ]}
+      />
       <ToolbarMenu
         label="Secure"
         icon={<Lock className="h-5 w-5" aria-hidden="true" />}
