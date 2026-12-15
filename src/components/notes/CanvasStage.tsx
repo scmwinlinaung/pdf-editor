@@ -52,6 +52,7 @@ export function CanvasStage(props: CanvasStageProps) {
   const highlightRef = useRef<HTMLCanvasElement>(null);
   const inkRef = useRef<HTMLCanvasElement>(null);
   const liveRef = useRef<HTMLCanvasElement>(null);
+  const predRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<InkEngine | null>(null);
 
   const [availW, setAvailW] = useState(0);
@@ -97,7 +98,7 @@ export function CanvasStage(props: CanvasStageProps) {
   useEffect(() => {
     transformRef.current = { cssW, cssH, dpr };
     if (cssW > 0) {
-      for (const c of [paperRef.current, highlightRef.current, inkRef.current, liveRef.current]) {
+      for (const c of [paperRef.current, highlightRef.current, inkRef.current, liveRef.current, predRef.current]) {
         if (c) sizeCanvas(c, cssW, cssH, dpr);
       }
       const paperCtx = paperRef.current?.getContext('2d');
@@ -168,6 +169,7 @@ export function CanvasStage(props: CanvasStageProps) {
     if (!live) return;
     const engine = new InkEngine({
       liveCanvas: live,
+      predCanvas: predRef.current,
       getPageRect: () => rectRef.current,
       getTransform: () => transformRef.current,
       pageAspect: page.aspect,
@@ -212,6 +214,45 @@ export function CanvasStage(props: CanvasStageProps) {
   useEffect(() => {
     if (props.clock) engineRef.current?.setClock(props.clock);
   }, [props.clock]);
+
+  // two-finger pan: touch-action:none blocks native scrolling on the page,
+  // so finger scrolling is implemented here (matches Notability's gesture)
+  useEffect(() => {
+    const canvas = liveRef.current;
+    const scroller = scrollRef.current;
+    if (!canvas || !scroller) return;
+    const touches = new Map<number, { x: number; y: number }>();
+    const mid = () => {
+      const [a, b] = [...touches.values()];
+      return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    };
+    const onDown = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    };
+    const onMove = (e: PointerEvent) => {
+      if (e.pointerType !== 'touch' || !touches.has(e.pointerId)) return;
+      if (touches.size !== 2) {
+        touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        return;
+      }
+      const before = mid();
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const after = mid();
+      scroller.scrollLeft -= after.x - before.x;
+      scroller.scrollTop -= after.y - before.y;
+    };
+    const onUp = (e: PointerEvent) => touches.delete(e.pointerId);
+    canvas.addEventListener('pointerdown', onDown);
+    canvas.addEventListener('pointermove', onMove);
+    canvas.addEventListener('pointerup', onUp);
+    canvas.addEventListener('pointercancel', onUp);
+    return () => {
+      canvas.removeEventListener('pointerdown', onDown);
+      canvas.removeEventListener('pointermove', onMove);
+      canvas.removeEventListener('pointerup', onUp);
+      canvas.removeEventListener('pointercancel', onUp);
+    };
+  }, []);
 
   // text tool: tap an empty spot → place a text item and open inline editing
   useEffect(() => {
@@ -328,6 +369,8 @@ export function CanvasStage(props: CanvasStageProps) {
           <canvas ref={highlightRef} className="absolute inset-0" />
           <canvas ref={inkRef} className="absolute inset-0" />
           <canvas ref={liveRef} className="absolute inset-0" style={{ touchAction: 'none' }} />
+          {/* prediction tip — own layer so clearing it never erases ink */}
+          <canvas ref={predRef} className="pointer-events-none absolute inset-0" />
           {/* text items — each item interactive; the layer itself passes events
               through so placement taps reach the live canvas */}
           <div className="pointer-events-none absolute inset-0">

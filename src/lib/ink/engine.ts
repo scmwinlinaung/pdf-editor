@@ -1,10 +1,15 @@
 // InkEngine — the DOM-heavy heart of the notes ink pipeline. Owns pointer
 // events on the live canvas and is the ONLY module allowed to touch the DOM
 // during a stroke. Performance rules baked in:
-//   - zero React state per sample (all refs)
+//   - zero React state per sample (all refs); 2d contexts cached once
 //   - page rect comes from a cached provider, never getBoundingClientRect
 //   - the live segment is painted synchronously inside pointermove
 //   - coalesced events feed high-frequency Pencil samples (Safari 18+)
+//   - prediction lives on its OWN canvas so clearing it can never erase ink
+// Smoothness: live strokes are true quadratic curves through sample
+// midpoints; handwriting dots (pen taps) commit as ink — only select/text
+// tools treat taps as taps; iOS pointercancel mid-word commits the partial
+// stroke instead of discarding user ink.
 
 import type { InkSample, InkStyle, NoteTool, StrokeDraft, CanvasTransform } from './types';
 import { effectivePressure, smoothPressure, segmentWidthPx } from './width';
@@ -22,12 +27,14 @@ export interface InkEngineCallbacks {
   onErase(ids: string[]): void;
   /** tap (short, small movement) — select / tap-to-seek / place text */
   onTap(xF: number, yF: number): void;
-  /** pointercancel / lost capture — host discards the partial stroke */
+  /** pointercancel with too little ink to save — host may clean up */
   onCancel(): void;
 }
 
 export interface InkEngineOpts {
   liveCanvas: HTMLCanvasElement;
+  /** optional dedicated canvas for the prediction tip (recommended) */
+  predCanvas?: HTMLCanvasElement | null;
   /** cached page rect — MUST NOT call getBoundingClientRect per event */
   getPageRect(): DOMRect | null;
   /** current backing-store transform accessor */
@@ -41,10 +48,14 @@ export interface InkEngineOpts {
 const TAP_MAX_DURATION_MS = 300;
 const TAP_MAX_TRAVEL_PX = 9;
 const DECIMATE_MIN_DIST_PX = 1.2;
-const ERASE_TOL_FRAC = 0.008;
+/** below this much travel a cancelled stroke is discarded, not committed */
+const CANCEL_COMMIT_TRAVEL_PX = 12;
 
 export class InkEngine {
   private canvas: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  private predCanvas: HTMLCanvasElement | null;
+  private predCtx: CanvasRenderingContext2D | null;
   private opts: InkEngineOpts;
   private aspect: number;
   private tool: NoteTool = 'pen';
@@ -62,13 +73,13 @@ export class InkEngine {
   private lastPressure = 0.5;
   private downAt = 0;
   private travelPx = 0;
+  /** last curve anchor (fractions) — quadratic segments start here */
+  private lastMid: { x: number; y: number } | null = null;
   private erasedIds: Set<string> = new Set();
   private eraseNotifiedAt = 0;
   private eraseStarted = false;
-  // prediction bookkeeping — lastRealSeg holds ACTUAL segment endpoints so a
-  // cleared prediction area can faithfully restore the real ink underneath
+  // prediction bookkeeping (own canvas — never overlaps real ink)
   private predRect: { x: number; y: number; w: number; h: number } | null = null;
-  private lastRealSeg: { ax: number; ay: number; bx: number; by: number; w: number } | null = null;
   private strokeT0Ms = 0;
   // eraser ring bookkeeping
   private ringRect: { x: number; y: number; w: number; h: number } | null = null;
@@ -76,6 +87,12 @@ export class InkEngine {
   constructor(opts: InkEngineOpts) {
     this.opts = opts;
     this.canvas = opts.liveCanvas;
+    // desynchronized lowers latency on Chromium; Safari ignores the hint
+    this.ctx = this.canvas.getContext('2d', { desynchronized: true }) as CanvasRenderingContext2D;
+    this.predCanvas = opts.predCanvas ?? null;
+    this.predCtx = this.predCanvas
+      ? (this.predCanvas.getContext('2d', { desynchronized: true }) as CanvasRenderingContext2D)
+      : null;
     this.aspect = opts.pageAspect;
   }
 
@@ -113,6 +130,10 @@ export class InkEngine {
     return this.opts.clock ? this.opts.clock() : performance.now();
   }
 
+  private pxPerWidth(): number {
+    return this.opts.getTransform().cssW * this.opts.getTransform().dpr;
+  }
+
   private mapEvent(e: PointerEvent): { x: number; y: number } | null {
     const rect = this.opts.getPageRect();
     if (!rect || rect.width <= 0) return null;
@@ -122,13 +143,26 @@ export class InkEngine {
     };
   }
 
-  private rect(): DOMRect | null {
-    return this.opts.getPageRect();
+  private clearPrediction(): void {
+    if (this.predRect && this.predCtx) {
+      this.predCtx.clearRect(this.predRect.x, this.predRect.y, this.predRect.w, this.predRect.h);
+    }
+    this.predRect = null;
   }
 
-  private pxPerWidth(): number {
-    return this.opts.getTransform().cssW * this.opts.getTransform().dpr;
+  private commitDraft(): void {
+    const draft: StrokeDraft = {
+      points: this.samples,
+      style: { ...this.style },
+      t0Ms: this.strokeT0Ms,
+      t1Ms: this.clock(),
+    };
+    this.samples = [];
+    this.lastMid = null;
+    this.lastWidthPx = 0;
+    this.opts.callbacks.onCommitStroke(draft);
   }
+
 
   // -------------------------------------------------------------------------
   // pointer handlers
@@ -160,16 +194,14 @@ export class InkEngine {
     this.travelPx = 0;
     this.downAt = performance.now();
     this.strokeT0Ms = this.clock();
-    this.lastWidthPx = 0;
+    this.lastMid = null;
     const pressure = effectivePressure(e.pressure, e.pointerType);
     this.lastPressure = pressure;
-    const t = this.clock();
-    this.samples.push({ x: pt.x, y: pt.y, p: pressure, t });
-    if (this.tool === 'eraser' || this.tool === 'select') return; // select: tap detection only
-    const base = (this.style.widthFrac * this.pxPerWidth());
+    this.samples.push({ x: pt.x, y: pt.y, p: pressure, t: e.timeStamp });
+    if (this.tool === 'eraser' || this.tool === 'select') return; // ring drawn on move
+    const base = this.style.widthFrac * this.pxPerWidth();
     const w = this.style.kind === 'highlighter' ? base * 4.5 : base;
-    const ctx = this.canvas.getContext('2d')!;
-    drawDot(ctx, pt, w, this.style, this.opts.getTransform());
+    drawDot(this.ctx, pt, w, this.style, this.opts.getTransform());
     this.lastWidthPx = w;
   };
 
@@ -179,9 +211,8 @@ export class InkEngine {
       typeof e.getCoalescedEvents === 'function' && e.getCoalescedEvents().length > 0
         ? e.getCoalescedEvents()
         : [e];
-    const rect = this.rect();
+    const rect = this.opts.getPageRect();
     if (!rect) return;
-    const ctx = this.canvas.getContext('2d')!;
 
     for (const ce of coalesced) {
       const pt = this.mapEvent(ce);
@@ -208,71 +239,58 @@ export class InkEngine {
         this.style.kind === 'highlighter'
           ? base * 4.5
           : segmentWidthPx({ baseWidthPx: base, pressure, speedPxPerMs: speed, prevPx: this.lastWidthPx, kind: 'pen' });
-      // synchronous paint: quad through the midpoint of (last, new)
-      const mid = { x: (last.x + pt.x) / 2, y: (last.y + pt.y) / 2 };
-      drawQuadSegment(ctx, last, last, mid, w, this.style, this.opts.getTransform());
-      drawQuadSegment(ctx, mid, pt, pt, w, this.style, this.opts.getTransform());
+      // synchronous paint: smooth quadratic through sample midpoints
+      // (curve from lastMid, control = previous raw sample, end = new midpoint)
+      const newMid = { x: (last.x + pt.x) / 2, y: (last.y + pt.y) / 2 };
+      const anchor = this.lastMid ?? { x: last.x, y: last.y };
+      drawQuadSegment(this.ctx, anchor, last, newMid, w, this.style, this.opts.getTransform());
+      this.lastMid = newMid;
       this.lastWidthPx = w;
-      const tf = this.opts.getTransform();
-      this.lastRealSeg = {
-        ax: last.x * tf.cssW * tf.dpr,
-        ay: last.y * tf.cssH * tf.dpr,
-        bx: pt.x * tf.cssW * tf.dpr,
-        by: pt.y * tf.cssH * tf.dpr,
-        w,
-      };
     }
 
     if (this.tool === 'eraser') {
-      this.drawEraseRing(ctx);
+      this.drawEraseRing();
       return;
     }
 
     // prediction ahead of the tip (pen only — touch prediction feels wrong)
-    if (this.activePointerType === 'pen' && this.lastRealSeg) {
-      this.drawPrediction(ctx);
+    if (this.activePointerType === 'pen') {
+      this.drawPrediction();
     }
   };
 
-  private drawPrediction(ctx: CanvasRenderingContext2D): void {
+  private drawPrediction(): void {
+    const predCtx = this.predCtx;
     const t = this.opts.getTransform();
-    const now = performance.now();
-    // clear the previous prediction and restore the real segment under it
-    if (this.predRect) {
-      ctx.clearRect(this.predRect.x, this.predRect.y, this.predRect.w, this.predRect.h);
+    if (this.predRect && predCtx) {
+      predCtx.clearRect(this.predRect.x, this.predRect.y, this.predRect.w, this.predRect.h);
     }
-    const seg = this.lastRealSeg;
-    const pred = predictPoint(this.samples, now);
-    if (!seg || !pred) {
-      this.predRect = null;
-      return;
-    }
-    const savedAlpha = ctx.globalAlpha;
-    ctx.strokeStyle = this.style.color;
-    ctx.lineCap = 'round';
-    // restore real segment
-    ctx.globalAlpha = this.style.kind === 'highlighter' ? 0.4 : 1;
-    ctx.lineWidth = seg.w;
-    ctx.beginPath();
-    ctx.moveTo(seg.ax, seg.ay);
-    ctx.lineTo(seg.bx, seg.by);
-    ctx.stroke();
-    // predicted extension at half strength
+    this.predRect = null;
+    if (!predCtx) return;
+    const pred = predictPoint(this.samples, performance.now());
     const lastSample = this.samples[this.samples.length - 1];
-    ctx.globalAlpha = savedAlpha * 0.5;
-    ctx.beginPath();
-    ctx.moveTo(seg.bx, seg.by);
-    ctx.lineTo(pred.x * t.cssW * t.dpr, pred.y * t.cssH * t.dpr);
-    ctx.stroke();
-    ctx.globalAlpha = savedAlpha;
-    // dirty area = real segment + prediction, inflated by stroke width
-    const px = pred.x * t.cssW * t.dpr;
-    const py = pred.y * t.cssH * t.dpr;
-    const x0 = Math.min(seg.ax, seg.bx, px) - seg.w;
-    const y0 = Math.min(seg.ay, seg.by, py) - seg.w;
-    const x1 = Math.max(seg.ax, seg.bx, px) + seg.w;
-    const y1 = Math.max(seg.ay, seg.by, py) + seg.w;
-    this.predRect = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    if (!pred || !lastSample || !this.lastWidthPx) return;
+    predCtx.save();
+    predCtx.globalAlpha = this.style.kind === 'highlighter' ? 0.2 : 0.5;
+    predCtx.strokeStyle = this.style.color;
+    predCtx.lineCap = 'round';
+    predCtx.lineWidth = this.lastWidthPx;
+    const ax = lastSample.x * t.cssW * t.dpr;
+    const ay = lastSample.y * t.cssH * t.dpr;
+    const bx = pred.x * t.cssW * t.dpr;
+    const by = pred.y * t.cssH * t.dpr;
+    predCtx.beginPath();
+    predCtx.moveTo(ax, ay);
+    predCtx.lineTo(bx, by);
+    predCtx.stroke();
+    predCtx.restore();
+    const pad = this.lastWidthPx;
+    this.predRect = {
+      x: Math.min(ax, bx) - pad,
+      y: Math.min(ay, by) - pad,
+      w: Math.abs(bx - ax) + pad * 2,
+      h: Math.abs(by - ay) + pad * 2,
+    };
   }
 
   private handleEraseAt(xF: number, yF: number, now: number): void {
@@ -292,21 +310,21 @@ export class InkEngine {
     }
   }
 
-  private drawEraseRing(ctx: CanvasRenderingContext2D): void {
+  private drawEraseRing(): void {
     const t = this.opts.getTransform();
     const last = this.samples[this.samples.length - 1];
     if (!last) return;
-    if (this.ringRect) ctx.clearRect(this.ringRect.x, this.ringRect.y, this.ringRect.w, this.ringRect.h);
-    const r = Math.max(8, (this.style.widthFrac * t.cssW * t.dpr) * 1.5);
+    if (this.ringRect) this.ctx.clearRect(this.ringRect.x, this.ringRect.y, this.ringRect.w, this.ringRect.h);
+    const r = Math.max(8, this.style.widthFrac * t.cssW * t.dpr * 1.5);
     const cx = last.x * t.cssW * t.dpr;
     const cy = last.y * t.cssH * t.dpr;
-    ctx.save();
-    ctx.strokeStyle = 'rgba(100,116,139,0.7)';
-    ctx.lineWidth = 1.5 * t.dpr;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
+    this.ctx.save();
+    this.ctx.strokeStyle = 'rgba(100,116,139,0.7)';
+    this.ctx.lineWidth = 1.5 * t.dpr;
+    this.ctx.beginPath();
+    this.ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    this.ctx.stroke();
+    this.ctx.restore();
     this.ringRect = { x: cx - r - 2, y: cy - r - 2, w: 2 * (r + 2), h: 2 * (r + 2) };
   }
 
@@ -320,8 +338,7 @@ export class InkEngine {
 
   private onPointerUp = (e: PointerEvent): void => {
     if (this.activeId !== e.pointerId) return;
-    const wasEraser = this.tool === 'eraser';
-    const rect = this.rect();
+    const rect = this.opts.getPageRect();
     const pt = this.mapEvent(e);
     this.activeId = null;
     this.activePointerType = null;
@@ -330,15 +347,16 @@ export class InkEngine {
     } catch {
       // pointer already gone
     }
+    this.clearPrediction();
     if (this.ringRect) {
-      this.canvas.getContext('2d')!.clearRect(this.ringRect.x, this.ringRect.y, this.ringRect.w, this.ringRect.h);
+      this.ctx.clearRect(this.ringRect.x, this.ringRect.y, this.ringRect.w, this.ringRect.h);
       this.ringRect = null;
     }
-    if (this.predRect) {
-      this.canvas.getContext('2d')!.clearRect(this.predRect.x, this.predRect.y, this.predRect.w, this.predRect.h);
-      this.predRect = null;
-    }
-    if (wasEraser) {
+    if (this.tool === 'eraser') {
+      // a tap with the eraser erases the stroke under it
+      if (pt && !this.erasedIds.size && this.strokeProvider) {
+        this.handleEraseAt(pt.x, pt.y, performance.now());
+      }
       this.flushErase(true, performance.now());
       this.erasedIds = new Set();
       this.eraseStarted = false;
@@ -348,44 +366,75 @@ export class InkEngine {
     if (!rect || !pt || this.samples.length === 0) return;
     const duration = performance.now() - this.downAt;
     const isTap = duration < TAP_MAX_DURATION_MS && this.travelPx < TAP_MAX_TRAVEL_PX;
-    if (isTap) {
-      this.opts.callbacks.onTap(pt.x, pt.y);
+
+    if (this.tool === 'select') {
+      // taps select / seek; drags do nothing (v1)
+      if (isTap) this.opts.callbacks.onTap(pt.x, pt.y);
+      this.samples = [];
+      this.lastMid = null;
       return;
     }
-    if (this.tool === 'select') return; // drags don't select (v1)
+
+    // pen/highlighter: EVERY contact is ink — dots commit too (handwriting!)
     if (this.samples.length < 2) {
-      this.opts.callbacks.onTap(pt.x, pt.y);
+      this.commitDraft();
       return;
     }
-    const draft: StrokeDraft = {
-      points: this.samples,
-      style: { ...this.style },
-      t0Ms: this.strokeT0Ms,
-      t1Ms: this.clock(),
-    };
-    this.samples = [];
-    this.lastRealSeg = null;
-    this.opts.callbacks.onCommitStroke(draft);
+    this.commitDraft();
   };
 
   private onPointerCancel = (e: PointerEvent): void => {
     if (this.activeId !== e.pointerId) return;
+    this.activeId = null;
+    this.activePointerType = null;
+    try {
+      this.canvas.releasePointerCapture(e.pointerId);
+    } catch {
+      // pointer already gone
+    }
+    this.clearPrediction();
+    this.clearRing();
+    // iOS fires pointercancel when a palm lands mid-word. With enough ink
+    // already drawn, COMMIT the partial stroke — discarding loses user text.
+    const enoughInk =
+      this.tool !== 'eraser' && this.samples.length >= 2 && this.travelPx > CANCEL_COMMIT_TRAVEL_PX;
+    if (enoughInk) {
+      clearCanvas(this.canvas);
+      this.commitDraft();
+      return;
+    }
     this.cancelActive();
   };
 
+  private clearRing(): void {
+    if (this.ringRect) {
+      this.ctx.clearRect(this.ringRect.x, this.ringRect.y, this.ringRect.w, this.ringRect.h);
+      this.ringRect = null;
+    }
+  }
+
   private onLostCapture = (e: PointerEvent): void => {
-    if (this.activeId === e.pointerId) this.cancelActive();
+    if (this.activeId === e.pointerId) this.onPointerCancel(e);
   };
 
   private cancelActive(): void {
-    if (this.activeId === null) return;
+    if (this.activeId === null) {
+      // still clean scratch state when called outside an active stroke
+      this.samples = [];
+      this.lastMid = null;
+      this.predRect = null;
+      this.ringRect = null;
+      this.eraseStarted = false;
+      return;
+    }
+    const wasEraser = this.tool === 'eraser';
     this.activeId = null;
     this.activePointerType = null;
     this.samples = [];
+    this.lastMid = null;
     this.predRect = null;
     this.ringRect = null;
     this.eraseStarted = false;
-    const wasEraser = this.tool === 'eraser';
     clearCanvas(this.canvas);
     if (wasEraser && this.erasedIds.size > 0) {
       this.opts.callbacks.onErase([...this.erasedIds]);
@@ -396,7 +445,7 @@ export class InkEngine {
 
   /** Host re-renders committed layers; engine clears its own scratch state. */
   invalidate(): void {
-    this.predRect = null;
+    this.clearPrediction();
     this.ringRect = null;
   }
 

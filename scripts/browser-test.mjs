@@ -1202,6 +1202,14 @@ if (!process.env.SKIP_TTS_E2E) {
   const afterReopen = await inkCanvasData();
   check('notes: reopened note still has the stroke', afterReopen.empty === false);
 
+  // regression: a fast pen tap (the dot of an "i") must commit as ink,
+  // not be swallowed by the select-tool tap threshold
+  const strokesBefore = (await page.evaluate(() => window.__notesDebug.strokes())).length;
+  await page.mouse.click(box.x + box.width * 0.7, drawY);
+  await page.waitForTimeout(400);
+  const strokesAfter = (await page.evaluate(() => window.__notesDebug.strokes())).length;
+  check('notes: pen tap commits a dot', strokesAfter === strokesBefore + 1, `${strokesBefore} → ${strokesAfter}`);
+
   // Drive with no client id configured (CI default) → setup hint, no network
   await page.getByRole('button', { name: 'Back to notes' }).click();
   await page.getByRole('heading', { name: 'Your notes' }).waitFor({ timeout: 10000 });
