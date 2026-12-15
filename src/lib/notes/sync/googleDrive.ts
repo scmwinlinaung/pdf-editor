@@ -1,0 +1,188 @@
+// Google Drive backup provider — 100% client-side. GIS token client
+// (least-privilege drive.file scope: only files this app created are
+// visible), access token in memory only, visible `pdfeditor-notes/` folder
+// in the user's Drive. Files stay accessible to the app on any device
+// signed into the same Google account — that's what makes cross-device
+// restore work without a server.
+
+import { saveBlob } from '@/lib/download';
+import type { ParsedBackup } from '../backup';
+
+const SCOPE = 'https://www.googleapis.com/auth/drive.file';
+const FOLDER_NAME = 'pdfeditor-notes';
+
+// static member access only — computed lookups silently defeat Next env
+// inlining (see AdSlot.tsx for the documented incident)
+const CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
+
+export function hasDriveClientId(): boolean {
+  return typeof CLIENT_ID === 'string' && CLIENT_ID.length > 0;
+}
+
+// --- GIS gateway ------------------------------------------------------------
+
+interface GoogleTokenClient {
+  requestAccessToken(options?: { prompt?: string }): void;
+  callback: (response: { access_token?: string; error?: string }) => void;
+}
+
+interface GoogleGlobal {
+  accounts: {
+    oauth2: {
+      initTokenClient(config: {
+        client_id: string;
+        scope: string;
+        callback: (response: { access_token?: string; error?: string }) => void;
+      }): GoogleTokenClient;
+    };
+  };
+}
+
+let gisPromise: Promise<GoogleGlobal> | null = null;
+let tokenClient: GoogleTokenClient | null = null;
+let accessToken: string | null = null;
+
+function loadGis(): Promise<GoogleGlobal> {
+  gisPromise ??= new Promise((resolve, reject) => {
+    if ((window as unknown as GoogleGlobal).accounts?.oauth2) {
+      resolve(window as unknown as GoogleGlobal);
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.onload = () => resolve(window as unknown as GoogleGlobal);
+    script.onerror = () => reject(new Error('Could not load Google sign-in.'));
+    document.head.appendChild(script);
+  });
+  return gisPromise;
+}
+
+/** Connect — MUST run inside a user-gesture handler (popup). */
+export async function driveConnect(): Promise<void> {
+  if (!hasDriveClientId()) throw new Error('Google Drive backup is not configured.');
+  const gapi = await loadGis();
+  tokenClient = gapi.accounts.oauth2.initTokenClient({
+    client_id: CLIENT_ID as string,
+    scope: SCOPE,
+    callback: () => {}, // replaced per-request below
+  });
+  await new Promise<void>((resolve, reject) => {
+    tokenClient!.callback = (response) => {
+      if (response.access_token) {
+        accessToken = response.access_token;
+        resolve();
+      } else {
+        reject(new Error(response.error ?? 'Google sign-in failed.'));
+      }
+    };
+    tokenClient!.requestAccessToken({ prompt: '' });
+  });
+}
+
+export function driveIsConnected(): boolean {
+  return accessToken !== null;
+}
+
+export function driveDisconnect(): void {
+  accessToken = null;
+}
+
+async function api(url: string, init?: RequestInit): Promise<Response> {
+  if (!accessToken) throw new Error('Not connected to Google Drive.');
+  const res = await fetch(url, {
+    ...init,
+    headers: { ...(init?.headers ?? {}), Authorization: `Bearer ${accessToken}` },
+  });
+  if (res.status === 401) {
+    accessToken = null;
+    throw new Error('Drive session expired — connect again.');
+  }
+  if (!res.ok) throw new Error(`Drive request failed (${res.status}).`);
+  return res;
+}
+
+// --- Drive REST -------------------------------------------------------------
+
+export interface DriveBackupInfo {
+  fileId: string;
+  name: string;
+  updatedAt: number;
+  notebookId: string;
+}
+
+async function ensureFolder(): Promise<string> {
+  const q = encodeURIComponent(`name = '${FOLDER_NAME}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`);
+  const res = await api(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&pageSize=5`);
+  const data = (await res.json()) as { files: Array<{ id: string }> };
+  if (data.files.length > 0) return data.files[0].id;
+  const created = await api('https://www.googleapis.com/drive/v3/files', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: FOLDER_NAME, mimeType: 'application/vnd.google-apps.folder' }),
+  });
+  const folder = (await created.json()) as { id: string };
+  return folder.id;
+}
+
+/** List app-created notebook backups in the Drive folder. */
+export async function driveListBackups(): Promise<DriveBackupInfo[]> {
+  const folderId = await ensureFolder();
+  const q = encodeURIComponent(`'${folderId}' in parents and trashed = false`);
+  const res = await api(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,modifiedTime,appProperties)&pageSize=100`);
+  const data = (await res.json()) as {
+    files: Array<{ id: string; name: string; modifiedTime: string; appProperties?: { notebookId?: string; updatedAt?: string } }>;
+  };
+  return data.files.map((f) => ({
+    fileId: f.id,
+    name: f.name,
+    updatedAt: f.appProperties?.updatedAt ? Number(f.appProperties.updatedAt) : Date.parse(f.modifiedTime),
+    notebookId: f.appProperties?.notebookId ?? '',
+  }));
+}
+
+/** Upload a backup bundle for a notebook (multipart). Returns the fileId. */
+export async function drivePush(bundle: Blob, notebookId: string, updatedAt: number, existingFileId?: string): Promise<string> {
+  const folderId = await ensureFolder();
+  const name = `${notebookId}.notes.zip`;
+  const boundary = `notes${Date.now()}`;
+  const meta = JSON.stringify({
+    name,
+    parents: [folderId],
+    appProperties: { notebookId, updatedAt: String(updatedAt) },
+  });
+  const metaBytes = new TextEncoder().encode(
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${boundary}\r\nContent-Type: application/zip\r\n\r\n`,
+  );
+  const tailBytes = new TextEncoder().encode(`\r\n--${boundary}--`);
+  const blobBytes = new Uint8Array(await bundle.arrayBuffer());
+  const body = new Uint8Array(metaBytes.length + blobBytes.length + tailBytes.length);
+  body.set(metaBytes, 0);
+  body.set(blobBytes, metaBytes.length);
+  body.set(tailBytes, metaBytes.length + blobBytes.length);
+
+  const url = existingFileId
+    ? `https://www.googleapis.com/upload/drive/v3/files/${existingFileId}?uploadType=multipart`
+    : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart';
+  const res = await api(url, {
+    method: existingFileId ? 'PATCH' : 'POST',
+    headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
+    body,
+  });
+  const out = (await res.json()) as { id: string };
+  return out.id;
+}
+
+/** Download a backup bundle. */
+export async function drivePull(fileId: string): Promise<Blob> {
+  const res = await api(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`);
+  return res.blob();
+}
+
+/** Manual-provider convenience: save a bundle via the download picker
+ * (on iPadOS the destination includes iCloud Drive / Files). */
+export function saveBackupLocally(bundle: Blob, name: string): void {
+  saveBlob(bundle, name);
+}
+
+export type { ParsedBackup };

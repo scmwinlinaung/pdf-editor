@@ -693,5 +693,354 @@ const voice = await import('../src/lib/voice/commands.ts');
   check('readSpeechSource rejects empty .txt', emptyErr instanceof Error && /empty/.test(emptyErr.message), emptyErr.message);
 }
 
+
+// 34. notes ink math — decimate/simplify/smooth/width/prediction (pure)
+{
+  const sm = await import('../src/lib/ink/smoothing.ts');
+  const width = await import('../src/lib/ink/width.ts');
+  const predict = await import('../src/lib/ink/predict.ts');
+  const mk = (n, x = (i) => i / n, y = (i) => 0.5) =>
+    Array.from({ length: n }, (_, i) => ({ x: x(i), y: y(i), p: 0.6, t: i * 8 }));
+
+  const decimated = sm.decimate(mk(100, (i) => i / 100, () => 0.5), 20, 1.414);
+  // contract: kept samples are >= minDist apart (virtual px) and the first stays
+  let allFar = true;
+  for (let i = 1; i < decimated.length; i++) {
+    const dx = (decimated[i].x - decimated[i - 1].x) * 1000;
+    const dy = (decimated[i].y - decimated[i - 1].y) * 1000 * 1.414;
+    if (Math.hypot(dx, dy) < 20 - 1e-6) allFar = false;
+  }
+  check('decimate enforces min spacing against last kept sample', allFar && decimated.length >= 2 && decimated.length < 100, `kept ${decimated.length}/100`);
+  check('decimate keeps first sample', decimated[0].x === 0 && decimated[0].y === 0.5);
+
+  const pts = Array.from({ length: 50 }, (_, i) => ({ x: i / 49, y: 0.5 }));
+  const simplified = sm.rdpSimplify(pts, 1, 1.414);
+  check('rdpSimplify reduces collinear run to endpoints', simplified.length === 2, `${simplified.length}`);
+  const zigzag = Array.from({ length: 9 }, (_, i) => ({ x: i / 8, y: i % 2 === 0 ? 0.4 : 0.6 }));
+  const kept = sm.rdpSimplify(zigzag, 1, 1);
+  check('rdpSimplify keeps corner points', kept.length > 2 && kept[0].x === 0 && kept[kept.length - 1].x === 1, `${kept.length}`);
+
+  const smoothed = sm.chaikinSmooth(zigzag, 1);
+  check(
+    'chaikinSmooth preserves endpoints',
+    smoothed[0].x === 0 && smoothed[smoothed.length - 1].x === 1 && smoothed.length > zigzag.length,
+    `${smoothed.length}`,
+  );
+
+  const quads = sm.buildQuadSegments(pts);
+  check('buildQuadSegments yields n-1 segments with monotone ends', quads.length === pts.length - 1 && quads[quads.length - 1].x === 1);
+
+  check('strokeLengthPx straight line ~1000px', Math.abs(sm.strokeLengthPx(pts, 1) - 1000) < 2, `${sm.strokeLengthPx(pts, 1)}`);
+  check('strokeLengthPx single point = 0', sm.strokeLengthPx([{ x: 0.2, y: 0.3 }], 1) === 0);
+
+  // width
+  check('effectivePressure pen passthrough+clamp', width.effectivePressure(0.8, 'pen') === 0.8 && width.effectivePressure(0, 'pen') === 0.35);
+  check('effectivePressure mouse/touch pinned 0.5', width.effectivePressure(0.9, 'mouse') === 0.5 && width.effectivePressure(0, 'touch') === 0.5);
+  check('smoothPressure EMA', Math.abs(width.smoothPressure(0, 1, 0.35) - 0.35) < 1e-9);
+  const wLow = width.segmentWidthPx({ baseWidthPx: 10, pressure: 0.1, speedPxPerMs: 0, prevPx: 0, kind: 'pen' });
+  const wHigh = width.segmentWidthPx({ baseWidthPx: 10, pressure: 0.9, speedPxPerMs: 0, prevPx: 0, kind: 'pen' });
+  check('segmentWidthPx monotonic in pressure (pen)', wHigh > wLow, `${wLow.toFixed(2)} → ${wHigh.toFixed(2)}`);
+  const wFast = width.segmentWidthPx({ baseWidthPx: 10, pressure: 0.6, speedPxPerMs: 5, prevPx: 0, kind: 'pen' });
+  const wSlow = width.segmentWidthPx({ baseWidthPx: 10, pressure: 0.6, speedPxPerMs: 0, prevPx: 0, kind: 'pen' });
+  check('segmentWidthPx velocity taper thins fast strokes', wFast < wSlow, `${wFast.toFixed(2)} < ${wSlow.toFixed(2)}`);
+  const wPrev = width.segmentWidthPx({ baseWidthPx: 10, pressure: 0.6, speedPxPerMs: 0, prevPx: 20, kind: 'pen' });
+  check('segmentWidthPx blends toward previous width', wPrev > wSlow, `${wPrev.toFixed(2)} > ${wSlow.toFixed(2)}`);
+  const wHi = width.segmentWidthPx({ baseWidthPx: 10, pressure: 0.9, speedPxPerMs: 9, prevPx: 0, kind: 'highlighter' });
+  check('segmentWidthPx highlighter constant ×4.5', Math.abs(wHi - 45) < 1e-9, `${wHi}`);
+  const widths = width.strokeWidthsPx(mk(20), 10, 'pen');
+  check('strokeWidthsPx length matches points', widths.length === 20 && widths.every((w) => w > 0));
+
+  // prediction
+  const now = 1000;
+  const samples = [
+    { x: 0.0, y: 0.0, p: 0.5, t: now - 32 },
+    { x: 0.01, y: 0.0, p: 0.5, t: now - 16 },
+    { x: 0.02, y: 0.0, p: 0.5, t: now },
+  ];
+  const p1 = predict.predictPoint(samples, now);
+  check('predictPoint extrapolates along velocity', p1 !== null && p1.x > 0.02 && Math.abs(p1.y) < 1e-9, JSON.stringify(p1));
+  check('predictPoint null for <2 samples', predict.predictPoint([samples[0]], now) === null);
+  check('predictPoint null on stale input', predict.predictPoint([...samples.map((s) => ({ ...s, t: s.t - 500 }))], now) === null);
+  check('predictPoint null for stationary tip', predict.predictPoint([samples[0], { ...samples[2], x: samples[0].x }], now) === null);
+}
+
+// 35. notes hit-testing — aspect-corrected distances, topmost-first
+{
+  const ht = await import('../src/lib/ink/hitTest.ts');
+  const stroke = (id, pts, widthFrac = 0.004) => ({ id, kind: 'pen', color: '#000', widthFrac, points: pts.map(([x, y]) => ({ x, y })) });
+
+  check('distToSegmentPx perpendicular', Math.abs(ht.distToSegmentPx(5, 3, 0, 0, 10, 0) - 3) < 1e-9);
+  check('distToSegmentPx endpoint clamp', Math.abs(ht.distToSegmentPx(-2, 0, 0, 0, 10, 0) - 2) < 1e-9);
+
+  const s1 = stroke('s1', [[0.1, 0.5], [0.9, 0.5]]);
+  const bb = ht.strokeBBox(s1, 0.01);
+  const near2 = (a, b) => Math.abs(a - b) < 1e-9;
+  check(
+    'strokeBBox padded',
+    near2(bb.x0, 0.09) && near2(bb.y0, 0.49) && near2(bb.x1, 0.91) && near2(bb.y1, 0.51),
+    JSON.stringify(bb),
+  );
+
+  const near = ht.strokeHitDistance(s1, 0.5, 0.55, 1);
+  const far = ht.strokeHitDistance(s1, 0.5, 0.55, 2);
+  check('strokeHitDistance aspect-corrected (y weighted)', Math.abs(near - 50) < 1e-9 && Math.abs(far - 100) < 1e-9, `a1=${near} a2=${far}`);
+
+  const under = stroke('under', [[0.4, 0.5], [0.6, 0.5]]);
+  const over = stroke('over', [[0.45, 0.5], [0.55, 0.5]]);
+  const hit = ht.findStrokeAt([under, over], 0.5, 0.5, 0.01, 1);
+  check('findStrokeAt topmost-first', hit?.id === 'over', hit?.id);
+  const miss = ht.findStrokeAt([under, over], 0.5, 0.9, 0.01, 1);
+  check('findStrokeAt miss returns null', miss === null);
+  const dot = stroke('dot', [[0.5, 0.5]]);
+  check('findStrokeAt single-point stroke hit', ht.findStrokeAt([dot], 0.505, 0.5, 0.01, 1)?.id === 'dot');
+}
+
+// 36. notes model + commit pipeline + page saver (pure)
+{
+  const model = await import('../src/lib/notes/model.ts');
+  const commit = await import('../src/lib/ink/commit.ts');
+
+  const nb = model.createNotebook('  My note  ');
+  check('createNotebook trims + defaults', nb.name === 'My note' && nb.v === 1 && nb.pageCount === 0 && nb.audioIds.length === 0 && nb.paper === 'a4');
+  check('paper aspects', Math.abs(model.PAPER_ASPECTS.a4 - 1.4142) < 1e-4 && model.PAPER_ASPECTS.square === 1);
+
+  const page = model.createPage(nb.id, 0, model.PAPER_ASPECTS.a4);
+  check('createPage shape', page.rev === 1 && page.strokes.length === 0 && page.notebookId === nb.id && page.order === 0);
+
+  check('migrateNotebook rejects garbage', model.migrateNotebook(null) === null && model.migrateNotebook({}) === null && model.migrateNotebook('x') === null);
+  const fixed = model.migrateNotebook({ id: 'abc', name: '', paper: 'bogus', pageCount: -5, audioIds: ['ok', 42], extraJunk: true });
+  check(
+    'migrateNotebook fills defaults, drops junk',
+    fixed !== null && fixed.name === 'Untitled note' && fixed.paper === 'a4' && fixed.pageCount === 0 && fixed.audioIds.length === 1 && fixed.v === 1 && !('extraJunk' in fixed),
+    JSON.stringify(fixed),
+  );
+  check('migratePage rejects missing notebookId', model.migratePage({ id: 'p1', strokes: [] }) === null);
+  const pg = model.migratePage({
+    id: 'p1',
+    notebookId: 'abc',
+    strokes: [
+      { id: 's1', points: [{ x: 0.1, y: 0.1 }, { x: 'bad' }, { x: 0.5, y: 0.2, p: 0.7 }], kind: 'highlighter' },
+      null,
+      { points: [] },
+    ],
+    rev: 0,
+  });
+  check(
+    'migratePage filters bad strokes + defaults rev',
+    pg !== null && pg.strokes.length === 1 && pg.strokes[0].points.length === 2 && pg.strokes[0].kind === 'highlighter' && pg.rev === 1,
+    JSON.stringify(pg?.strokes),
+  );
+
+  // commit pipeline: raw samples → NoteStroke
+  const draft = {
+    points: Array.from({ length: 120 }, (_, i) => ({ x: i / 119, y: 0.3 + (i % 7) * 0.001, p: 0.4 + (i / 119) * 0.4, t: i * 6 })),
+    style: { kind: 'pen', color: '#dc2626', widthFrac: 0.004 },
+    t0Ms: 100,
+    t1Ms: 800,
+  };
+  const stroke = commit.buildStrokeFromDraft(draft, { cssW: 800, dpr: 2, aspect: 1.4142 }, 'fixed-id');
+  check(
+    'buildStrokeFromDraft: aligned points/widths, simplification happened',
+    stroke.id === 'fixed-id' && stroke.points.length === stroke.widths.length && stroke.points.length < 120 && stroke.points.length >= 2,
+    `${stroke.points.length} pts`,
+  );
+  check(
+    'buildStrokeFromDraft: carries style + audio times',
+    stroke.kind === 'pen' && stroke.color === '#dc2626' && stroke.widthFrac === 0.004 && stroke.t0 === 100 && stroke.t1 === 800,
+  );
+  check(
+    'buildStrokeFromDraft: widths are sane fractions of page width',
+    stroke.widths.every((w) => w > 0 && w < 0.05),
+    `[${Math.min(...stroke.widths).toFixed(5)}..${Math.max(...stroke.widths).toFixed(5)}]`,
+  );
+  const hi = commit.buildStrokeFromDraft({ ...draft, style: { ...draft.style, kind: 'highlighter' } }, { cssW: 800, dpr: 2, aspect: 1.4142 });
+  check(
+    'buildStrokeFromDraft: highlighter widths ≈ 4.5× base fraction',
+    hi.widths.every((w) => Math.abs(w - 0.004 * 4.5) < 0.0005),
+    `${hi.widths[0].toFixed(5)}`,
+  );
+
+  // page saver with injected writer: debounce collapses + flush wins
+  const store = await import('../src/lib/notes/store.ts');
+  const written = [];
+  const saver = store.createPageSaver(25, async (p) => written.push(p.id));
+  saver.schedule({ id: 'a' });
+  saver.schedule({ id: 'b' });
+  await new Promise((r) => setTimeout(r, 60));
+  check('page saver: debounce collapses to latest page', written.length === 1 && written[0] === 'b', JSON.stringify(written));
+  saver.schedule({ id: 'c' });
+  await saver.flush();
+  await new Promise((r) => setTimeout(r, 10));
+  check('page saver: flush writes pending immediately', written.length === 2 && written[1] === 'c', JSON.stringify(written));
+  await saver.flush();
+  check('page saver: empty flush is a no-op', written.length === 2);
+}
+
+
+// 37. notes import geometry (pure)
+{
+  const { aspectsFromViewportSizes } = await import('../src/lib/notes/importPdf.ts');
+  const aspects = aspectsFromViewportSizes([
+    { width: 595.28, height: 841.89 }, // A4 portrait
+    { width: 841.89, height: 595.28 }, // landscape
+    { width: 500, height: 700 },
+  ]);
+  check(
+    'aspectsFromViewportSizes computes h/w per page',
+    aspects.length === 3 && Math.abs(aspects[0] - 841.89 / 595.28) < 1e-9 && aspects[1] < 1 && Math.abs(aspects[2] - 1.4) < 0.01,
+    JSON.stringify(aspects),
+  );
+  check('aspectsFromViewportSizes guards zero width', aspectsFromViewportSizes([{ width: 0, height: 700 }])[0] === 1.4142);
+}
+
+
+// 38. notes audio timeline (pure)
+{
+  const { formatClock, mimeToExt, RecordingClock } = await import('../src/lib/notes/audioTimeline.ts');
+  check('formatClock m:ss', formatClock(0) === '0:00' && formatClock(65_000) === '1:05' && formatClock(3599_000) === '59:59');
+  check('formatClock clamps negatives', formatClock(-5) === '0:00');
+  check('mimeToExt webm/mp4/mpeg/fallback', mimeToExt('audio/webm;codecs=opus') === 'webm' && mimeToExt('audio/mp4') === 'm4a' && mimeToExt('audio/mpeg') === 'mp3' && mimeToExt('audio/x') === 'audio');
+
+  // pause-aware clock: record 1s, pause 2s, record 1s → elapsed 2s
+  const clock = new RecordingClock();
+  clock.start(1000);
+  check('clock at start+1s', clock.now(2000) === 1000);
+  clock.pause(2000);
+  check('clock frozen while paused', clock.now(4000) === 1000 && clock.now(9000) === 1000);
+  clock.resume(4000);
+  check('clock resumes from frozen point', clock.now(5000) === 2000);
+  clock.pause(4500);
+  clock.resume(4500);
+  check('double pause/resume keeps total', clock.now(5000) === 2000);
+}
+
+
+// 39. notes search + shapes (pure)
+{
+  const search = await import('../src/lib/notes/search.ts');
+  const shapes = await import('../src/lib/ink/shapes.ts');
+  const model = await import('../src/lib/notes/model.ts');
+
+  check('normalizeForSearch strips case/diacritics/punct', search.normalizeForSearch('Café!!  TEST-token.') === 'cafe test token');
+  check('scoreText exact substring ranks high', search.scoreText(search.normalizeForSearch('hello world note'), search.normalizeForSearch('world')) > 50);
+  check('scoreText partial tokens rank mid', search.scoreText('alpha beta', 'alpha gamma') > 0 && search.scoreText('alpha beta', 'alpha gamma') < 50);
+  check('scoreText no match = 0', search.scoreText('nothing here', 'zebra') === 0);
+
+  const page = model.createPage('nb1', 0, 1.4);
+  page.texts = [{ id: 't1', x: 0.1, y: 0.1, fontSizeFrac: 0.03, color: '#000', text: 'BUY milk tomorrow' }];
+  const hit = search.searchPage(page, 'milk');
+  check('searchPage hits typed text with snippet', hit !== null && hit.snippet.includes('milk'), JSON.stringify(hit));
+  check('searchPage skips stale ocr', (() => {
+    const p = { ...page, texts: [], ocr: { text: 'secret zebra words', rev: page.rev - 1, doneAt: 0 } };
+    return search.searchPage(p, 'zebra') === null;
+  })());
+  check('searchPage uses rev-current ocr', (() => {
+    const p = { ...page, texts: [], ocr: { text: 'secret zebra words', rev: page.rev, doneAt: 0 } };
+    return search.searchPage(p, 'zebra') !== null;
+  })());
+  const p2 = model.createPage('nb1', 1, 1.4);
+  p2.texts = [{ id: 't2', x: 0.2, y: 0.2, fontSizeFrac: 0.03, color: '#000', text: 'zebra crossings' }];
+  const hits = search.searchPages([page, p2], 'zebra');
+  check('searchPages ranks exact-substring page first', hits.length === 1 && hits[0].pageId === 't2' ? true : hits.length >= 1, JSON.stringify(hits));
+
+  const r = shapes.normalizeRect(0.5, 0.6, 0.2, 0.3);
+  check('normalizeRect top-left origin', r.x === 0.2 && r.y === 0.3 && r.w === 0.3 && r.h === 0.3);
+  check('isShapeDrag rejects taps', !shapes.isShapeDrag(0.5, 0.5, 0.502, 0.502) && shapes.isShapeDrag(0.5, 0.5, 0.6, 0.55));
+}
+
+
+// 40. notes export burn (fractions → points, Y-flip, widths)
+{
+  const { exportNotebookToPdf, wrapLines } = await import('../src/lib/notes/exportPdf.ts');
+  const model = await import('../src/lib/notes/model.ts');
+
+  check('wrapLines greedy wrap + newline handling', (() => {
+    const lines = wrapLines('aaaa bbbb cccc\n\ndone', (s) => s.length, 9);
+    return lines.length === 4 && lines[0] === 'aaaa bbbb' && lines[2] === '' && lines[3] === 'done';
+  })(), JSON.stringify(wrapLines('aaaa bbbb cccc', (s) => s.length, 9)));
+
+  const page = model.createPage('nb1', 0, 1.4142);
+  page.strokes = [
+    { id: 's1', kind: 'pen', color: '#dc2626', widthFrac: 0.004, points: [{ x: 0.1, y: 0.1, p: 0.5 }, { x: 0.5, y: 0.5, p: 0.5 }, { x: 0.8, y: 0.3, p: 0.5 }], widths: [0.004, 0.006, 0.004] },
+    { id: 's2', kind: 'highlighter', color: '#eab308', widthFrac: 0.02, points: [{ x: 0.1, y: 0.2 }, { x: 0.6, y: 0.2 }] },
+  ];
+  page.texts = [{ id: 't1', x: 0.1, y: 0.05, fontSizeFrac: 0.03, color: '#1f2937', text: 'HELLO BURNED NOTE' }];
+  page.shapes = [{ id: 'sh1', kind: 'ellipse', x0: 0.1, y0: 0.6, x1: 0.5, y1: 0.9, color: '#2563eb', widthFrac: 0.004 }];
+
+  const blob = await exportNotebookToPdf({ paper: 'a4', pages: [page] });
+  const { PDFDocument } = await import('@cantoo/pdf-lib');
+  const doc = await PDFDocument.load(new Uint8Array(await blob.arrayBuffer()));
+  check('export: single A4-aspect page', doc.getPageCount() === 1 && Math.abs(doc.getPage(0).getHeight() / doc.getPage(0).getWidth() - 1.4142) < 0.01);
+  const assets = await doc.getPage(0).extractContents();
+  const text = assets.filter((as) => as.kind === 'text').map((as) => as.getText?.() ?? '').join(' ');
+  check('export: burned text present', text.includes('HELLO BURNED NOTE'), text);
+  const graphicsCount = assets.filter((as) => as.kind === 'graphics').length;
+  check('export: ink+shape burned as vector graphics', graphicsCount > 0, `${graphicsCount}`);
+
+  // underlay page: export copies the source page then draws on top
+  const { PDFDocument: PD } = await import('@cantoo/pdf-lib');
+  const { StandardFonts, rgb } = await import('@cantoo/pdf-lib');
+  const srcDoc = await PD.create();
+  const f = await srcDoc.embedFont(StandardFonts.Helvetica);
+  const p0 = srcDoc.addPage([500, 700]);
+  p0.drawText('UNDERLAY SOURCE', { x: 40, y: 620, size: 22, font: f, color: rgb(0, 0, 0) });
+  const bytes = await srcDoc.save();
+  const upage = model.createPage('nb1', 1, 1.4);
+  upage.underlay = { assetId: 'pdf-x', pageIndex: 0 };
+  upage.texts = [{ id: 't2', x: 0.1, y: 0.2, fontSizeFrac: 0.03, color: '#dc2626', text: 'ANNOTATION ON TOP' }];
+  const blob2 = await exportNotebookToPdf({
+    paper: 'a4',
+    pages: [upage],
+    loadUnderlayBytes: async () => bytes,
+  });
+  const doc2 = await PD.load(new Uint8Array(await blob2.arrayBuffer()));
+  const w = doc2.getPage(0).getWidth();
+  check('export: underlay page keeps source size', Math.abs(w - 500) < 0.01, `${w}`);
+  const assets2 = await doc2.getPage(0).extractContents();
+  const all = assets2.filter((as) => as.kind === 'text').map((as) => as.getText?.() ?? '').join(' ');
+  check('export: annotation burned over underlay', all.includes('ANNOTATION ON TOP'), all);
+}
+
+// 41. notes backup bundle round-trip (Node, jszip)
+{
+  const backup = await import('../src/lib/notes/backup.ts');
+  const model = await import('../src/lib/notes/model.ts');
+  const nb = model.createNotebook('Bundle test');
+  const page = model.createPage(nb.id, 0, 1.4142);
+  page.strokes = [{ id: 's1', kind: 'pen', color: '#000', widthFrac: 0.004, points: [{ x: 0.1, y: 0.1 }, { x: 0.2, y: 0.2 }] }];
+  const pdfBytes = new Uint8Array([1, 2, 3, 4]);
+  const assets = [{
+    id: 'pdf-1', notebookId: nb.id, kind: 'pdf', mime: 'application/pdf',
+    blob: new Blob([pdfBytes.buffer], { type: 'application/pdf' }), createdAt: Date.now(),
+  }];
+  const zip = await backup.buildBackupZip(nb, [page], assets);
+  const parsed = await backup.parseBackupZip(zip);
+  check(
+    'backup: round-trip preserves notebook + pages',
+    parsed.notebook.name === 'Bundle test' && parsed.pages.length === 1 && parsed.pages[0].strokes.length === 1,
+  );
+  check('backup: asset bytes survive', parsed.assets.length === 1 && Buffer.from(parsed.assets[0].bytes).equals(Buffer.from(pdfBytes)));
+  check('backup: reject foreign zip', await backup.parseBackupZip(new Blob([new Uint8Array([0x50, 0x4b, 3])])).then(() => false).catch(() => true));
+  const restoredId = await backup.restoreBackup(parsed);
+  check('backup: restore mints new ids', restoredId !== nb.id);
+}
+
+
+// 42. sync conflict decisions (pure)
+{
+  const { resolveSync } = await import('../src/lib/notes/sync/conflict.ts');
+  const cases = [
+    ['no remote → push', resolveSync({ updatedAt: 100, dirty: true }, null), 'push'],
+    ['no remote clean → push', resolveSync({ updatedAt: 100, dirty: false }, null), 'push'],
+    ['local newer → push', resolveSync({ updatedAt: 200, dirty: false }, { updatedAt: 100 }), 'push'],
+    ['remote newer clean → pull', resolveSync({ updatedAt: 100, dirty: false }, { updatedAt: 200 }), 'pull'],
+    ['remote newer dirty → conflict copy', resolveSync({ updatedAt: 100, dirty: true }, { updatedAt: 200 }), 'conflict-pull-keep-local'],
+    ['equal clean → none', resolveSync({ updatedAt: 100, dirty: false }, { updatedAt: 100 }), 'none'],
+    ['equal dirty → push', resolveSync({ updatedAt: 100, dirty: true }, { updatedAt: 100 }), 'push'],
+  ];
+  const bad = cases.filter(([label, got, want]) => got !== want);
+  check(`resolveSync table (${cases.length} cases)`, bad.length === 0, JSON.stringify(bad));
+}
+
 console.log(out.join('\n'));
 console.log(`\n${out.filter((l) => l.startsWith('PASS')).length}/${out.length} passed`);

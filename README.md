@@ -120,3 +120,20 @@ Generated at build from `NEXT_PUBLIC_ADSENSE_CLIENT` → `out/ads.txt`. Verify
 on file contents. The pdf.js worker is served from the same origin. You can
 verify with DevTools → Network while processing a file: no outbound requests
 carry document data.
+
+## Handwritten Notes (`/notes/`)
+
+A standalone Notability-style notes app inside this repo — deliberately **not**
+part of the PDF tools registry (`tools.ts` untouched; own `(notes)` route group,
+own header/footer links). Ink engine (`src/lib/ink/`): canvas-layered rendering,
+Apple Pencil pressure + coalesced events, palm rejection, stroke prediction.
+Notes persist in IndexedDB (`pdfeditor-notes`). Features: PDF underlays
+(pdfjs), audio recordings synced to strokes (tap a stroke → replay from that
+moment), text boxes, shapes, best-effort handwriting search (tesseract,
+on-demand), export-to-PDF, backup ZIP (restore + iCloud path via the download
+picker), and opt-in Google Drive backup (`NEXT_PUBLIC_GOOGLE_CLIENT_ID`;
+least-privilege `drive.file` scope, tokens in memory only, visible
+`pdfeditor-notes/` folder in the user's Drive). Tests: `scripts/smoke.mjs`
+§34–41 (engine math, model, audio clock, export burn, bundle round-trip,
+sync decisions) and `scripts/browser-test.mjs` Tests 22b–23 (draw/persist,
+import, audio, export, privacy).

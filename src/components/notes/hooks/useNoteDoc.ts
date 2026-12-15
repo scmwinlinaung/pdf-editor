@@ -1,0 +1,293 @@
+'use client';
+
+// useNoteDoc — loads a notebook + its pages into memory and owns ALL writes.
+// mutatePage is the single mutation path: snapshot → apply → rev bump →
+// debounced save. Undo/redo history is per active page and lives here so
+// there is exactly one owner of document state.
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  createPage,
+  clonePage,
+  newId,
+  PAPER_ASPECTS,
+  type NoteNotebook,
+  type NotePage,
+} from '@/lib/notes/model';
+import {
+  createPageSaver,
+  deletePage as dbDeletePage,
+  getNotebook,
+  listPages,
+  putNotebook,
+  putPages,
+} from '@/lib/notes/store';
+
+const UNDO_CAP = 49;
+
+export interface UseNoteDoc {
+  ready: boolean;
+  notebook: NoteNotebook | null;
+  pages: NotePage[];
+  pageIndex: number;
+  activePage: NotePage | null;
+  canUndo: boolean;
+  canRedo: boolean;
+  setPageIndex(i: number): void;
+  mutatePage(pageId: string, fn: (draft: NotePage) => NotePage, opts?: { undo?: 'snapshot' | 'none' }): void;
+  undo(): void;
+  redo(): void;
+  addPage(): Promise<void>;
+  duplicatePage(pageId: string): Promise<void>;
+  removePage(pageId: string): Promise<void>;
+  rename(name: string): Promise<void>;
+  /** register a finished recording on the notebook */
+  attachAudio(assetId: string): Promise<void>;
+  flush(): Promise<void>;
+}
+
+export function useNoteDoc(notebookId: string | null, enabled: boolean): UseNoteDoc {
+  const [notebook, setNotebook] = useState<NoteNotebook | null>(null);
+  const [pages, setPages] = useState<NotePage[]>([]);
+  const [pageIndex, setPageIndex] = useState(0);
+  const [ready, setReady] = useState(false);
+  const [historyVersion, setHistoryVersion] = useState(0);
+  const pastRef = useRef<NotePage[]>([]);
+  const futureRef = useRef<NotePage[]>([]);
+  const saverRef = useRef(createPageSaver());
+  const activeIdRef = useRef<string | null>(null);
+
+  // load notebook + pages
+  useEffect(() => {
+    if (!enabled || !notebookId) {
+      setReady(false);
+      setNotebook(null);
+      setPages([]);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      const nb = await getNotebook(notebookId);
+      if (cancelled) return;
+      if (!nb) {
+        setReady(true);
+        return;
+      }
+      let loaded = await listPages(nb.id);
+      if (loaded.length === 0) {
+        const first = createPage(nb.id, 0, PAPER_ASPECTS[nb.paper]);
+        loaded = [first];
+        await putPages([first]);
+        nb.pageCount = 1;
+        await putNotebook(nb);
+      }
+      if (cancelled) return;
+      pastRef.current = [];
+      futureRef.current = [];
+      activeIdRef.current = loaded[0].id;
+      setNotebook(nb);
+      setPages(loaded);
+      setPageIndex(0);
+      setReady(true);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled, notebookId]);
+
+  const touchNotebook = useCallback((nb: NoteNotebook): NoteNotebook => {
+    const next = { ...nb, updatedAt: Date.now() };
+    setNotebook(next);
+    void putNotebook(next);
+    return next;
+  }, []);
+
+  const mutatePage = useCallback(
+    (pageId: string, fn: (draft: NotePage) => NotePage, opts?: { undo?: 'snapshot' | 'none' }) => {
+      setPages((prev) => {
+        const idx = prev.findIndex((p) => p.id === pageId);
+        if (idx === -1) return prev;
+        const current = prev[idx];
+        if (opts?.undo !== 'none') {
+          pastRef.current = [...pastRef.current.slice(-UNDO_CAP + 1), clonePage(current)];
+          futureRef.current = [];
+        }
+        const next = fn(clonePage(current));
+        next.rev = current.rev + 1;
+        next.updatedAt = Date.now();
+        saverRef.current.schedule(next);
+        const out = prev.slice();
+        out[idx] = next;
+        return out;
+      });
+      setNotebook((nb) => (nb ? { ...nb, updatedAt: Date.now() } : nb));
+      setHistoryVersion((v) => v + 1);
+    },
+    [],
+  );
+
+  const undo = useCallback(() => {
+    setPages((prev) => {
+      const idx = prev.findIndex((p) => p.id === activeIdRef.current);
+      if (idx === -1 || pastRef.current.length === 0) return prev;
+      const past = pastRef.current;
+      const snapshot = past[past.length - 1];
+      const current = prev[idx];
+      pastRef.current = past.slice(0, -1);
+      futureRef.current = [clonePage(current), ...futureRef.current.slice(0, UNDO_CAP - 1)];
+      const restored = { ...clonePage(snapshot), rev: current.rev + 1, updatedAt: Date.now() };
+      saverRef.current.schedule(restored);
+      const out = prev.slice();
+      out[idx] = restored;
+      return out;
+    });
+    setHistoryVersion((v) => v + 1);
+  }, []);
+
+  const redo = useCallback(() => {
+    setPages((prev) => {
+      const idx = prev.findIndex((p) => p.id === activeIdRef.current);
+      if (idx === -1 || futureRef.current.length === 0) return prev;
+      const [next, ...rest] = futureRef.current;
+      const current = prev[idx];
+      futureRef.current = rest;
+      pastRef.current = [...pastRef.current.slice(-UNDO_CAP), clonePage(current)];
+      const restored = { ...clonePage(next), rev: current.rev + 1, updatedAt: Date.now() };
+      saverRef.current.schedule(restored);
+      const out = prev.slice();
+      out[idx] = restored;
+      return out;
+    });
+    setHistoryVersion((v) => v + 1);
+  }, []);
+
+  const setPageIndexSafe = useCallback(
+    (i: number) => {
+      void saverRef.current.flush();
+      setPages((prev) => {
+        if (prev[i]) activeIdRef.current = prev[i].id;
+        return prev;
+      });
+      pastRef.current = [];
+      futureRef.current = [];
+      setPageIndex(i);
+    },
+    [],
+  );
+
+  const addPage = useCallback(async () => {
+    if (!notebook) return;
+    await saverRef.current.flush();
+    const next = createPage(notebook.id, pages.length, PAPER_ASPECTS[notebook.paper]);
+    setPages((prev) => [...prev, next]);
+    activeIdRef.current = next.id;
+    await putPages([next]);
+    const nb = { ...notebook, pageCount: pages.length + 1, updatedAt: Date.now() };
+    setNotebook(nb);
+    void putNotebook(nb);
+    pastRef.current = [];
+    futureRef.current = [];
+    setPageIndex(pages.length);
+  }, [notebook, pages.length]);
+
+  const duplicatePage = useCallback(
+    async (pageId: string) => {
+      if (!notebook) return;
+      const idx = pages.findIndex((p) => p.id === pageId);
+      if (idx === -1) return;
+      await saverRef.current.flush();
+      const copy = clonePage(pages[idx]);
+      copy.id = newId();
+      copy.notebookId = notebook.id;
+      copy.rev = 1;
+      copy.updatedAt = Date.now();
+      const out = pages.slice();
+      out.splice(idx + 1, 0, copy);
+      // renumber orders
+      const renumbered = out.map((p, i) => ({ ...p, order: i }));
+      setPages(renumbered);
+      await putPages(renumbered);
+      const nb = { ...notebook, pageCount: renumbered.length, updatedAt: Date.now() };
+      setNotebook(nb);
+      void putNotebook(nb);
+    },
+    [notebook, pages],
+  );
+
+  const removePage = useCallback(
+    async (pageId: string) => {
+      if (!notebook) return;
+      await saverRef.current.flush();
+      const remaining = pages.filter((p) => p.id !== pageId).map((p, i) => ({ ...p, order: i }));
+      await dbDeletePage(pageId);
+      setPages(remaining);
+      const nb = { ...notebook, pageCount: remaining.length, updatedAt: Date.now() };
+      setNotebook(nb);
+      void putNotebook(nb);
+      setPageIndex((i) => Math.max(0, Math.min(i, remaining.length - 1)));
+      activeIdRef.current = remaining[Math.max(0, Math.min(pageIndex, remaining.length - 1))]?.id ?? null;
+      pastRef.current = [];
+      futureRef.current = [];
+    },
+    [notebook, pages, pageIndex],
+  );
+
+  const rename = useCallback(
+    async (name: string) => {
+      if (!notebook) return;
+      touchNotebook({ ...notebook, name: name.trim() || notebook.name });
+    },
+    [notebook, touchNotebook],
+  );
+
+  const attachAudio = useCallback(
+    async (assetId: string) => {
+      if (!notebook || notebook.audioIds.includes(assetId)) return;
+      touchNotebook({ ...notebook, audioIds: [...notebook.audioIds, assetId] });
+    },
+    [notebook, touchNotebook],
+  );
+
+  const flush = useCallback(async () => {
+    await saverRef.current.flush();
+    if (notebook) await putNotebook(notebook);
+  }, [notebook]);
+
+  // flush pending writes when the tab hides or closes
+  useEffect(() => {
+    const onHide = () => {
+      void saverRef.current.flush();
+    };
+    window.addEventListener('pagehide', onHide);
+    document.addEventListener('visibilitychange', onHide);
+    return () => {
+      window.removeEventListener('pagehide', onHide);
+      document.removeEventListener('visibilitychange', onHide);
+    };
+  }, []);
+
+  const activePage = useMemo(() => pages[pageIndex] ?? null, [pages, pageIndex]);
+  // history stacks are refs — historyVersion bumps force these to re-evaluate
+  const canUndo = useMemo(() => pastRef.current.length > 0, [historyVersion]);
+  const canRedo = useMemo(() => futureRef.current.length > 0, [historyVersion]);
+
+  return {
+    ready,
+    notebook,
+    pages,
+    pageIndex,
+    activePage,
+    canUndo,
+    canRedo,
+    setPageIndex: setPageIndexSafe,
+    mutatePage,
+    undo,
+    redo,
+    addPage,
+    duplicatePage,
+    removePage,
+    rename,
+    attachAudio,
+    flush,
+  };
+}

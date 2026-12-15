@@ -37,6 +37,7 @@ const tools = {
   'page-numbers': ['Page Numbers', 'Custom format, position and range'],
   'pdf-to-speech': ['PDF to Voice', 'Turn any PDF into natural MP3 speech'],
   'speech-to-pdf': ['Voice to PDF', 'Transcribe speech and audio into documents'],
+  notes: ['Handwritten Notes', 'Notability-style ink, PDF annotation and synced audio — in your browser'],
 };
 
 await mkdir('public/og', { recursive: true });

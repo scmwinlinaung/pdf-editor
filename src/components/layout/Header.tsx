@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { Logo } from './Logo';
 import { ToolsMenu } from './ToolsMenu';
-import { ShieldCheck } from 'lucide-react';
+import { NotebookPen, ShieldCheck } from 'lucide-react';
 
 export function Header() {
   return (
@@ -10,6 +10,14 @@ export function Header() {
         <Logo />
         <div className="hidden items-center gap-1 md:flex">
           <ToolsMenu />
+          {/* Notes is a standalone feature — deliberately outside ToolsMenu */}
+          <Link
+            href="/notes/"
+            className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+          >
+            <NotebookPen className="h-4 w-4" aria-hidden="true" />
+            Notes
+          </Link>
           <Link
             href="/about/"
             className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900"
@@ -21,7 +29,14 @@ export function Header() {
             100% private — files stay on your device
           </span>
         </div>
-        <div className="md:hidden">
+        <div className="flex items-center gap-1 md:hidden">
+          <Link
+            href="/notes/"
+            className="flex items-center gap-1.5 rounded-lg px-2 py-2 text-sm font-medium text-slate-600"
+          >
+            <NotebookPen className="h-4 w-4" aria-hidden="true" />
+            Notes
+          </Link>
           <ToolsMenu />
         </div>
       </div>

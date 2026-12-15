@@ -1,0 +1,399 @@
+'use client';
+
+// CanvasStage — the layered page: paper → highlight → ink → live (events) →
+// text overlay. The live canvas is the ONLY event target; the engine paints
+// synchronously inside pointermove, committed layers re-render on page
+// revisions. Geometry is cached — the page rect is NEVER measured per event.
+
+import { useEffect, useRef, useState } from 'react';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
+import type { InkStyle, NoteTool } from '@/lib/ink/types';
+import type { ShapeKind } from '@/lib/notes/model';
+import { InkEngine } from '@/lib/ink/engine';
+import { buildStrokeFromDraft } from '@/lib/ink/commit';
+import { findStrokeAt } from '@/lib/ink/hitTest';
+import { isShapeDrag, normalizeRect } from '@/lib/ink/shapes';
+import { renderCommittedHighlight, renderCommittedInk, renderShape, sizeCanvas } from '@/lib/ink/renderer';
+import { newId, type NoteShapeItem, type NoteStroke, type NoteTextItem } from '@/lib/notes/model';
+
+const MAX_RENDER_WIDTH = 1200;
+const UNDERLAY_DEBOUNCE_MS = 150;
+const TEXT_WFRAC = 0.6;
+const TEXT_FONTSIZE_FRAC = 0.032;
+
+function clearLive(canvas: HTMLCanvasElement): void {
+  canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
+}
+
+export interface CanvasStageProps {
+  page: import('@/lib/notes/model').NotePage;
+  tool: NoteTool;
+  style: InkStyle;
+  palmRejection: 'auto' | 'off';
+  zoom: number;
+  underlayDoc: PDFDocumentProxy | null;
+  shapeKind: ShapeKind;
+  /** stroke clock — recording-relative while recording, else wall time */
+  clock?: () => number;
+  onCommitStroke(stroke: NoteStroke): void;
+  onEraseStart(): void;
+  onErase(ids: string[]): void;
+  onSelect(strokeId: string | null): void;
+  onCommitText(item: NoteTextItem): void;
+  onUpdateText(id: string, text: string): void;
+  onDeleteText(id: string): void;
+  onCommitShape(shape: NoteShapeItem): void;
+}
+
+export function CanvasStage(props: CanvasStageProps) {
+  const { page, tool, style, palmRejection, zoom, underlayDoc } = props;
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const paperRef = useRef<HTMLCanvasElement>(null);
+  const highlightRef = useRef<HTMLCanvasElement>(null);
+  const inkRef = useRef<HTMLCanvasElement>(null);
+  const liveRef = useRef<HTMLCanvasElement>(null);
+  const engineRef = useRef<InkEngine | null>(null);
+
+  const [availW, setAvailW] = useState(0);
+  const [editingText, setEditingText] = useState<{ id: string; value: string } | null>(null);
+  const rectRef = useRef<DOMRect | null>(null);
+  const transformRef = useRef({ cssW: 0, cssH: 0, dpr: 1 });
+  const strokesRef = useRef<NoteStroke[]>(page.strokes);
+  const propsRef = useRef(props);
+  propsRef.current = props;
+
+  const cssW = availW > 0 ? Math.min(availW * zoom, MAX_RENDER_WIDTH * zoom) : 0;
+  const cssH = cssW > 0 ? cssW * page.aspect : 0;
+  const dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+
+  // measure the available width
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver((entries) => {
+      const w = Math.floor(entries[0].contentRect.width) - 24;
+      setAvailW(Math.max(200, Math.min(w, MAX_RENDER_WIDTH)));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // cache the page rect — refreshed on layout changes + scroll, never per event
+  useEffect(() => {
+    const refresh = () => {
+      rectRef.current = liveRef.current?.parentElement?.getBoundingClientRect() ?? null;
+    };
+    refresh();
+    const scroller = scrollRef.current;
+    scroller?.addEventListener('scroll', refresh, { passive: true });
+    window.addEventListener('resize', refresh);
+    return () => {
+      scroller?.removeEventListener('scroll', refresh);
+      window.removeEventListener('resize', refresh);
+    };
+  }, [cssW, cssH]);
+
+  // keep the transform current
+  useEffect(() => {
+    transformRef.current = { cssW, cssH, dpr };
+    if (cssW > 0) {
+      for (const c of [paperRef.current, highlightRef.current, inkRef.current, liveRef.current]) {
+        if (c) sizeCanvas(c, cssW, cssH, dpr);
+      }
+      const paperCtx = paperRef.current?.getContext('2d');
+      if (paperCtx) {
+        paperCtx.fillStyle = '#ffffff';
+        paperCtx.fillRect(0, 0, paperRef.current!.width, paperRef.current!.height);
+      }
+    }
+  }, [cssW, cssH, dpr]);
+
+  // underlay PDF page → paper canvas (debounced on zoom/resize, cancellable)
+  const underlayTaskRef = useRef<{ cancel(): void } | null>(null);
+  const underlaySeqRef = useRef(0);
+  useEffect(() => {
+    const canvas = paperRef.current;
+    const underlay = page.underlay;
+    if (!canvas || cssW <= 0 || !underlayDoc || !underlay) return;
+    const seq = ++underlaySeqRef.current;
+    const timer = setTimeout(() => {
+      void (async () => {
+        try {
+          const pdfPage = await underlayDoc.getPage(underlay.pageIndex + 1);
+          if (seq !== underlaySeqRef.current) {
+            pdfPage.cleanup();
+            return;
+          }
+          const base = pdfPage.getViewport({ scale: 1 });
+          const scale = (cssW * dpr) / base.width;
+          const viewport = pdfPage.getViewport({ scale });
+          canvas.width = Math.ceil(viewport.width);
+          canvas.height = Math.ceil(viewport.height);
+          const ctx = canvas.getContext('2d')!;
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          underlayTaskRef.current?.cancel();
+          const task = pdfPage.render({ canvas, canvasContext: ctx, viewport });
+          underlayTaskRef.current = task;
+          await task.promise;
+          pdfPage.cleanup();
+        } catch {
+          // cancelled or render failure — paper stays white
+        }
+      })();
+    }, UNDERLAY_DEBOUNCE_MS);
+    return () => {
+      clearTimeout(timer);
+      underlaySeqRef.current++;
+      underlayTaskRef.current?.cancel();
+      underlayTaskRef.current = null;
+    };
+  }, [underlayDoc, page.underlay?.assetId, page.underlay?.pageIndex, cssW, cssH, dpr, page.id]);
+
+  // committed layers re-render on page revision / resize / page switch
+  useEffect(() => {
+    if (cssW <= 0) return;
+    strokesRef.current = page.strokes;
+    const hlCtx = highlightRef.current?.getContext('2d');
+    const inkCtx = inkRef.current?.getContext('2d');
+    const t = transformRef.current;
+    if (hlCtx) renderCommittedHighlight(hlCtx, page.strokes, t);
+    if (inkCtx) renderCommittedInk(inkCtx, page.strokes, page.shapes, t);
+    engineRef.current?.invalidate();
+    engineRef.current?.setAspect(page.aspect);
+  }, [page, cssW, cssH]);
+
+  // create + attach the engine once
+  useEffect(() => {
+    const live = liveRef.current;
+    if (!live) return;
+    const engine = new InkEngine({
+      liveCanvas: live,
+      getPageRect: () => rectRef.current,
+      getTransform: () => transformRef.current,
+      pageAspect: page.aspect,
+      callbacks: {
+        onCommitStroke: (draft) => {
+          const t = transformRef.current;
+          const stroke = buildStrokeFromDraft(draft, { cssW: t.cssW, dpr: t.dpr, aspect: page.aspect });
+          strokesRef.current = [...strokesRef.current, stroke];
+          propsRef.current.onCommitStroke(stroke);
+        },
+        onEraseStart: () => propsRef.current.onEraseStart(),
+        onErase: (ids) => {
+          const dead = new Set(ids);
+          strokesRef.current = strokesRef.current.filter((s) => !dead.has(s.id));
+          propsRef.current.onErase(ids);
+        },
+        onTap: (xF, yF) => {
+          const { tool: currentTool } = propsRef.current;
+          if (currentTool === 'select') {
+            const hit = findStrokeAt(strokesRef.current, xF, yF, 0.01, page.aspect);
+            propsRef.current.onSelect(hit?.id ?? null);
+          }
+        },
+        onCancel: () => {},
+      },
+    });
+    engine.setStrokeProvider(() => strokesRef.current);
+    engine.attach();
+    engineRef.current = engine;
+    return () => {
+      engine.destroy();
+      engineRef.current = null;
+    };
+    // page.aspect is read through refs at call time — engine created once
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // sync tool/style/palm settings into the engine
+  useEffect(() => engineRef.current?.setTool(tool), [tool]);
+  useEffect(() => engineRef.current?.setStyle(style), [style]);
+  useEffect(() => engineRef.current?.setPalmRejection(palmRejection), [palmRejection]);
+  useEffect(() => {
+    if (props.clock) engineRef.current?.setClock(props.clock);
+  }, [props.clock]);
+
+  // text tool: tap an empty spot → place a text item and open inline editing
+  useEffect(() => {
+    if (tool !== 'text') return;
+    const canvas = liveRef.current;
+    if (!canvas) return;
+    const place = (e: PointerEvent) => {
+      const rect = rectRef.current;
+      if (!rect) return;
+      const x = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+      const y = Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height));
+      const item: NoteTextItem = {
+        id: newId(),
+        x,
+        y,
+        wFrac: TEXT_WFRAC,
+        fontSizeFrac: TEXT_FONTSIZE_FRAC,
+        color: propsRef.current.style.color,
+        text: '',
+      };
+      propsRef.current.onCommitText(item);
+      setEditingText({ id: item.id, value: '' });
+    };
+    canvas.addEventListener('pointerdown', place);
+    return () => canvas.removeEventListener('pointerdown', place);
+  }, [tool]);
+
+  // shape tool: drag to draw (live preview, commit on release)
+  useEffect(() => {
+    if (tool !== 'shape') return;
+    const canvas = liveRef.current;
+    if (!canvas) return;
+    let anchor: { x: number; y: number } | null = null;
+    const toFrac = (e: PointerEvent) => {
+      const rect = rectRef.current;
+      if (!rect) return null;
+      return {
+        x: Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)),
+        y: Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height)),
+      };
+    };
+    const down = (e: PointerEvent) => {
+      anchor = toFrac(e);
+      e.preventDefault();
+      canvas.setPointerCapture(e.pointerId);
+    };
+    const move = (e: PointerEvent) => {
+      if (!anchor) return;
+      const pt = toFrac(e);
+      if (!pt) return;
+      const ctx = canvas.getContext('2d')!;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const r = normalizeRect(anchor.x, anchor.y, pt.x, pt.y);
+      const t = transformRef.current;
+      renderShape(ctx, {
+        id: 'preview',
+        kind: propsRef.current.shapeKind,
+        x0: r.x,
+        y0: r.y,
+        x1: r.x + r.w,
+        y1: r.y + r.h,
+        color: propsRef.current.style.color,
+        widthFrac: propsRef.current.style.widthFrac,
+      }, t);
+    };
+    const up = (e: PointerEvent) => {
+      if (!anchor) return;
+      const pt = toFrac(e);
+      const a = anchor;
+      anchor = null;
+      clearLive(canvas);
+      if (!pt || !isShapeDrag(a.x, a.y, pt.x, pt.y)) return;
+      const r = normalizeRect(a.x, a.y, pt.x, pt.y);
+      propsRef.current.onCommitShape({
+        id: newId(),
+        kind: propsRef.current.shapeKind,
+        x0: r.x,
+        y0: r.y,
+        x1: r.x + r.w,
+        y1: r.y + r.h,
+        color: propsRef.current.style.color,
+        widthFrac: propsRef.current.style.widthFrac,
+      });
+    };
+    canvas.addEventListener('pointerdown', down);
+    canvas.addEventListener('pointermove', move);
+    canvas.addEventListener('pointerup', up);
+    canvas.addEventListener('pointercancel', () => {
+      anchor = null;
+      clearLive(canvas);
+    });
+    return () => {
+      canvas.removeEventListener('pointerdown', down);
+      canvas.removeEventListener('pointermove', move);
+      canvas.removeEventListener('pointerup', up);
+    };
+  }, [tool]);
+
+  return (
+    <div ref={scrollRef} className="flex-1 overflow-auto bg-slate-100">
+      <div className="mx-auto w-fit px-3 py-4">
+        <div
+          className="relative bg-white shadow-md ring-1 ring-slate-200"
+          style={{
+            width: cssW > 0 ? Math.round(cssW) : 320,
+            height: cssH > 0 ? Math.round(cssH) : 452,
+            touchAction: 'none',
+            WebkitTouchCallout: 'none',
+            userSelect: 'none',
+            WebkitUserSelect: 'none',
+          }}
+        >
+          <canvas ref={paperRef} className="absolute inset-0" />
+          <canvas ref={highlightRef} className="absolute inset-0" />
+          <canvas ref={inkRef} className="absolute inset-0" />
+          <canvas ref={liveRef} className="absolute inset-0" style={{ touchAction: 'none' }} />
+          {/* text items — each item interactive; the layer itself passes events
+              through so placement taps reach the live canvas */}
+          <div className="pointer-events-none absolute inset-0">
+            {page.texts.map((item) => {
+              const isEditing = editingText?.id === item.id;
+              return (
+                <div
+                  key={item.id}
+                  style={{
+                    position: 'absolute',
+                    left: `${item.x * 100}%`,
+                    top: `${item.y * 100}%`,
+                    width: `${(item.wFrac ?? TEXT_WFRAC) * 100}%`,
+                    fontSize: item.fontSizeFrac * cssW,
+                    color: item.color,
+                    lineHeight: 1.3,
+                    whiteSpace: 'pre-wrap',
+                    cursor: 'text',
+                    pointerEvents: 'auto',
+                  }}
+                  onPointerDown={(e) => {
+                    if (!isEditing) e.stopPropagation(); // don't place a new text underneath
+                    if (tool === 'text' || tool === 'select') {
+                      e.preventDefault();
+                      setEditingText({ id: item.id, value: item.text });
+                    }
+                  }}
+                >
+                  {isEditing ? (
+                    <textarea
+                      ref={(el) => {
+                        // focus after the click that placed us finishes its
+                        // default focus handling — autoFocus loses the race
+                        if (el) setTimeout(() => el.focus(), 0);
+                      }}
+                      value={editingText.value}
+                      onChange={(e) => setEditingText({ id: item.id, value: e.target.value })}
+                      onBlur={() => {
+                        const value = editingText.value;
+                        setEditingText(null);
+                        if (value.trim() === '') props.onDeleteText(item.id);
+                        else props.onUpdateText(item.id, value);
+                      }}
+                      style={{
+                        width: '100%',
+                        minHeight: item.fontSizeFrac * cssW * 1.4,
+                        background: 'rgba(37,99,235,0.06)',
+                        outline: '2px solid rgb(37,99,235)',
+                        border: 'none',
+                        resize: 'none',
+                        font: 'inherit',
+                        color: 'inherit',
+                        padding: 0,
+                        overflow: 'hidden',
+                      }}
+                    />
+                  ) : (
+                    item.text || <span className="opacity-30">Text…</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+        <p className="mt-2 text-center text-xs text-slate-400">Page {page.order + 1}</p>
+      </div>
+    </div>
+  );
+}

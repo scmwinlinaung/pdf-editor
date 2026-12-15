@@ -10,7 +10,7 @@ export function Footer() {
   return (
     <footer className="mt-20 border-t border-slate-200 bg-slate-50">
       <div className="mx-auto max-w-6xl px-4 py-12">
-        <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-6">
+        <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-7">
           <div className="lg:col-span-2">
             <Logo />
             <p className="mt-3 max-w-xs text-sm text-slate-500">{SITE.tagline}</p>
@@ -37,6 +37,17 @@ export function Footer() {
               </ul>
             </nav>
           ))}
+          {/* Notes is a standalone feature — its own column, outside the tools */}
+          <nav aria-label="Notes">
+            <div className="text-xs font-bold uppercase tracking-wider text-slate-400">Notes</div>
+            <ul className="mt-3 space-y-2">
+              <li>
+                <Link href="/notes/" className="text-sm text-slate-600 hover:text-brand-600">
+                  Handwritten Notes
+                </Link>
+              </li>
+            </ul>
+          </nav>
           <nav aria-label="Company">
             <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
               Company

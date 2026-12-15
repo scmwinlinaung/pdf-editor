@@ -849,6 +849,371 @@ if (!process.env.SKIP_TTS_E2E) {
   await page.close();
 }
 
+
+// --- Test 22b2: notes — text boxes, shapes, search ---
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/notes/`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'New note' }).first().click();
+  await page.locator('canvas').first().waitFor({ timeout: 15000 });
+  await page.waitForTimeout(600);
+  const box = await canvasBox(page);
+
+  // text tool → tap page → type → commit by focusing the name input
+  await page.getByRole('button', { name: 'Text', exact: true }).click();
+  await page.mouse.click(box.x + box.width * 0.15, box.y + 150);
+  const textarea = page.locator('textarea');
+  await textarea.waitFor({ timeout: 5000 });
+  await textarea.fill('SEARCHABLE 123');
+  await page.getByLabel('Note name').click(); // blur commits
+  await page.waitForTimeout(400);
+  const texts = await page.evaluate(() => window.__notesDebug.texts());
+  check('notes text: typed text committed', texts.includes('SEARCHABLE 123'), JSON.stringify(texts));
+
+  // shape tool → line drag → committed shape
+  await page.getByRole('button', { name: 'Shapes' }).click();
+  await page.getByRole('button', { name: 'Line', exact: true }).click();
+  await page.mouse.move(box.x + box.width * 0.3, box.y + 300);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.6, box.y + 360, { steps: 10 });
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  const shapeCount = await page.evaluate(() => window.__notesDebug.shapes());
+  check('notes shape: drag commits a line', shapeCount === 1, `${shapeCount}`);
+  const inkHasShape = await page.evaluate(() => {
+    const ink = document.querySelectorAll('canvas')[2];
+    const data = ink.getContext('2d').getImageData(0, 0, ink.width, ink.height).data;
+    for (let i = 3; i < data.length; i += 4) if (data[i] > 0) return true;
+    return false;
+  });
+  check('notes shape: line renders on ink layer', inkHasShape);
+
+  // search — typed text is matched (deterministic, no OCR needed)
+  await page.getByRole('button', { name: 'Search note' }).click();
+  await page.getByLabel('Search text').fill('searchable');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await page.getByText('Page 1', { exact: true }).waitFor({ timeout: 15000 });
+  check('notes search: typed text found', true);
+  await page.getByRole('button', { name: 'Jump to page 1' }).click();
+  const panelGone = await page
+    .getByLabel('Search text')
+    .waitFor({ state: 'detached', timeout: 5000 })
+    .then(() => true)
+    .catch(() => false);
+  check('notes search: hit jumps and panel closes', panelGone);
+  await page.close();
+}
+
+// --- Test 22b3: notes — export PDF, backup ZIP round-trip ---
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/notes/`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'New note' }).first().click();
+  await page.locator('canvas').first().waitFor({ timeout: 15000 });
+  await page.waitForTimeout(600);
+  const box = await canvasBox(page);
+
+  // put typed text on the page so the export is verifiable
+  await page.getByRole('button', { name: 'Text', exact: true }).click();
+  await page.mouse.click(box.x + box.width * 0.15, box.y + 150);
+  await page.locator('textarea').fill('EXPORT MARKER 42');
+  await page.getByLabel('Note name').click();
+  await page.getByLabel('Note name').fill('Export Roundtrip');
+  await page.waitForTimeout(800); // autosave
+
+  // Export PDF → verify content
+  const pdfDownload = page.waitForEvent('download', { timeout: 20000 });
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await page.getByRole('button', { name: 'Export PDF' }).click();
+  const dl = await pdfDownload;
+  await dl.saveAs('/tmp/notes-export.pdf');
+  const { PDFDocument } = await import('@cantoo/pdf-lib');
+  const exported = await PDFDocument.load(await readFile('/tmp/notes-export.pdf'));
+  const exText = (await exported.getPage(0).extractContents())
+    .filter((a) => a.kind === 'text')
+    .map((a) => a.getText?.() ?? '')
+    .join(' ');
+  check('notes export: PDF contains the burned text', exText.includes('EXPORT MARKER 42'), exText);
+
+  // Backup ZIP → download
+  const zipDownload = page.waitForEvent('download', { timeout: 20000 });
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await page.getByRole('button', { name: 'Backup ZIP' }).click();
+  const zdl = await zipDownload;
+  await zdl.saveAs('/tmp/notes-backup.zip');
+  check('notes backup: zip downloaded', true);
+
+  // delete the notebook, restore from the zip, verify content survives
+  await page.getByRole('button', { name: 'Back to notes' }).click();
+  await page.getByRole('heading', { name: 'Your notes' }).waitFor({ timeout: 10000 });
+  page.on('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: 'Options for Export Roundtrip' }).click();
+  await page.getByRole('button', { name: 'Delete' }).click();
+  await page.getByRole('button', { name: 'New note' }).waitFor({ timeout: 10000 });
+  await page.waitForTimeout(500);
+  const gone = await page.getByText('Export Roundtrip').count();
+  check('notes backup: notebook deleted', gone === 0, `${gone} remain`);
+
+  await page.locator('input[type=file]').last().setInputFiles('/tmp/notes-backup.zip');
+  await page.locator('canvas').first().waitFor({ timeout: 15000 });
+  await page.waitForTimeout(600);
+  const restoredTexts = await page.evaluate(() => window.__notesDebug.texts());
+  check('notes backup: restore reopens with content', restoredTexts.includes('EXPORT MARKER 42'), JSON.stringify(restoredTexts));
+  await page.close();
+}
+
+// --- Test 22c: notes — audio recording synced to ink, tap-to-seek ---
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/notes/`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'New note' }).click();
+  await page.locator('canvas').first().waitFor({ timeout: 15000 });
+  await page.waitForTimeout(600);
+  const box = await canvasBox(page);
+  const drawY = box.y + 200;
+
+  const drawStroke = async (xF0, xF1) => {
+    await page.mouse.move(box.x + box.width * xF0, drawY);
+    await page.mouse.down();
+    for (let i = 1; i <= 15; i++) {
+      await page.mouse.move(box.x + box.width * (xF0 + ((xF1 - xF0) * i) / 15), drawY, { steps: 2 });
+    }
+    await page.mouse.up();
+  };
+
+  await page.getByRole('button', { name: 'Start recording' }).click();
+  await page.getByText(/\d+:\d{2}/).waitFor({ timeout: 10000 }); // elapsed clock ticking
+  check('notes audio: recording starts with clock', true);
+
+  await drawStroke(0.2, 0.5);
+  await page.waitForTimeout(900); // gap so the two strokes have distinct t0
+  await drawStroke(0.55, 0.8);
+  await page.waitForTimeout(400);
+  await page.getByRole('button', { name: 'Stop recording' }).click();
+  await page.getByRole('button', { name: 'Play recording 1' }).waitFor({ timeout: 10000 });
+  check('notes audio: recording chip appears after stop', true);
+
+  const strokeInfo = await page.evaluate(() => window.__notesDebug.strokes());
+  check(
+    'notes audio: both strokes linked with distinct t0',
+    strokeInfo.length === 2 && strokeInfo.every((s) => s.hasAudio && s.t0 > 0) && strokeInfo[1].t0 > strokeInfo[0].t0,
+    JSON.stringify(strokeInfo),
+  );
+
+  // tap the FIRST stroke with the select tool → playback seeks to its t0
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
+  const wallStart = Date.now();
+  await page.mouse.click(box.x + box.width * 0.3, drawY);
+  await page.waitForTimeout(700);
+  const wallElapsed = Date.now() - wallStart;
+  const audio = await page.evaluate(() => {
+    const a = document.querySelector('audio');
+    return a ? { currentTime: a.currentTime, paused: a.paused, hasSrc: Boolean(a.src) } : null;
+  });
+  check(
+    'notes audio: tap-to-seek starts playback at stroke time',
+    audio && audio.hasSrc && !audio.paused && audio.currentTime > 0.05,
+    JSON.stringify(audio),
+  );
+  // position ≈ stroke t0 + time spent playing since the tap
+  const t0s = strokeInfo[0].t0;
+  const expected = t0s + wallElapsed;
+  check(
+    'notes audio: playback position = t0 + elapsed play time',
+    Math.abs(audio.currentTime * 1000 - expected) < 400,
+    `audio=${Math.round(audio.currentTime * 1000)}ms expected≈${Math.round(expected)}ms (t0=${Math.round(t0s)}ms)`,
+  );
+  await page.close();
+}
+
+// --- Test 22b: notes — import PDF as underlay, multipage, zoom keeps ink ---
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/notes/`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'Import PDF' }).waitFor({ timeout: 10000 });
+  await page.locator('input[accept="application/pdf,.pdf"]').setInputFiles('/tmp/test-a.pdf');
+  await page.locator('canvas').first().waitFor({ timeout: 20000 });
+  await page.waitForTimeout(1200); // debounced underlay render
+
+  const paperData = () =>
+    page.evaluate(() => {
+      const paper = document.querySelectorAll('canvas')[0];
+      const data = paper.getContext('2d').getImageData(0, 0, paper.width, paper.height).data;
+      let dark = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] < 200 && data[i + 3] > 0) dark++;
+      }
+      return dark;
+    });
+  const dark1 = await paperData();
+  check('notes import: PDF underlay painted on paper layer', dark1 > 100, `${dark1} dark px`);
+
+  // three pages from the 3-page PDF
+  await page.getByRole('button', { name: 'Page 3', exact: true }).waitFor({ timeout: 15000 });
+  const railPages = await page.getByRole('button', { name: /^Page \d+$/ }).count();
+  check('notes import: 3 rail pages', railPages === 3, `${railPages}`);
+
+  // navigate to page 2 → underlay changes (different text position)
+  await page.getByRole('button', { name: 'Page 2', exact: true }).click();
+  await page.waitForTimeout(1200);
+  const dark2 = await paperData();
+  check('notes import: page 2 underlay renders', dark2 > 100, `${dark2} dark px`);
+
+  // back to page 1, draw, zoom → ink survives re-render
+  await page.getByRole('button', { name: 'Page 1', exact: true }).click();
+  await page.waitForTimeout(800);
+  const box = await canvasBox(page);
+  const drawY = box.y + 200;
+  await page.mouse.move(box.x + box.width * 0.2, drawY);
+  await page.mouse.down();
+  for (let i = 1; i <= 20; i++) {
+    await page.mouse.move(box.x + box.width * (0.2 + (0.5 * i) / 20), drawY, { steps: 2 });
+  }
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  const inkAt100 = await page.evaluate(() => {
+    const ink = document.querySelectorAll('canvas')[2];
+    const data = ink.getContext('2d').getImageData(0, 0, ink.width, ink.height).data;
+    for (let i = 3; i < data.length; i += 4) if (data[i] > 0) return true;
+    return false;
+  });
+  check('notes import: stroke on imported page', inkAt100);
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await page.waitForTimeout(1000);
+  const inkAt125 = await page.evaluate(() => {
+    const ink = document.querySelectorAll('canvas')[2];
+    const data = ink.getContext('2d').getImageData(0, 0, ink.width, ink.height).data;
+    for (let i = 3; i < data.length; i += 4) if (data[i] > 0) return true;
+    return false;
+  });
+  const underlayAt125 = await paperData();
+  check('notes import: zoom keeps ink + re-renders underlay', inkAt125 && underlayAt125 > 100, `ink=${inkAt125} paper=${underlayAt125}`);
+  await page.close();
+}
+
+// --- Test 23: notes — create, draw, undo, erase, reload persistence ---
+// --- Test 24: notes privacy — zero non-allowlisted outbound in a full session ---
+{
+  const page = await newPage();
+  const AD_HOSTS = /googlesyndication\.com|doubleclick\.net|adtrafficquality\.google|(^|\.)google\.com$|googleapis\.com|gstatic\.com|googletagmanager\.com|google-analytics\.com/;
+  const outbound = [];
+  page.on('request', (req) => {
+    const url = new URL(req.url());
+    if (url.origin !== BASE && !AD_HOSTS.test(url.hostname)) outbound.push(url.hostname);
+  });
+
+  await page.goto(`${BASE}/notes/`, { waitUntil: 'networkidle' });
+  await page.getByRole('heading', { name: 'Your notes' }).waitFor({ timeout: 15000 });
+  check('notes: library renders', true);
+
+  // SEO + separation: in sitemap, OG image exists, NOT in the tools registry
+  const sitemap = await (await fetch(`${BASE}/sitemap.xml`)).text();
+  check('notes: /notes/ in sitemap', sitemap.includes('/notes/'));
+  const ogRes = await fetch(`${BASE}/og/notes.png`);
+  check('notes: OG image served', ogRes.ok, `status ${ogRes.status}`);
+  const home = await (await fetch(`${BASE}/`)).text();
+  const header = await page.locator('header').innerText();
+  // exactly 3 /notes/ links in the home HTML — header (desktop+mobile) +
+  // footer column. A tools-registry card would add a 4th (standalone guarantee)
+  const notesLinks = (home.match(/href="\/notes\/"/g) ?? []).length;
+  check(
+    'notes: standalone in header, absent from tools grid',
+    header.includes('Notes') && notesLinks === 3,
+    `${notesLinks} /notes/ links in home html`,
+  );
+  check('notes: header shows standalone Notes link', await page.locator('header').getByRole('link', { name: 'Notes' }).count() > 0);
+
+  await page.getByRole('button', { name: 'New note' }).click();
+  // full-screen editor: 4 stacked canvases (paper, highlight, ink, live)
+  await page.locator('canvas').first().waitFor({ timeout: 15000 });
+  await page.waitForTimeout(600); // ResizeObserver + rect cache settle
+  const box = await canvasBox(page);
+  check('notes: editor opens with canvas', Boolean(box) && box.width > 200, box ? `${Math.round(box.width)}px` : 'no box');
+
+  const inkCanvasData = () =>
+    page.evaluate(() => {
+      const ink = document.querySelectorAll('canvas')[2];
+      if (!ink) return { empty: true };
+      const ctx = ink.getContext('2d');
+      const data = ctx.getImageData(0, 0, ink.width, ink.height).data;
+      for (let i = 3; i < data.length; i += 4) {
+        if (data[i] > 0) return { empty: false };
+      }
+      return { empty: true };
+    });
+
+  // draw a stroke with the mouse (pointerType mouse must work — pen parity)
+  const drawY = box.y + 200; // canvas mid-height is below the 720px viewport
+  await page.mouse.move(box.x + box.width * 0.2, drawY);
+  await page.mouse.down();
+  for (let i = 1; i <= 30; i++) {
+    await page.mouse.move(box.x + box.width * (0.2 + (0.6 * i) / 30), drawY + 20 * Math.sin(i / 3), { steps: 2 });
+  }
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  const afterDraw = await inkCanvasData();
+  check('notes: committed stroke renders on ink layer', afterDraw.empty === false);
+
+  // undo removes it
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.waitForTimeout(400);
+  const afterUndo = await inkCanvasData();
+  check('notes: undo empties the ink layer', afterUndo.empty === true);
+
+  // draw again, then erase by drag
+  await page.mouse.move(box.x + box.width * 0.2, drawY);
+  await page.mouse.down();
+  for (let i = 1; i <= 30; i++) {
+    await page.mouse.move(box.x + box.width * (0.2 + (0.6 * i) / 30), drawY, { steps: 2 });
+  }
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  await page.getByRole('button', { name: 'Eraser' }).click();
+  await page.mouse.move(box.x + box.width * 0.15, drawY);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.85, drawY, { steps: 40 });
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  const afterErase = await inkCanvasData();
+  check('notes: eraser drag removes the stroke', afterErase.empty === true);
+
+  // draw a stroke that will survive a refresh (autosave = 600ms debounce)
+  await page.getByRole('button', { name: 'Pen' }).click();
+  await page.mouse.move(box.x + box.width * 0.2, drawY);
+  await page.mouse.down();
+  for (let i = 1; i <= 30; i++) {
+    await page.mouse.move(box.x + box.width * (0.2 + (0.6 * i) / 30), drawY, { steps: 2 });
+  }
+  await page.mouse.up();
+  await page.waitForTimeout(900);
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.locator('canvas').first().waitFor({ timeout: 15000 });
+  await page.waitForTimeout(600);
+  const afterReload = await inkCanvasData();
+  check('notes: stroke survives refresh (IndexedDB persistence)', afterReload.empty === false);
+
+  // close the editor → library lists the notebook; reopen shows the stroke
+  await page.getByRole('button', { name: 'Back to notes' }).click();
+  await page.getByRole('heading', { name: 'Your notes' }).waitFor({ timeout: 10000 });
+  check('notes: library lists the saved notebook', await page.getByText('Untitled note').count() > 0);
+  await page.getByRole('button', { name: 'Open Untitled note' }).first().click();
+  await page.locator('canvas').first().waitFor({ timeout: 15000 });
+  await page.waitForTimeout(600);
+  const afterReopen = await inkCanvasData();
+  check('notes: reopened note still has the stroke', afterReopen.empty === false);
+
+  // Drive with no client id configured (CI default) → setup hint, no network
+  await page.getByRole('button', { name: 'Back to notes' }).click();
+  await page.getByRole('heading', { name: 'Your notes' }).waitFor({ timeout: 10000 });
+  await page.getByRole('button', { name: 'Google Drive backup' }).click();
+  await page.getByRole('button', { name: 'Connect Google Drive' }).click();
+  await page.getByText(/NEXT_PUBLIC_GOOGLE_CLIENT_ID/).waitFor({ timeout: 5000 });
+  check('notes drive: unset client id shows setup hint', true);
+
+  check('notes privacy: no third-party endpoints during a full session', outbound.length === 0, outbound.join(', ') || 'same-origin + ad hosts only');
+  await page.close();
+}
+
 await browser.close();
 
 // worker file check

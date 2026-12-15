@@ -12,11 +12,18 @@ export default function sitemap(): MetadataRoute.Sitemap {
     changeFrequency: 'monthly' as const,
     priority: p === '' ? 1 : 0.3,
   }));
+  // Notes is a standalone feature (not in the tools registry)
+  const notesPage = {
+    url: `${SITE.url}/notes/`,
+    lastModified: now,
+    changeFrequency: 'weekly' as const,
+    priority: 0.9,
+  };
   const toolPages = TOOLS.map((t) => ({
     url: `${SITE.url}/${t.slug}/`,
     lastModified: now,
     changeFrequency: 'monthly' as const,
     priority: 0.9,
   }));
-  return [...staticPages, ...toolPages];
+  return [...staticPages, notesPage, ...toolPages];
 }
