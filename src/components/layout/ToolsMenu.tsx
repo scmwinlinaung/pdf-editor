@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronDown, Menu, ShieldCheck, X } from 'lucide-react';
 import { CATEGORY_LABELS, TOOLS, toolsByCategory } from '@/lib/tools';
 import { ToolIcon } from './ToolIcon';
@@ -75,6 +76,9 @@ function ToolsDropdown() {
 }
 
 function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+
   useEffect(() => {
     document.body.style.overflow = open ? 'hidden' : '';
     return () => {
@@ -82,8 +86,11 @@ function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => void })
     };
   }, [open]);
 
-  if (!open) return null;
-  return (
+  if (!open || !mounted) return null;
+  // portal to <body>: the sticky header's backdrop-blur makes it the
+  // containing block for fixed descendants, which clamps this drawer to the
+  // 64px header bar instead of the viewport (iPhone/Blink)
+  return createPortal(
     <div className="fixed inset-0 z-50 md:hidden">
       <div className="absolute inset-0 bg-slate-900/40" onClick={onClose} aria-hidden="true" />
       <nav className="absolute inset-y-0 right-0 flex w-80 max-w-[85vw] flex-col overflow-y-auto bg-white p-4 shadow-2xl">
@@ -131,7 +138,8 @@ function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => void })
           </p>
         </div>
       </nav>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

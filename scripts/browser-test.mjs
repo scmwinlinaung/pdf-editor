@@ -660,6 +660,39 @@ if (!process.env.SKIP_TTS_E2E) {
   await page.close();
 }
 
+// --- Test 13c: iPhone — mobile menu drawer must cover the full viewport ---
+// (the sticky header's backdrop-blur makes it the containing block for fixed
+// descendants, clamping the drawer to the 64px header bar unless the drawer
+// is portaled to <body> — reproducible in Chromium, so this is a real guard)
+{
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'Open menu' }).click();
+  const drawer = page.locator('body > div.fixed.inset-0');
+  await drawer.waitFor({ timeout: 15000 });
+  const verdict = await page.evaluate(() => {
+    const wrap = document.querySelector('body > div.fixed.inset-0');
+    if (!wrap) return 'drawer not portaled to body';
+    const wr = wrap.getBoundingClientRect();
+    if (wr.height < window.innerHeight * 0.9 || wr.width < window.innerWidth * 0.9) {
+      return `clamped: wrapper ${Math.round(wr.width)}x${Math.round(wr.height)} of ${window.innerWidth}x${window.innerHeight}`;
+    }
+    const nr = wrap.querySelector('nav')?.getBoundingClientRect();
+    if (!nr || nr.height < window.innerHeight * 0.9) {
+      return `nav clamped: ${nr ? `${Math.round(nr.width)}x${Math.round(nr.height)}` : 'missing'}`;
+    }
+    return 'full-viewport';
+  });
+  check('iphone: menu drawer covers full viewport', verdict === 'full-viewport', verdict);
+  check(
+    'iphone: drawer shows tool links',
+    await drawer.getByRole('link', { name: 'Merge PDF' }).isVisible(),
+  );
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.close();
+}
+
 // --- Test 14: speech-to-pdf — real Whisper transcription of the TTS fixture ---
 if (await stat('/tmp/test-tts.mp3').then(() => true).catch(() => false)) {
   const page = await context.newPage();
