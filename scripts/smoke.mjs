@@ -1111,6 +1111,22 @@ const voice = await import('../src/lib/voice/commands.ts');
   check('pixel erase: dot removed', dotHit.removedIds.includes('d') && dotHit.added.length === 0);
 }
 
+// 9b. shape erasing (regression: shape-tool lines/rects were invisible to the eraser)
+{
+  const { findShapeAt } = await import('../src/lib/ink/erase.ts');
+  const lineShape = { id: 'sl', kind: 'line', x0: 0.1, y0: 0.5, x1: 0.9, y1: 0.5, color: '#000', widthFrac: 0.004 };
+  const rectShape = { id: 'sr', kind: 'rect', x0: 0.2, y0: 0.2, x1: 0.8, y1: 0.8, color: '#000', widthFrac: 0.004 };
+  const ellipseShape = { id: 'se', kind: 'ellipse', x0: 0.2, y0: 0.2, x1: 0.8, y1: 0.8, color: '#000', widthFrac: 0.004 };
+  check('shape erase: hits line midpoint', findShapeAt([lineShape], 0.5, 0.5, 18, 1) === 'sl');
+  check('shape erase: hits line endpoint', findShapeAt([lineShape], 0.09, 0.5, 18, 1) === 'sl');
+  check('shape erase: misses line above', findShapeAt([lineShape], 0.5, 0.2, 18, 1) === null);
+  check('shape erase: hits rect edge', findShapeAt([rectShape], 0.2, 0.5, 18, 1) === 'sr');
+  check('shape erase: rect interior (outline only) no hit', findShapeAt([rectShape], 0.5, 0.5, 18, 1) === null);
+  check('shape erase: hits ellipse perimeter', findShapeAt([ellipseShape], 0.2, 0.5, 18, 1) === 'se');
+  check('shape erase: ellipse center no hit', findShapeAt([ellipseShape], 0.5, 0.5, 18, 1) === null);
+  check('shape erase: non-zero aspect (y scaled)', findShapeAt([{ ...lineShape, x0: 0.1, y0: 0.25, x1: 0.9, y1: 0.25 }], 0.5, 0.25, 18, 1.414) === 'sl');
+}
+
 // 10. Drive connect — GIS lives at window.google.accounts.oauth2 (regression:
 // the code once read window.accounts and crashed with "reading 'oauth2'")
 process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID = 'smoke-test-client-id';

@@ -117,6 +117,7 @@ export function NoteEditor({ notebookId, onClose }: { notebookId: string; onClos
         (draft) => ({
           ...draft,
           strokes: [...draft.strokes.filter((s) => !dead.has(s.id)), ...update.added],
+          shapes: draft.shapes.filter((sh) => !dead.has(sh.id)),
         }),
         { undo: 'none' },
       );

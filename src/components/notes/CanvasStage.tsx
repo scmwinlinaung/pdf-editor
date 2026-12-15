@@ -61,6 +61,7 @@ export function CanvasStage(props: CanvasStageProps) {
   const rectRef = useRef<DOMRect | null>(null);
   const transformRef = useRef({ cssW: 0, cssH: 0, dpr: 1 });
   const strokesRef = useRef<NoteStroke[]>(page.strokes);
+  const shapesRef = useRef<NoteShapeItem[]>(page.shapes);
   const propsRef = useRef(props);
   propsRef.current = props;
 
@@ -155,6 +156,7 @@ export function CanvasStage(props: CanvasStageProps) {
   useEffect(() => {
     if (cssW <= 0) return;
     strokesRef.current = page.strokes;
+    shapesRef.current = page.shapes;
     const hlCtx = highlightRef.current?.getContext('2d');
     const inkCtx = inkRef.current?.getContext('2d');
     const t = transformRef.current;
@@ -201,6 +203,7 @@ export function CanvasStage(props: CanvasStageProps) {
       },
     });
     engine.setStrokeProvider(() => strokesRef.current);
+    engine.setShapeProvider(() => shapesRef.current);
     engine.attach();
     engineRef.current = engine;
     return () => {

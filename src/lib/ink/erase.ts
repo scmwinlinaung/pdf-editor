@@ -4,7 +4,7 @@
 // intersection so straight segments (rdp-collapsed strokes) split exactly,
 // not just at existing sample points. Pure and DOM-free (smoke-tested).
 
-import type { NoteStroke, StrokePoint } from '../notes/model';
+import type { NoteShapeItem, NoteStroke, StrokePoint } from '../notes/model';
 import { newId } from '../notes/model';
 import { distToSegmentPx } from './hitTest';
 
@@ -175,4 +175,79 @@ export function eraseAtPoint(
   }
 
   return { removedIds, added };
+}
+
+/** Shape outline as virtual-px segments (ellipse sampled along its perimeter).
+ * Mirrors renderShape geometry so the eraser hits exactly what is drawn. */
+export function shapeSegments(shape: NoteShapeItem, aspect: number): Array<[{ x: number; y: number }, { x: number; y: number }]> {
+  const X = (f: number) => f * SCALE;
+  const Y = (f: number) => f * SCALE * aspect;
+  if (shape.kind === 'line') {
+    return [
+      [
+        { x: X(shape.x0), y: Y(shape.y0) },
+        { x: X(shape.x1), y: Y(shape.y1) },
+      ],
+    ];
+  }
+  const x0 = Math.min(shape.x0, shape.x1);
+  const x1 = Math.max(shape.x0, shape.x1);
+  const y0 = Math.min(shape.y0, shape.y1);
+  const y1 = Math.max(shape.y0, shape.y1);
+  if (shape.kind === 'rect') {
+    const tl = { x: X(x0), y: Y(y0) };
+    const tr = { x: X(x1), y: Y(y0) };
+    const br = { x: X(x1), y: Y(y1) };
+    const bl = { x: X(x0), y: Y(y1) };
+    return [
+      [tl, tr],
+      [tr, br],
+      [br, bl],
+      [bl, tl],
+    ];
+  }
+  // ellipse: parametric perimeter → polyline
+  const cx = X((x0 + x1) / 2);
+  const cy = Y((y0 + y1) / 2);
+  const rx = X(Math.abs(x1 - x0) / 2);
+  const ry = Y(Math.abs(y1 - y0) / 2);
+  const segs: Array<[{ x: number; y: number }, { x: number; y: number }]> = [];
+  const N = 64;
+  let prev = { x: cx + rx, y: cy };
+  for (let i = 1; i <= N; i++) {
+    const a = (i / N) * Math.PI * 2;
+    const cur = { x: cx + rx * Math.cos(a), y: cy + ry * Math.sin(a) };
+    segs.push([prev, cur]);
+    prev = cur;
+  }
+  return segs;
+}
+
+/** Erase hit-test for shapes: shapes are atomic (no splitting) — the whole
+ * shape is removed when the eraser circle touches its outline. Returns the
+ * hit shape's id, or null. */
+export function findShapeAt(
+  shapes: NoteShapeItem[],
+  xF: number,
+  yF: number,
+  radiusPx: number,
+  aspect: number,
+): string | null {
+  const px = xF * SCALE;
+  const py = yF * SCALE * aspect;
+  for (const shape of shapes) {
+    // cheap bbox reject, inflated by the eraser radius
+    const x0 = Math.min(shape.x0, shape.x1) * SCALE;
+    const x1 = Math.max(shape.x0, shape.x1) * SCALE;
+    const y0 = Math.min(shape.y0, shape.y1) * SCALE * aspect;
+    const y1 = Math.max(shape.y0, shape.y1) * SCALE * aspect;
+    const pad = radiusPx + 4;
+    if (px < x0 - pad || px > x1 + pad || py < y0 - pad || py > y1 + pad) continue;
+    // eraser radius plus half the drawn width — widthFrac is a fraction of page width
+    const reach = radiusPx + (shape.widthFrac * SCALE) / 2;
+    for (const [a, b] of shapeSegments(shape, aspect)) {
+      if (distToSegmentPx(px, py, a.x, a.y, b.x, b.y) <= reach) return shape.id;
+    }
+  }
+  return null;
 }
