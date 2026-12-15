@@ -41,7 +41,7 @@ jobs:
           # (OAuth client, Web application, origin https://pdfeditor.asia)
           # and paste it below. Empty/missing → the Connect button shows a
           # setup hint and makes zero network requests.
-          NEXT_PUBLIC_GOOGLE_CLIENT_ID: 
+          NEXT_PUBLIC_GOOGLE_CLIENT_ID: 1075560366032-efp01vdq996sdjaurq6p1a416ob7ihm1.apps.googleusercontent.com
       - uses: actions/upload-pages-artifact@v3
         with:
           path: out
