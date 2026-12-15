@@ -213,7 +213,8 @@ export function LibraryView({ onOpen }: { onOpen(id: string): void }) {
 
   const rename = useCallback(
     async (nb: NoteNotebook, name: string) => {
-      const next = { ...nb, name: name.trim() || nb.name, updatedAt: Date.now() };
+      // empty is allowed — migrateNotebook normalizes it to 'Untitled note'
+      const next = { ...nb, name: name.trim(), updatedAt: Date.now() };
       await putNotebook(next);
       setRenamingId(null);
       await reload();
@@ -372,7 +373,7 @@ export function LibraryView({ onOpen }: { onOpen(id: string): void }) {
                       aria-label="Note name"
                     />
                   ) : (
-                    <p className="truncate text-sm font-medium text-slate-900">{nb.name}</p>
+                    <p className="truncate text-sm font-medium text-slate-900">{nb.name || 'Untitled note'}</p>
                   )}
                   <p className="mt-1 flex items-center gap-1 text-xs text-slate-400">
                     <Clock className="h-3 w-3" aria-hidden="true" />

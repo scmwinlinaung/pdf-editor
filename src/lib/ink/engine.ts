@@ -322,8 +322,10 @@ export class InkEngine {
   }
 
   /** The buffered contact completed its own gesture (down → travel → up)
-   * while the previous stroke was still active — that was real writing, not
-   * a pan: commit it as a standalone stroke. */
+   * while the previous stroke was still active — commit it. Every contact is
+   * ink, same rule as the normal up path: dots and short taps commit too
+   * (the dot of an "i" travels under 12px — a travel threshold here ate
+   * exactly those). */
   private commitPendingGesture(): void {
     const p = this.pending;
     if (!p) return;
@@ -334,21 +336,12 @@ export class InkEngine {
     } catch {
       // pointer already gone
     }
-    const rect = this.opts.getPageRect();
     const pts: InkSample[] = [{ x: p.pt.x, y: p.pt.y, p: p.pressure, t: p.t }];
     let lastP = p.pressure;
-    let travel = 0;
     for (const m of p.moves) {
-      const prev = pts[pts.length - 1];
-      if (rect) travel += Math.hypot((m.pt.x - prev.x) * rect.width, (m.pt.y - prev.y) * rect.height);
       const pressure = smoothPressure(lastP, effectivePressure(m.pressure, p.pointerType));
       pts.push({ x: m.pt.x, y: m.pt.y, p: pressure, t: m.t });
       lastP = pressure;
-    }
-    // a real letter travels; a stray graze doesn't
-    if (pts.length < 2 || travel < CANCEL_COMMIT_TRAVEL_PX) {
-      inkCounters.grazeDrop++;
-      return;
     }
     inkCounters.gestureCommit++;
     this.opts.callbacks.onCommitStroke({
@@ -711,7 +704,10 @@ export class InkEngine {
   };
 
   private cancelActive(): void {
-    this.discardPending();
+    // NOTE: a buffered handoff contact is NOT discarded here — it belongs to
+    // a different, still-down pointer and is resolved by its own up/cancel/
+    // timeout. iOS cancels the active touch when a second finger lands fast;
+    // discarding the buffered letter here was losing it in the same event.
     if (this.activeId === null) {
       // still clean scratch state when called outside an active stroke
       this.samples = [];

@@ -235,7 +235,9 @@ export function useNoteDoc(notebookId: string | null, enabled: boolean): UseNote
   const rename = useCallback(
     async (name: string) => {
       if (!notebook) return;
-      touchNotebook({ ...notebook, name: name.trim() || notebook.name });
+      // empty is allowed — clearing the field must not snap the old name back;
+      // migrateNotebook normalizes '' to 'Untitled note' on next load
+      touchNotebook({ ...notebook, name: name.trim() });
     },
     [notebook, touchNotebook],
   );
