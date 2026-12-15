@@ -14,9 +14,9 @@
 import type { InkSample, InkStyle, NoteTool, StrokeDraft, CanvasTransform } from './types';
 import { effectivePressure, smoothPressure, segmentWidthPx } from './width';
 import { predictPoint } from './predict';
-import { eraseAtPoint, type EraseUpdate } from './erase';
+import { eraseAtPoint, findShapeAt, type EraseUpdate } from './erase';
 import { drawDot, drawQuadSegment, clearCanvas } from './renderer';
-import type { NoteStroke } from '../notes/model';
+import type { NoteShapeItem, NoteStroke } from '../notes/model';
 
 export interface InkEngineCallbacks {
   /** finished stroke (pointer-up). Host converts fractions + widthsPx. */
@@ -64,6 +64,7 @@ export class InkEngine {
   private style: InkStyle = { kind: 'pen', color: '#1f2937', widthFrac: 0.004 };
   private palmRejection: 'auto' | 'off' = 'auto';
   private strokeProvider: (() => NoteStroke[]) | null = null;
+  private shapeProvider: (() => NoteShapeItem[]) | null = null;
 
   private detach: (() => void) | null = null;
   private activeId: number | null = null;
@@ -85,11 +86,30 @@ export class InkEngine {
   /** authoritative stroke list for the active eraser drag — every sample
    * sees fresh geometry (the host applies flushed deltas asynchronously) */
   private workingStrokes: NoteStroke[] | null = null;
+  /** same for shapes (atomic removal only) */
+  private workingShapes: NoteShapeItem[] | null = null;
   // prediction bookkeeping (own canvas — never overlaps real ink)
   private predRect: { x: number; y: number; w: number; h: number } | null = null;
   private strokeT0Ms = 0;
   // eraser ring bookkeeping
   private ringRect: { x: number; y: number; w: number; h: number } | null = null;
+  /**
+   * Lazy stroke handoff. Writing fast (e.g. the W in "AWS"), iPadOS Safari
+   * delivers the next contact's pointerdown BEFORE the previous pointerup —
+   * the old code dropped that stroke entirely. Instead: hold the new contact
+   * briefly; if the old stroke lifts right away it was fast handwriting →
+   * replay the buffered contact as a real stroke; if it keeps going it was a
+   * two-finger pan → discard the buffered contact (pan keeps working).
+   */
+  private pending: {
+    pointerId: number;
+    pointerType: string;
+    pt: { x: number; y: number };
+    pressure: number;
+    t: number;
+    moves: Array<{ pt: { x: number; y: number }; pressure: number; t: number }>;
+    timeout: ReturnType<typeof setTimeout>;
+  } | null = null;
 
   constructor(opts: InkEngineOpts) {
     this.opts = opts;
@@ -131,6 +151,10 @@ export class InkEngine {
 
   setStrokeProvider(fn: () => NoteStroke[]): void {
     this.strokeProvider = fn;
+  }
+
+  setShapeProvider(fn: () => NoteShapeItem[]): void {
+    this.shapeProvider = fn;
   }
 
   private clock(): number {
@@ -177,7 +201,7 @@ export class InkEngine {
 
   private onPointerDown = (e: PointerEvent): void => {
     if (e.pointerType === 'pen') this.hasPen = true;
-    if (this.activeId !== null) return; // one stroke at a time
+    if (this.activeId !== null && e.pointerId === this.activeId) return; // one stroke per pointer
     if (this.tool !== 'pen' && this.tool !== 'highlighter' && this.tool !== 'eraser' && this.tool !== 'select') {
       // text/shape are handled by the host overlay, not the engine
       return;
@@ -188,13 +212,41 @@ export class InkEngine {
     const pt = this.mapEvent(e);
     if (!pt) return;
     e.preventDefault();
+
+    // Another stroke is still in flight — hand off instead of dropping.
+    if (this.activeId !== null) {
+      const drawsInk = this.tool === 'pen' || this.tool === 'highlighter';
+      if (!drawsInk) return; // eraser/select: a second contact is a gesture
+      if (e.pointerType === 'pen') {
+        // a second pen contact means the first pen's up was lost — commit
+        // what it drew and take over immediately (pens can't multi-touch)
+        this.finishActiveStroke();
+      } else {
+        // touch-on-touch: could be fast handwriting (lift lag) OR the start
+        // of a two-finger pan — decide lazily when the old stroke ends
+        this.beginPendingHandoff(e, pt);
+        return;
+      }
+    }
+
     try {
       this.canvas.setPointerCapture(e.pointerId);
     } catch {
       // Safari occasionally throws on capture for touch; drawing still works
     }
-    this.activeId = e.pointerId;
-    this.activePointerType = e.pointerType;
+    this.startStroke(e.pointerId, e.pointerType, pt, effectivePressure(e.pressure, e.pointerType), e.timeStamp);
+  };
+
+  /** Common stroke-start state (pointerdown + buffered-handoff activation). */
+  private startStroke(
+    pointerId: number,
+    pointerType: string,
+    pt: { x: number; y: number },
+    pressure: number,
+    t: number,
+  ): void {
+    this.activeId = pointerId;
+    this.activePointerType = pointerType;
     this.samples = [];
     this.pendingRemoved = new Set();
     this.pendingAdded = new Map();
@@ -203,9 +255,8 @@ export class InkEngine {
     this.downAt = performance.now();
     this.strokeT0Ms = this.clock();
     this.lastMid = null;
-    const pressure = effectivePressure(e.pressure, e.pointerType);
     this.lastPressure = pressure;
-    this.samples.push({ x: pt.x, y: pt.y, p: pressure, t: e.timeStamp });
+    this.samples.push({ x: pt.x, y: pt.y, p: pressure, t });
     if (this.tool === 'eraser' || this.tool === 'select') return; // ring drawn on move
     const base = this.style.widthFrac * this.pxPerWidth();
     const w = this.style.kind === 'highlighter' ? base * 4.5 : base;
@@ -213,47 +264,104 @@ export class InkEngine {
     this.lastWidthPx = w;
   };
 
+  // --- stroke handoff (fast writing vs two-finger pan) -----------------------
+
+  private beginPendingHandoff(e: PointerEvent, pt: { x: number; y: number }): void {
+    this.discardPending(); // never hold two buffered contacts
+    try {
+      this.canvas.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore — same as direct capture
+    }
+    this.pending = {
+      pointerId: e.pointerId,
+      pointerType: e.pointerType,
+      pt,
+      pressure: effectivePressure(e.pressure, e.pointerType),
+      t: e.timeStamp,
+      moves: [],
+      timeout: setTimeout(() => this.resolvePending(false), 250),
+    };
+  }
+
+  private discardPending(): void {
+    if (!this.pending) return;
+    clearTimeout(this.pending.timeout);
+    try {
+      this.canvas.releasePointerCapture(this.pending.pointerId);
+    } catch {
+      // pointer already gone
+    }
+    this.pending = null;
+  }
+
+  /** The in-flight stroke ended: `commitOld` true → it was fast handwriting,
+   * replay the buffered contact as a real stroke; false → pan, drop it. */
+  private resolvePending(commitOld: boolean): void {
+    const p = this.pending;
+    if (!p) return;
+    this.pending = null;
+    clearTimeout(p.timeout);
+    try {
+      this.canvas.releasePointerCapture(p.pointerId);
+    } catch {
+      // pointer already gone
+    }
+    if (!commitOld) return;
+    if (this.activeId !== null) this.finishActiveStroke();
+    this.startStroke(p.pointerId, p.pointerType, p.pt, p.pressure, p.t);
+    for (const m of p.moves) this.applyMove(m.pt, m.pressure, p.pointerType, m.t);
+  }
+
+  /** Commit/flush the in-flight stroke without a pointerup — a new contact
+   * took over (pen rollover / confirmed handwriting handoff). */
+  private finishActiveStroke(): void {
+    const id = this.activeId;
+    this.activeId = null;
+    this.activePointerType = null;
+    if (id !== null) {
+      try {
+        this.canvas.releasePointerCapture(id);
+      } catch {
+        // pointer already gone
+      }
+    }
+    this.clearPrediction();
+    this.clearRing();
+    if (this.tool === 'eraser') {
+      this.flushErase(true, performance.now());
+    } else if (this.tool === 'select') {
+      clearCanvas(this.canvas);
+      this.samples = [];
+      this.lastMid = null;
+    } else {
+      clearCanvas(this.canvas);
+      if (this.samples.length > 0) this.commitDraft();
+    }
+    this.pendingRemoved = new Set();
+    this.pendingAdded = new Map();
+    this.workingStrokes = null;
+    this.workingShapes = null;
+    this.eraseStarted = false;
+  }
+
   private onPointerMove = (e: PointerEvent): void => {
+    if (this.pending && e.pointerId === this.pending.pointerId) {
+      // buffered handoff contact — record, don't ink (yet)
+      const pt = this.mapEvent(e);
+      if (pt) this.pending.moves.push({ pt, pressure: e.pressure, t: e.timeStamp });
+      return;
+    }
     if (this.activeId !== e.pointerId) return;
     const coalesced: PointerEvent[] =
       typeof e.getCoalescedEvents === 'function' && e.getCoalescedEvents().length > 0
         ? e.getCoalescedEvents()
         : [e];
-    const rect = this.opts.getPageRect();
-    if (!rect) return;
 
     for (const ce of coalesced) {
       const pt = this.mapEvent(ce);
       if (!pt) continue;
-      if (this.tool === 'eraser') {
-        this.handleEraseAt(pt.x, pt.y, ce.timeStamp);
-        continue;
-      }
-      const last = this.samples[this.samples.length - 1];
-      const dxPx = Math.abs(pt.x - last.x) * rect.width;
-      const dyPx = Math.abs(pt.y - last.y) * rect.height;
-      const dist = Math.hypot(dxPx, dyPx);
-      this.travelPx += dist;
-      if (this.tool === 'select') continue; // tap-only: track travel, no ink
-      if (dist < DECIMATE_MIN_DIST_PX) continue;
-      const dtMs = Math.max(1, ce.timeStamp - last.t);
-      const speed = dist / dtMs;
-      const pressure = smoothPressure(this.lastPressure, effectivePressure(ce.pressure, ce.pointerType));
-      this.lastPressure = pressure;
-      this.samples.push({ x: pt.x, y: pt.y, p: pressure, t: ce.timeStamp });
-      // width of THIS segment
-      const base = this.style.widthFrac * this.pxPerWidth();
-      const w =
-        this.style.kind === 'highlighter'
-          ? base * 4.5
-          : segmentWidthPx({ baseWidthPx: base, pressure, speedPxPerMs: speed, prevPx: this.lastWidthPx, kind: 'pen' });
-      // synchronous paint: smooth quadratic through sample midpoints
-      // (curve from lastMid, control = previous raw sample, end = new midpoint)
-      const newMid = { x: (last.x + pt.x) / 2, y: (last.y + pt.y) / 2 };
-      const anchor = this.lastMid ?? { x: last.x, y: last.y };
-      drawQuadSegment(this.ctx, anchor, last, newMid, w, this.style, this.opts.getTransform());
-      this.lastMid = newMid;
-      this.lastWidthPx = w;
+      this.applyMove(pt, ce.pressure, ce.pointerType, ce.timeStamp);
     }
 
     if (this.tool === 'eraser') {
@@ -266,6 +374,48 @@ export class InkEngine {
       this.drawPrediction();
     }
   };
+
+  /** One move sample → travel tracking, decimation, width, live paint.
+   * Shared by pointermove and buffered-handoff replay. */
+  private applyMove(
+    pt: { x: number; y: number },
+    rawPressure: number,
+    pointerType: string,
+    timeStamp: number,
+  ): void {
+    const rect = this.opts.getPageRect();
+    if (!rect) return;
+    if (this.tool === 'eraser') {
+      this.handleEraseAt(pt.x, pt.y, timeStamp);
+      return;
+    }
+    const last = this.samples[this.samples.length - 1];
+    if (!last) return;
+    const dxPx = Math.abs(pt.x - last.x) * rect.width;
+    const dyPx = Math.abs(pt.y - last.y) * rect.height;
+    const dist = Math.hypot(dxPx, dyPx);
+    this.travelPx += dist;
+    if (this.tool === 'select') return; // tap-only: track travel, no ink
+    if (dist < DECIMATE_MIN_DIST_PX) return;
+    const dtMs = Math.max(1, timeStamp - last.t);
+    const speed = dist / dtMs;
+    const pressure = smoothPressure(this.lastPressure, effectivePressure(rawPressure, pointerType));
+    this.lastPressure = pressure;
+    this.samples.push({ x: pt.x, y: pt.y, p: pressure, t: timeStamp });
+    // width of THIS segment
+    const base = this.style.widthFrac * this.pxPerWidth();
+    const w =
+      this.style.kind === 'highlighter'
+        ? base * 4.5
+        : segmentWidthPx({ baseWidthPx: base, pressure, speedPxPerMs: speed, prevPx: this.lastWidthPx, kind: 'pen' });
+    // synchronous paint: smooth quadratic through sample midpoints
+    // (curve from lastMid, control = previous raw sample, end = new midpoint)
+    const newMid = { x: (last.x + pt.x) / 2, y: (last.y + pt.y) / 2 };
+    const anchor = this.lastMid ?? { x: last.x, y: last.y };
+    drawQuadSegment(this.ctx, anchor, last, newMid, w, this.style, this.opts.getTransform());
+    this.lastMid = newMid;
+    this.lastWidthPx = w;
+  }
 
   private drawPrediction(): void {
     const predCtx = this.predCtx;
@@ -306,10 +456,22 @@ export class InkEngine {
     if (!this.eraseStarted) {
       this.eraseStarted = true;
       this.workingStrokes = [...this.strokeProvider()];
+      this.workingShapes = this.shapeProvider ? [...this.shapeProvider()] : null;
       this.opts.callbacks.onEraseStart();
     }
     const update = eraseAtPoint(this.workingStrokes ?? [], xF, yF, ERASER_RADIUS_PX, this.aspect);
-    if (update.removedIds.length === 0 && update.added.length === 0) return;
+    if (update.removedIds.length === 0 && update.added.length === 0) {
+      // strokes untouched — shapes are erased atomically (no splitting)
+      if (this.workingShapes && this.workingShapes.length > 0) {
+        const shapeId = findShapeAt(this.workingShapes, xF, yF, ERASER_RADIUS_PX, this.aspect);
+        if (shapeId) {
+          this.workingShapes = this.workingShapes.filter((s) => s.id !== shapeId);
+          this.pendingRemoved.add(shapeId);
+          this.flushErase(false, now);
+        }
+      }
+      return;
+    }
     // apply to the working copy first so every sample sees fresh geometry
     const dead = new Set(update.removedIds);
     this.workingStrokes = [
@@ -356,6 +518,19 @@ export class InkEngine {
   }
 
   private onPointerUp = (e: PointerEvent): void => {
+    if (this.pending && e.pointerId === this.pending.pointerId) {
+      // buffered contact lifted before handoff — a micro-tap, never a stroke
+      this.discardPending();
+      return;
+    }
+    if (this.activeId === e.pointerId) {
+      this.onActivePointerUp(e);
+      // the lift that ended the previous stroke releases a buffered contact
+      if (this.pending) this.resolvePending(true);
+    }
+  };
+
+  private onActivePointerUp = (e: PointerEvent): void => {
     if (this.activeId !== e.pointerId) return;
     const rect = this.opts.getPageRect();
     const pt = this.mapEvent(e);
@@ -381,6 +556,7 @@ export class InkEngine {
       this.pendingAdded = new Map();
       this.eraseStarted = false;
       this.workingStrokes = null;
+    this.workingShapes = null;
       return;
     }
     clearCanvas(this.canvas);
@@ -405,6 +581,18 @@ export class InkEngine {
   };
 
   private onPointerCancel = (e: PointerEvent): void => {
+    if (this.pending && e.pointerId === this.pending.pointerId) {
+      this.discardPending();
+      return;
+    }
+    if (this.activeId === e.pointerId) {
+      this.onActivePointerCancel(e);
+      // iOS may cancel the previous touch right as the next lands
+      if (this.pending) this.resolvePending(true);
+    }
+  };
+
+  private onActivePointerCancel = (e: PointerEvent): void => {
     if (this.activeId !== e.pointerId) return;
     this.activeId = null;
     this.activePointerType = null;
@@ -439,6 +627,7 @@ export class InkEngine {
   };
 
   private cancelActive(): void {
+    this.discardPending();
     if (this.activeId === null) {
       // still clean scratch state when called outside an active stroke
       this.samples = [];
@@ -461,6 +650,7 @@ export class InkEngine {
     this.pendingRemoved = new Set();
     this.pendingAdded = new Map();
     this.workingStrokes = null;
+    this.workingShapes = null;
     this.opts.callbacks.onCancel();
   }
 
@@ -488,6 +678,7 @@ export class InkEngine {
   }
 
   destroy(): void {
+    this.discardPending();
     this.detach?.();
     this.detach = null;
   }
