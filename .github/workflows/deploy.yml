@@ -36,6 +36,12 @@ jobs:
           # GTM container ID (public identifier) — serves the GA4 config tag
           # (G-FCXBWR8TP7). Without it the site ships no analytics at all.
           NEXT_PUBLIC_GTM_ID: GTM-P64CQ3CK
+          # Google OAuth client ID (public identifier) — enables the notes
+          # app's opt-in Drive backup. Create one in Google Cloud Console
+          # (OAuth client, Web application, origin https://pdfeditor.asia)
+          # and paste it below. Empty/missing → the Connect button shows a
+          # setup hint and makes zero network requests.
+          NEXT_PUBLIC_GOOGLE_CLIENT_ID: 
       - uses: actions/upload-pages-artifact@v3
         with:
           path: out
