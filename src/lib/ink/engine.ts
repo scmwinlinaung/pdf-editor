@@ -236,8 +236,13 @@ export class InkEngine {
       // text/shape are handled by the host overlay, not the engine
       return;
     }
-    // Palm rejection: on pen-capable sessions touch never draws.
-    if (this.palmRejection === 'auto' && this.hasPen && e.pointerType === 'touch') return;
+    // Palm rejection: on pen-capable sessions touch never draws. Claim the
+    // palm touch anyway (preventDefault) — an unclaimed palm feeds Safari's
+    // gesture recognizer, which force-cancels the active PENCIL pointer.
+    if (this.palmRejection === 'auto' && this.hasPen && e.pointerType === 'touch') {
+      e.preventDefault();
+      return;
+    }
 
     const pt = this.mapEvent(e);
     if (!pt) return;
@@ -672,6 +677,7 @@ export class InkEngine {
 
   private onActivePointerCancel = (e: PointerEvent): void => {
     if (this.activeId !== e.pointerId) return;
+    const wasPen = this.activePointerType === 'pen';
     this.activeId = null;
     this.activePointerType = null;
     try {
@@ -681,10 +687,15 @@ export class InkEngine {
     }
     this.clearPrediction();
     this.clearRing();
-    // iOS fires pointercancel when a palm lands mid-word. With enough ink
-    // already drawn, COMMIT the partial stroke — discarding loses user text.
+    // iOS fires pointercancel when a palm lands mid-word (Safari's gesture
+    // recognizer hijacks the multi-contact). With ink already drawn, COMMIT
+    // the partial stroke — discarding loses user text. Pen needs only one
+    // move: a cancelled pen stroke at the next word's start has barely any
+    // travel yet, and dropping it loses the whole word.
     const enoughInk =
-      this.tool !== 'eraser' && this.samples.length >= 2 && this.travelPx > CANCEL_COMMIT_TRAVEL_PX;
+      this.tool !== 'eraser' &&
+      this.samples.length >= 2 &&
+      (wasPen || this.travelPx > CANCEL_COMMIT_TRAVEL_PX);
     if (enoughInk) {
       inkCounters.cancelCommit++;
       clearCanvas(this.canvas);
@@ -749,12 +760,25 @@ export class InkEngine {
     this.canvas.addEventListener('pointerup', this.onPointerUp);
     this.canvas.addEventListener('pointercancel', this.onPointerCancel);
     this.canvas.addEventListener('lostpointercapture', this.onLostCapture);
+    // Claim all touch on the live canvas (non-passive): with only
+    // touch-action:none, iPadOS Safari still runs its gesture recognizer on a
+    // palm + pencil contact and force-cancels the PENCIL pointer right as the
+    // next word starts — the "fast pencil writing loses words" bug.
+    // preventDefault marks the touches as owned by the page. Pointer events
+    // (drawing, two-finger pan) are unaffected by this.
+    const claimTouch = (e: TouchEvent) => e.preventDefault();
+    this.canvas.addEventListener('touchstart', claimTouch, { passive: false });
+    this.canvas.addEventListener('touchmove', claimTouch, { passive: false });
+    this.canvas.addEventListener('touchend', claimTouch, { passive: false });
     this.detach = () => {
       this.canvas.removeEventListener('pointerdown', this.onPointerDown);
       this.canvas.removeEventListener('pointermove', this.onPointerMove);
       this.canvas.removeEventListener('pointerup', this.onPointerUp);
       this.canvas.removeEventListener('pointercancel', this.onPointerCancel);
       this.canvas.removeEventListener('lostpointercapture', this.onLostCapture);
+      this.canvas.removeEventListener('touchstart', claimTouch);
+      this.canvas.removeEventListener('touchmove', claimTouch);
+      this.canvas.removeEventListener('touchend', claimTouch);
     };
     return this.detach;
   }
