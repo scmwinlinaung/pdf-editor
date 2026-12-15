@@ -4,7 +4,7 @@ import { SITE } from '@/lib/site';
 export const metadata: Metadata = {
   title: 'Privacy Policy',
   description:
-    'Privacy policy for PDF Editor Asia — how we handle (and do not handle) your files, cookies, and Google AdSense advertising data.',
+    'Privacy policy for PDF Editor Asia — how we handle (and do not handle) your files, the optional Google Drive notes backup, cookies, and Google AdSense advertising data.',
   alternates: { canonical: `${SITE.url}/privacy/` },
 };
 
@@ -20,7 +20,8 @@ export default function PrivacyPage() {
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-medium text-emerald-800">
           The short version: your documents are processed entirely inside your browser and are
           never uploaded, stored, or seen by us. There is no account system and we do not collect
-          your documents.
+          your documents. The one exception is the optional Google Drive backup for notes, which
+          only runs if you explicitly connect it and saves to your own Drive — see section 6.
         </div>
 
         <h2>1. Who we are</h2>
@@ -36,7 +37,7 @@ export default function PrivacyPage() {
           client-side JavaScript. Your files are:
         </p>
         <ul className="list-disc space-y-1 pl-5">
-          <li>Never uploaded to any server;</li>
+          <li>Never uploaded to any server (the optional Drive backup in section 6 saves to your own Google Drive, not to us);</li>
           <li>Never stored on our infrastructure (we have no document storage);</li>
           <li>Never shared with third parties;</li>
           <li>Kept only in your browser&apos;s memory and deleted when you close or refresh the page.</li>
@@ -108,7 +109,49 @@ export default function PrivacyPage() {
           clear this site&apos;s data.
         </p>
 
-        <h2>6. Your rights (GDPR / CCPA)</h2>
+        <h2>6. Google Drive backup (optional, notes app only)</h2>
+        <p>
+          The notes feature includes an optional backup to Google Drive. It is completely opt-in:
+          nothing touches your Google account unless you press &quot;Connect Google Drive&quot;.
+          When you do:
+        </p>
+        <ul className="list-disc space-y-1 pl-5">
+          <li>
+            You sign in directly with Google (OAuth). We never see your Google password, and the
+            app requests no profile information — we don&apos;t learn your email address or name.
+          </li>
+          <li>
+            The app requests only the <code>drive.file</code> scope: the narrowest Drive
+            permission, which gives access exclusively to files the app itself created. It cannot
+            see, read, or modify any other file in your Drive.
+          </li>
+          <li>
+            Backups of your notebooks are saved to a <code>pdfeditor-notes</code> folder in{' '}
+            <strong>your own Google Drive</strong> — not on our infrastructure (we have no
+            servers). They stay yours: accessible on any device you sign into, and deletable by
+            you at any time.
+          </li>
+          <li>
+            The Drive access token is held in your browser&apos;s memory for the session only. It
+            is never stored, never sent to us (this feature is fully client-side), and is cleared
+            when you disconnect or close the tab.
+          </li>
+        </ul>
+        <p>
+          To remove backups entirely, disconnect in the app and delete the{' '}
+          <code>pdfeditor-notes</code> folder in your Google Drive. Google&apos;s own handling of
+          your Drive data is described in{' '}
+          <a
+            href="https://policies.google.com/privacy"
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            Google&apos;s privacy policy
+          </a>
+          .
+        </p>
+
+        <h2>7. Your rights (GDPR / CCPA)</h2>
         <p>
           Because we do not collect personal data beyond the advertising and analytics data
           described above, there is generally nothing for us to access, correct, export, or
@@ -117,13 +160,13 @@ export default function PrivacyPage() {
           contact us at <a href={`mailto:${SITE.email}`}>{SITE.email}</a> with any privacy request.
         </p>
 
-        <h2>7. Children&apos;s privacy</h2>
+        <h2>8. Children&apos;s privacy</h2>
         <p>
           This site is not directed at children under 13 and we do not knowingly collect personal
           information from children.
         </p>
 
-        <h2>8. Changes to this policy</h2>
+        <h2>9. Changes to this policy</h2>
         <p>
           We may update this policy as the service evolves. The &quot;Last updated&quot; date above
           reflects the current version.
