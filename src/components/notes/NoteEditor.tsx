@@ -189,6 +189,7 @@ export function NoteEditor({ notebookId, onClose }: { notebookId: string; onClos
     if (!doc.notebook || doc.pages.length === 0) return;
     const blob = await exportNotebookToPdf({
       paper: doc.notebook.paper,
+      ruled: doc.notebook.ruled,
       pages: doc.pages,
       loadUnderlayBytes: async (assetId) => {
         const rec = await getAsset(assetId);
@@ -368,6 +369,7 @@ export function NoteEditor({ notebookId, onClose }: { notebookId: string; onClos
             style={style}
             palmRejection={palmRejection}
             zoom={zoom}
+            ruled={doc.notebook.ruled}
             underlayDoc={underlayDoc}
             shapeKind={shapeKind}
             clock={clock}

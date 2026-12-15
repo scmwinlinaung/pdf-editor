@@ -14,7 +14,7 @@ import { buildStrokeFromDraft } from '@/lib/ink/commit';
 import { findStrokeAt } from '@/lib/ink/hitTest';
 import { isShapeDrag, normalizeRect } from '@/lib/ink/shapes';
 import type { EraseUpdate } from '@/lib/ink/erase';
-import { renderCommittedHighlight, renderCommittedInk, renderShape, sizeCanvas } from '@/lib/ink/renderer';
+import { renderCommittedHighlight, renderCommittedInk, renderShape, sizeCanvas, drawRuledLines } from '@/lib/ink/renderer';
 import { newId, type NoteShapeItem, type NoteStroke, type NoteTextItem } from '@/lib/notes/model';
 
 const MAX_RENDER_WIDTH = 1200;
@@ -32,6 +32,8 @@ export interface CanvasStageProps {
   style: InkStyle;
   palmRejection: 'auto' | 'off';
   zoom: number;
+  /** ruled writing lines on plain pages (notebook-level setting) */
+  ruled: boolean;
   underlayDoc: PDFDocumentProxy | null;
   shapeKind: ShapeKind;
   /** stroke clock — recording-relative while recording, else wall time */
@@ -47,7 +49,7 @@ export interface CanvasStageProps {
 }
 
 export function CanvasStage(props: CanvasStageProps) {
-  const { page, tool, style, palmRejection, zoom, underlayDoc } = props;
+  const { page, tool, style, palmRejection, zoom, ruled, underlayDoc } = props;
   const scrollRef = useRef<HTMLDivElement>(null);
   const paperRef = useRef<HTMLCanvasElement>(null);
   const highlightRef = useRef<HTMLCanvasElement>(null);
@@ -96,7 +98,8 @@ export function CanvasStage(props: CanvasStageProps) {
     };
   }, [cssW, cssH]);
 
-  // keep the transform current
+  // keep the transform current; repaint the paper (white + ruled lines) —
+  // also on page switch so a plain page never inherits an underlay's pixels
   useEffect(() => {
     transformRef.current = { cssW, cssH, dpr };
     if (cssW > 0) {
@@ -107,9 +110,10 @@ export function CanvasStage(props: CanvasStageProps) {
       if (paperCtx) {
         paperCtx.fillStyle = '#ffffff';
         paperCtx.fillRect(0, 0, paperRef.current!.width, paperRef.current!.height);
+        if (ruled && !page.underlay) drawRuledLines(paperCtx, cssW, cssH, dpr);
       }
     }
-  }, [cssW, cssH, dpr]);
+  }, [cssW, cssH, dpr, ruled, page.id, page.underlay]);
 
   // underlay PDF page → paper canvas (debounced on zoom/resize, cancellable)
   const underlayTaskRef = useRef<{ cancel(): void } | null>(null);

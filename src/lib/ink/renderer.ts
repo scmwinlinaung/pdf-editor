@@ -171,3 +171,19 @@ export function renderCommittedHighlight(
   }
   ctx.globalAlpha = 1;
 }
+
+/** Ruled writing lines for plain pages — ~9 mm on A4 (0.043 of page width),
+ * hairline slate. Callers skip this for underlay (imported PDF) pages. */
+export function drawRuledLines(ctx: CanvasRenderingContext2D, cssW: number, cssH: number, dpr: number): void {
+  const spacing = cssW * 0.043 * dpr;
+  ctx.save();
+  ctx.strokeStyle = '#dde3ec';
+  ctx.lineWidth = Math.max(1, dpr);
+  ctx.beginPath();
+  for (let y = spacing; y < cssH * dpr; y += spacing) {
+    ctx.moveTo(0, Math.round(y) + 0.5);
+    ctx.lineTo(cssW * dpr, Math.round(y) + 0.5);
+  }
+  ctx.stroke();
+  ctx.restore();
+}

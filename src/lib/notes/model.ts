@@ -109,6 +109,8 @@ export interface NoteNotebook {
   /** epoch ms — library sort + sync ordering */
   updatedAt: number;
   paper: PaperKind;
+  /** ruled writing lines on plain pages (underlay PDF pages stay untouched) */
+  ruled: boolean;
   pageCount: number;
   /** assets-store id of the cover JPEG */
   thumbAssetId?: string;
@@ -148,7 +150,7 @@ export function newId(): string {
   return `n-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-export function createNotebook(name: string, paper: PaperKind = 'a4'): NoteNotebook {
+export function createNotebook(name: string, paper: PaperKind = 'a4', ruled = true): NoteNotebook {
   const now = Date.now();
   return {
     id: newId(),
@@ -157,6 +159,7 @@ export function createNotebook(name: string, paper: PaperKind = 'a4'): NoteNoteb
     createdAt: now,
     updatedAt: now,
     paper,
+    ruled,
     pageCount: 0,
     audioIds: [],
   };
@@ -204,6 +207,7 @@ export function migrateNotebook(raw: unknown): NoteNotebook | null {
     createdAt: typeof r.createdAt === 'number' ? r.createdAt : Date.now(),
     updatedAt: typeof r.updatedAt === 'number' ? r.updatedAt : Date.now(),
     paper,
+    ruled: r.ruled !== false,
     pageCount: typeof r.pageCount === 'number' && r.pageCount >= 0 ? Math.floor(r.pageCount) : 0,
     thumbAssetId: typeof r.thumbAssetId === 'string' ? r.thumbAssetId : undefined,
     audioIds,

@@ -116,6 +116,8 @@ function burnText(
 
 export interface ExportInput {
   paper: PaperKind;
+  /** ruled writing lines on plain pages (matches the on-screen paper) */
+  ruled?: boolean;
   pages: NotePage[];
   /** underlay PDF bytes loader (browser: IndexedDB asset; Node: fixtures) */
   loadUnderlayBytes?(assetId: string): Promise<Uint8Array | null>;
@@ -151,6 +153,19 @@ export async function exportNotebookToPdf(input: ExportInput): Promise<Blob> {
       page = doc.addPage([w, h]);
     }
     const { width: pageW, height: pageH } = page.getSize();
+    if (input.ruled && !np.underlay) {
+      // same spacing fraction as drawRuledLines on the live canvas (~9mm on A4)
+      const spacing = pageW * 0.043;
+      const lineColor = rgb(0.867, 0.89, 0.925); // #dde3ec
+      for (let y = pageH - spacing; y > 0; y -= spacing) {
+        page.drawLine({
+          start: { x: 0, y },
+          end: { x: pageW, y },
+          thickness: 0.5,
+          color: lineColor,
+        });
+      }
+    }
     for (const s of np.strokes) burnStroke(page, s, pageW, pageH);
     for (const sh of np.shapes) burnShape(page, sh, pageW, pageH);
     for (const t of np.texts) burnText(page, t, font, pageW, pageH);
