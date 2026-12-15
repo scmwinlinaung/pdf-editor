@@ -1042,5 +1042,26 @@ const voice = await import('../src/lib/voice/commands.ts');
   check(`resolveSync table (${cases.length} cases)`, bad.length === 0, JSON.stringify(bad));
 }
 
+
+// 43. PWA assets — manifest shape + service-worker exclusions
+{
+  const { readFile } = await import('node:fs/promises');
+  const manifest = JSON.parse(await readFile('public/manifest.json', 'utf8'));
+  check(
+    'manifest: standalone + 192/512 + maskable icons',
+    manifest.display === 'standalone' && manifest.start_url === '/' &&
+      manifest.icons.some((i) => i.sizes === '192x192') &&
+      manifest.icons.some((i) => i.sizes === '512x512') &&
+      manifest.icons.some((i) => i.purpose === 'maskable'),
+  );
+  check('manifest: Notes shortcut present', manifest.shortcuts.some((s) => s.url === '/notes/'));
+  const sw = await readFile('public/sw.js', 'utf8');
+  check(
+    'service worker: excludes big self-managed binaries',
+    sw.includes('kokoro') && sw.includes('whisper') && sw.includes('tesseract'),
+  );
+  check('service worker: same-origin only + GET only', sw.includes("url.origin !== self.location.origin") && sw.includes("req.method !== 'GET'"));
+}
+
 console.log(out.join('\n'));
 console.log(`\n${out.filter((l) => l.startsWith('PASS')).length}/${out.length} passed`);

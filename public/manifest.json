@@ -1,0 +1,26 @@
+{
+  "name": "PDF Editor Asia — Free & Private PDF Tools",
+  "short_name": "PDF Editor",
+  "description": "Merge, split, compress, sign, annotate PDFs and take handwritten notes — everything runs in your browser, nothing is uploaded.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#ffffff",
+  "theme_color": "#dc2626",
+  "categories": ["productivity", "utilities"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    {
+      "name": "Handwritten Notes",
+      "short_name": "Notes",
+      "url": "/notes/",
+      "description": "Handwritten notes with PDF annotation and synced audio",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}

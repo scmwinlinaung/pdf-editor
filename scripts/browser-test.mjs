@@ -1214,6 +1214,26 @@ if (!process.env.SKIP_TTS_E2E) {
   await page.close();
 }
 
+// --- Test 25: PWA — service worker active, manifest + apple icon served ---
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/notes/`, { waitUntil: 'networkidle' });
+  const swState = await page.evaluate(async () => {
+    const reg = await navigator.serviceWorker.getRegistration();
+    return { registered: Boolean(reg), scope: reg?.scope ?? null };
+  });
+  check('pwa: service worker registers', swState.registered, JSON.stringify(swState));
+  // a reload picks up the controller (skipWaiting + clients.claim)
+  await page.reload({ waitUntil: 'networkidle' });
+  const controlled = await page.evaluate(() => Boolean(navigator.serviceWorker.controller));
+  check('pwa: page controlled after reload', controlled);
+  const manifestHref = await page.evaluate(() => document.querySelector('link[rel="manifest"]')?.getAttribute('href') ?? null);
+  check('pwa: manifest linked', manifestHref === '/manifest.json', manifestHref);
+  const appleIcon = await fetch(`${BASE}/icons/apple-touch-icon.png`);
+  check('pwa: apple-touch-icon served', appleIcon.ok, `status ${appleIcon.status}`);
+  await page.close();
+}
+
 await browser.close();
 
 // worker file check
