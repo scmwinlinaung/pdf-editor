@@ -167,7 +167,7 @@ export function ToolDock(props: ToolDockProps) {
         ) : (
           <div className="flex-1 text-center text-xs text-slate-400">
             {tool === 'eraser'
-              ? 'Eraser removes whole strokes'
+              ? 'Eraser removes only the touched ink'
               : tool === 'text'
                 ? 'Tap the page to place text'
                 : 'Tap a stroke to select'}

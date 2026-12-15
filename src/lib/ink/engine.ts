@@ -14,7 +14,7 @@
 import type { InkSample, InkStyle, NoteTool, StrokeDraft, CanvasTransform } from './types';
 import { effectivePressure, smoothPressure, segmentWidthPx } from './width';
 import { predictPoint } from './predict';
-import { findStrokeAt } from './hitTest';
+import { eraseAtPoint, type EraseUpdate } from './erase';
 import { drawDot, drawQuadSegment, clearCanvas } from './renderer';
 import type { NoteStroke } from '../notes/model';
 
@@ -23,8 +23,8 @@ export interface InkEngineCallbacks {
   onCommitStroke(draft: StrokeDraft): void;
   /** once per eraser drag — host snapshots the page for undo */
   onEraseStart(): void;
-  /** erased stroke ids, throttled during the drag and once at the end */
-  onErase(ids: string[]): void;
+  /** pixel-erase delta, throttled during the drag and once at the end */
+  onErase(update: EraseUpdate): void;
   /** tap (short, small movement) — select / tap-to-seek / place text */
   onTap(xF: number, yF: number): void;
   /** pointercancel with too little ink to save — host may clean up */
@@ -48,6 +48,8 @@ export interface InkEngineOpts {
 const TAP_MAX_DURATION_MS = 300;
 const TAP_MAX_TRAVEL_PX = 9;
 const DECIMATE_MIN_DIST_PX = 1.2;
+/** pixel-eraser radius in virtual page px (fraction coords × 1000) */
+const ERASER_RADIUS_PX = 18;
 /** below this much travel a cancelled stroke is discarded, not committed */
 const CANCEL_COMMIT_TRAVEL_PX = 12;
 
@@ -75,9 +77,14 @@ export class InkEngine {
   private travelPx = 0;
   /** last curve anchor (fractions) — quadratic segments start here */
   private lastMid: { x: number; y: number } | null = null;
-  private erasedIds: Set<string> = new Set();
   private eraseNotifiedAt = 0;
   private eraseStarted = false;
+  /** unflushed pixel-erase delta (pieces may be re-split within a drag) */
+  private pendingRemoved: Set<string> = new Set();
+  private pendingAdded: Map<string, NoteStroke> = new Map();
+  /** authoritative stroke list for the active eraser drag — every sample
+   * sees fresh geometry (the host applies flushed deltas asynchronously) */
+  private workingStrokes: NoteStroke[] | null = null;
   // prediction bookkeeping (own canvas — never overlaps real ink)
   private predRect: { x: number; y: number; w: number; h: number } | null = null;
   private strokeT0Ms = 0;
@@ -189,7 +196,8 @@ export class InkEngine {
     this.activeId = e.pointerId;
     this.activePointerType = e.pointerType;
     this.samples = [];
-    this.erasedIds = new Set();
+    this.pendingRemoved = new Set();
+    this.pendingAdded = new Map();
     this.eraseStarted = false;
     this.travelPx = 0;
     this.downAt = performance.now();
@@ -297,17 +305,23 @@ export class InkEngine {
     if (!this.strokeProvider) return;
     if (!this.eraseStarted) {
       this.eraseStarted = true;
+      this.workingStrokes = [...this.strokeProvider()];
       this.opts.callbacks.onEraseStart();
     }
-    const strokes = this.strokeProvider();
-    const t = this.opts.getTransform();
-    const tolPx = Math.max(6, (this.style.widthFrac * t.cssW * t.dpr) / t.dpr * 1.5);
-    const tolFrac = tolPx / (t.cssW * t.dpr);
-    const hit = findStrokeAt(strokes, xF, yF, tolFrac, this.aspect);
-    if (hit && !this.erasedIds.has(hit.id)) {
-      this.erasedIds.add(hit.id);
-      this.flushErase(false, now);
+    const update = eraseAtPoint(this.workingStrokes ?? [], xF, yF, ERASER_RADIUS_PX, this.aspect);
+    if (update.removedIds.length === 0 && update.added.length === 0) return;
+    // apply to the working copy first so every sample sees fresh geometry
+    const dead = new Set(update.removedIds);
+    this.workingStrokes = [
+      ...this.workingStrokes!.filter((s) => !dead.has(s.id)),
+      ...update.added,
+    ];
+    for (const id of update.removedIds) {
+      this.pendingRemoved.add(id);
+      this.pendingAdded.delete(id);
     }
+    for (const piece of update.added) this.pendingAdded.set(piece.id, piece);
+    this.flushErase(false, now);
   }
 
   private drawEraseRing(): void {
@@ -315,7 +329,7 @@ export class InkEngine {
     const last = this.samples[this.samples.length - 1];
     if (!last) return;
     if (this.ringRect) this.ctx.clearRect(this.ringRect.x, this.ringRect.y, this.ringRect.w, this.ringRect.h);
-    const r = Math.max(8, this.style.widthFrac * t.cssW * t.dpr * 1.5);
+    const r = Math.max(8, (ERASER_RADIUS_PX / 1000) * t.cssW * t.dpr);
     const cx = last.x * t.cssW * t.dpr;
     const cy = last.y * t.cssH * t.dpr;
     this.ctx.save();
@@ -329,11 +343,16 @@ export class InkEngine {
   }
 
   private flushErase(final: boolean, now: number): void {
-    if (this.erasedIds.size === 0) return;
+    if (this.pendingRemoved.size === 0 && this.pendingAdded.size === 0) return;
     // throttle progressive notifications to ~60Hz; always flush at pointer-up
     if (!final && now - this.eraseNotifiedAt < 16) return;
     this.eraseNotifiedAt = now;
-    this.opts.callbacks.onErase([...this.erasedIds]);
+    this.opts.callbacks.onErase({
+      removedIds: [...this.pendingRemoved],
+      added: [...this.pendingAdded.values()],
+    });
+    this.pendingRemoved = new Set();
+    this.pendingAdded = new Map();
   }
 
   private onPointerUp = (e: PointerEvent): void => {
@@ -354,12 +373,14 @@ export class InkEngine {
     }
     if (this.tool === 'eraser') {
       // a tap with the eraser erases the stroke under it
-      if (pt && !this.erasedIds.size && this.strokeProvider) {
+      if (pt && this.pendingRemoved.size === 0 && this.pendingAdded.size === 0 && this.strokeProvider) {
         this.handleEraseAt(pt.x, pt.y, performance.now());
       }
       this.flushErase(true, performance.now());
-      this.erasedIds = new Set();
+      this.pendingRemoved = new Set();
+      this.pendingAdded = new Map();
       this.eraseStarted = false;
+      this.workingStrokes = null;
       return;
     }
     clearCanvas(this.canvas);
@@ -436,10 +457,10 @@ export class InkEngine {
     this.ringRect = null;
     this.eraseStarted = false;
     clearCanvas(this.canvas);
-    if (wasEraser && this.erasedIds.size > 0) {
-      this.opts.callbacks.onErase([...this.erasedIds]);
-      this.erasedIds = new Set();
-    }
+    if (wasEraser) this.flushErase(true, performance.now());
+    this.pendingRemoved = new Set();
+    this.pendingAdded = new Map();
+    this.workingStrokes = null;
     this.opts.callbacks.onCancel();
   }
 

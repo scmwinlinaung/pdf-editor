@@ -1063,5 +1063,53 @@ const voice = await import('../src/lib/voice/commands.ts');
   check('service worker: same-origin only + GET only', sw.includes("url.origin !== self.location.origin") && sw.includes("req.method !== 'GET'"));
 }
 
+
+// 44. pixel eraser — stroke splitting at the eraser point (pure)
+{
+  const { eraseAtPoint } = await import('../src/lib/ink/erase.ts');
+  const model = await import('../src/lib/notes/model.ts');
+  const line = (x0, y0, x1, y1) => {
+    const pts = Array.from({ length: 21 }, (_, i) => ({
+      x: x0 + ((x1 - x0) * i) / 20,
+      y: y0 + ((y1 - y0) * i) / 20,
+    }));
+    return { id: 'L', kind: 'pen', color: '#000', widthFrac: 0.004, points: pts, widths: pts.map(() => 0.004) };
+  };
+
+  // eraser at the middle of a 0..1 line → two pieces, original gone
+  const update = eraseAtPoint([line(0.1, 0.5, 0.9, 0.5)], 0.5, 0.5, 30, 1);
+  check(
+    'pixel erase: middle hit splits into two pieces',
+    update.removedIds.includes('L') && update.added.length === 2 &&
+      update.added[0].points[0].x < 0.45 && update.added[1].points[update.added[1].points.length - 1].x > 0.55,
+    JSON.stringify(update.added.map((p) => [p.points[0].x, p.points[p.points.length - 1].x])),
+  );
+  check(
+    'pixel erase: piece widths realigned to points',
+    update.added.every((p) => p.widths.length === p.points.length),
+  );
+
+  // eraser past the END → single remainder piece
+  const endHit = eraseAtPoint([line(0.1, 0.5, 0.9, 0.5)], 0.92, 0.5, 30, 1);
+  check('pixel erase: end hit leaves one piece', endHit.added.length === 1 && endHit.removedIds.includes('L'), `${endHit.added.length}`);
+
+  // far-away eraser → untouched
+  const miss = eraseAtPoint([line(0.1, 0.5, 0.9, 0.5)], 0.5, 0.1, 30, 1);
+  check('pixel erase: miss is a no-op', miss.removedIds.length === 0 && miss.added.length === 0);
+
+  // tiny remainder dropped (< 6 virtual px): 1px tail segment past the eraser
+  const tailStroke = {
+    id: 'T', kind: 'pen', color: '#000', widthFrac: 0.004,
+    points: Array.from({ length: 20 }, (_, i) => ({ x: 0.1 + (0.75 * i) / 19 })).concat([{ x: 0.851, y: 0.5 }]),
+  };
+  const tiny = eraseAtPoint([tailStroke], 0.84, 0.5, 30, 1);
+  check('pixel erase: sub-threshold remainder dropped', tiny.added.length === 0, JSON.stringify(tiny.added.map((p) => p.points.length)));
+
+  // single-point stroke within radius → removed
+  const dot = { id: 'd', kind: 'pen', color: '#000', widthFrac: 0.004, points: [{ x: 0.5, y: 0.5 }] };
+  const dotHit = eraseAtPoint([dot], 0.5, 0.5, 30, 1);
+  check('pixel erase: dot removed', dotHit.removedIds.includes('d') && dotHit.added.length === 0);
+}
+
 console.log(out.join('\n'));
 console.log(`\n${out.filter((l) => l.startsWith('PASS')).length}/${out.length} passed`);

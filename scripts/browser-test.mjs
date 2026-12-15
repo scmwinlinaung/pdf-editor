@@ -1210,6 +1210,33 @@ if (!process.env.SKIP_TTS_E2E) {
   const strokesAfter = (await page.evaluate(() => window.__notesDebug.strokes())).length;
   check('notes: pen tap commits a dot', strokesAfter === strokesBefore + 1, `${strokesBefore} → ${strokesAfter}`);
 
+  // regression: pixel eraser — erasing the MIDDLE of a line splits it into
+  // two pieces instead of deleting the whole stroke
+  await page.mouse.move(box.x + box.width * 0.15, drawY + 200);
+  await page.mouse.down();
+  for (let i = 1; i <= 20; i++) {
+    await page.mouse.move(box.x + box.width * (0.15 + (0.7 * i) / 20), drawY + 200, { steps: 2 });
+  }
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  const beforeSplit = (await page.evaluate(() => window.__notesDebug.strokes())).length;
+  await page.getByRole('button', { name: 'Eraser' }).click();
+  await page.mouse.move(box.x + box.width * 0.44, drawY + 200);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.56, drawY + 200, { steps: 12 });
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  const afterSplit = (await page.evaluate(() => window.__notesDebug.strokes())).length;
+  check(
+    'notes: pixel eraser splits a line (not whole-stroke delete)',
+    afterSplit === beforeSplit + 1,
+    `${beforeSplit} → ${afterSplit}`,
+  );
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.waitForTimeout(400);
+  const afterSplitUndo = (await page.evaluate(() => window.__notesDebug.strokes())).length;
+  check('notes: undo restores the pre-erase stroke', afterSplitUndo === beforeSplit, `${afterSplitUndo}`);
+
   // Drive with no client id configured (CI default) → setup hint, no network
   await page.getByRole('button', { name: 'Back to notes' }).click();
   await page.getByRole('heading', { name: 'Your notes' }).waitFor({ timeout: 10000 });

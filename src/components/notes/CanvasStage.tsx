@@ -13,6 +13,7 @@ import { InkEngine } from '@/lib/ink/engine';
 import { buildStrokeFromDraft } from '@/lib/ink/commit';
 import { findStrokeAt } from '@/lib/ink/hitTest';
 import { isShapeDrag, normalizeRect } from '@/lib/ink/shapes';
+import type { EraseUpdate } from '@/lib/ink/erase';
 import { renderCommittedHighlight, renderCommittedInk, renderShape, sizeCanvas } from '@/lib/ink/renderer';
 import { newId, type NoteShapeItem, type NoteStroke, type NoteTextItem } from '@/lib/notes/model';
 
@@ -37,7 +38,7 @@ export interface CanvasStageProps {
   clock?: () => number;
   onCommitStroke(stroke: NoteStroke): void;
   onEraseStart(): void;
-  onErase(ids: string[]): void;
+  onErase(update: EraseUpdate): void;
   onSelect(strokeId: string | null): void;
   onCommitText(item: NoteTextItem): void;
   onUpdateText(id: string, text: string): void;
@@ -181,10 +182,13 @@ export function CanvasStage(props: CanvasStageProps) {
           propsRef.current.onCommitStroke(stroke);
         },
         onEraseStart: () => propsRef.current.onEraseStart(),
-        onErase: (ids) => {
-          const dead = new Set(ids);
-          strokesRef.current = strokesRef.current.filter((s) => !dead.has(s.id));
-          propsRef.current.onErase(ids);
+        onErase: (update) => {
+          const dead = new Set(update.removedIds);
+          strokesRef.current = [
+            ...strokesRef.current.filter((s) => !dead.has(s.id)),
+            ...update.added,
+          ];
+          propsRef.current.onErase(update);
         },
         onTap: (xF, yF) => {
           const { tool: currentTool } = propsRef.current;

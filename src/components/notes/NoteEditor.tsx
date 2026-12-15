@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, FileSearch, Pen, Redo2, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
 import type { InkStyle, NoteTool } from '@/lib/ink/types';
 import type { NotePage, NoteShapeItem, NoteStroke, NoteTextItem, ShapeKind } from '@/lib/notes/model';
+import type { EraseUpdate } from '@/lib/ink/erase';
 import { exportNotebookToPdf } from '@/lib/notes/exportPdf';
 import { buildBackupZip, collectNotebookAssets } from '@/lib/notes/backup';
 import { getAsset } from '@/lib/notes/store';
@@ -108,12 +109,15 @@ export function NoteEditor({ notebookId, onClose }: { notebookId: string; onClos
   }, [doc]);
 
   const eraseStrokes = useCallback(
-    (ids: string[]) => {
+    (update: EraseUpdate) => {
       if (!doc.activePage) return;
-      const dead = new Set(ids);
+      const dead = new Set(update.removedIds);
       doc.mutatePage(
         doc.activePage.id,
-        (draft) => ({ ...draft, strokes: draft.strokes.filter((s) => !dead.has(s.id)) }),
+        (draft) => ({
+          ...draft,
+          strokes: [...draft.strokes.filter((s) => !dead.has(s.id)), ...update.added],
+        }),
         { undo: 'none' },
       );
       if (selectedStrokeId && dead.has(selectedStrokeId)) setSelectedStrokeId(null);
