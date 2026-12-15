@@ -88,6 +88,9 @@ export class InkEngine {
   private workingStrokes: NoteStroke[] | null = null;
   /** same for shapes (atomic removal only) */
   private workingShapes: NoteShapeItem[] | null = null;
+  /** eraser tip position — ink samples aren't pushed while erasing, so the
+   * ring needs its own tracker or it freezes at the touch-down point */
+  private lastErasePt: { x: number; y: number } | null = null;
   // prediction bookkeeping (own canvas — never overlaps real ink)
   private predRect: { x: number; y: number; w: number; h: number } | null = null;
   private strokeT0Ms = 0;
@@ -257,7 +260,10 @@ export class InkEngine {
     this.lastMid = null;
     this.lastPressure = pressure;
     this.samples.push({ x: pt.x, y: pt.y, p: pressure, t });
-    if (this.tool === 'eraser' || this.tool === 'select') return; // ring drawn on move
+    if (this.tool === 'eraser' || this.tool === 'select') {
+      this.lastErasePt = pt;
+      return; // ring drawn on move
+    }
     const base = this.style.widthFrac * this.pxPerWidth();
     const w = this.style.kind === 'highlighter' ? base * 4.5 : base;
     drawDot(this.ctx, pt, w, this.style, this.opts.getTransform());
@@ -328,6 +334,7 @@ export class InkEngine {
     }
     this.clearPrediction();
     this.clearRing();
+    this.lastErasePt = null;
     if (this.tool === 'eraser') {
       this.flushErase(true, performance.now());
     } else if (this.tool === 'select') {
@@ -386,6 +393,7 @@ export class InkEngine {
     const rect = this.opts.getPageRect();
     if (!rect) return;
     if (this.tool === 'eraser') {
+      this.lastErasePt = pt;
       this.handleEraseAt(pt.x, pt.y, timeStamp);
       return;
     }
@@ -488,7 +496,7 @@ export class InkEngine {
 
   private drawEraseRing(): void {
     const t = this.opts.getTransform();
-    const last = this.samples[this.samples.length - 1];
+    const last = this.lastErasePt ?? this.samples[this.samples.length - 1];
     if (!last) return;
     if (this.ringRect) this.ctx.clearRect(this.ringRect.x, this.ringRect.y, this.ringRect.w, this.ringRect.h);
     const r = Math.max(8, (ERASER_RADIUS_PX / 1000) * t.cssW * t.dpr);
@@ -634,6 +642,7 @@ export class InkEngine {
       this.lastMid = null;
       this.predRect = null;
       this.ringRect = null;
+      this.lastErasePt = null;
       this.eraseStarted = false;
       return;
     }
@@ -644,6 +653,7 @@ export class InkEngine {
     this.lastMid = null;
     this.predRect = null;
     this.ringRect = null;
+    this.lastErasePt = null;
     this.eraseStarted = false;
     clearCanvas(this.canvas);
     if (wasEraser) this.flushErase(true, performance.now());
