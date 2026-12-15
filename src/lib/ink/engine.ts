@@ -110,6 +110,8 @@ export class InkEngine {
     pt: { x: number; y: number };
     pressure: number;
     t: number;
+    /** clock-domain stroke start (matches commitDraft's t0Ms semantics) */
+    t0Clock: number;
     moves: Array<{ pt: { x: number; y: number }; pressure: number; t: number }>;
     timeout: ReturnType<typeof setTimeout>;
   } | null = null;
@@ -285,9 +287,44 @@ export class InkEngine {
       pt,
       pressure: effectivePressure(e.pressure, e.pointerType),
       t: e.timeStamp,
+      t0Clock: this.clock(),
       moves: [],
       timeout: setTimeout(() => this.resolvePending(false), 250),
     };
+  }
+
+  /** The buffered contact completed its own gesture (down → travel → up)
+   * while the previous stroke was still active — that was real writing, not
+   * a pan: commit it as a standalone stroke. */
+  private commitPendingGesture(): void {
+    const p = this.pending;
+    if (!p) return;
+    this.pending = null;
+    clearTimeout(p.timeout);
+    try {
+      this.canvas.releasePointerCapture(p.pointerId);
+    } catch {
+      // pointer already gone
+    }
+    const rect = this.opts.getPageRect();
+    const pts: InkSample[] = [{ x: p.pt.x, y: p.pt.y, p: p.pressure, t: p.t }];
+    let lastP = p.pressure;
+    let travel = 0;
+    for (const m of p.moves) {
+      const prev = pts[pts.length - 1];
+      if (rect) travel += Math.hypot((m.pt.x - prev.x) * rect.width, (m.pt.y - prev.y) * rect.height);
+      const pressure = smoothPressure(lastP, effectivePressure(m.pressure, p.pointerType));
+      pts.push({ x: m.pt.x, y: m.pt.y, p: pressure, t: m.t });
+      lastP = pressure;
+    }
+    // a real letter travels; a stray graze doesn't
+    if (pts.length < 2 || travel < CANCEL_COMMIT_TRAVEL_PX) return;
+    this.opts.callbacks.onCommitStroke({
+      points: pts,
+      style: { ...this.style },
+      t0Ms: p.t0Clock,
+      t1Ms: this.clock(),
+    });
   }
 
   private discardPending(): void {
@@ -527,8 +564,9 @@ export class InkEngine {
 
   private onPointerUp = (e: PointerEvent): void => {
     if (this.pending && e.pointerId === this.pending.pointerId) {
-      // buffered contact lifted before handoff — a micro-tap, never a stroke
-      this.discardPending();
+      // buffered contact finished its own gesture before the old stroke
+      // ended — real fast writing commits; a travel-less graze is dropped
+      this.commitPendingGesture();
       return;
     }
     if (this.activeId === e.pointerId) {
@@ -590,7 +628,8 @@ export class InkEngine {
 
   private onPointerCancel = (e: PointerEvent): void => {
     if (this.pending && e.pointerId === this.pending.pointerId) {
-      this.discardPending();
+      // same judgment as an up: travelled gesture commits, graze drops
+      this.commitPendingGesture();
       return;
     }
     if (this.activeId === e.pointerId) {
