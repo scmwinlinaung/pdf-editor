@@ -95,7 +95,9 @@ export class InkEngine {
   private predRect: { x: number; y: number; w: number; h: number } | null = null;
   private strokeT0Ms = 0;
   // eraser ring bookkeeping
-  private ringRect: { x: number; y: number; w: number; h: number } | null = null;
+  /** eraser ring as a DOM element — canvas clear/redraw cycles ghost on
+   * Safari's desynchronized compositing; a transformed div cannot */
+  private ringEl: HTMLDivElement | null = null;
   /**
    * Lazy stroke handoff. Writing fast (e.g. the W in "AWS"), iPadOS Safari
    * delivers the next contact's pointerdown BEFORE the previous pointerup —
@@ -537,26 +539,22 @@ export class InkEngine {
     const t = this.opts.getTransform();
     const last = this.lastErasePt ?? this.samples[this.samples.length - 1];
     if (!last) return;
-    const r = Math.max(8, (ERASER_RADIUS_PX / 1000) * t.cssW * t.dpr);
-    const cx = last.x * t.cssW * t.dpr;
-    const cy = last.y * t.cssH * t.dpr;
-    // clear pad must cover the full stroke width + antialiasing, or slivers
-    // of the previous ring survive as "shadows" while dragging
-    const pad = r + 1.5 * t.dpr + 2 * t.dpr;
-    if (this.ringRect) this.ctx.clearRect(this.ringRect.x, this.ringRect.y, this.ringRect.w, this.ringRect.h);
-    this.ctx.save();
-    this.ctx.strokeStyle = 'rgba(100,116,139,0.7)';
-    this.ctx.lineWidth = 1.5 * t.dpr;
-    this.ctx.beginPath();
-    this.ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    this.ctx.stroke();
-    this.ctx.restore();
-    this.ringRect = {
-      x: Math.round(cx - pad),
-      y: Math.round(cy - pad),
-      w: Math.round(2 * pad),
-      h: Math.round(2 * pad),
-    };
+    if (!this.ringEl) {
+      const parent = this.canvas.parentElement;
+      if (!parent) return;
+      const el = document.createElement('div');
+      el.style.cssText =
+        'position:absolute;left:0;top:0;border:1.5px solid rgba(100,116,139,0.7);' +
+        'border-radius:50%;pointer-events:none;transform:translate(-100px,-100px);z-index:5';
+      parent.appendChild(el);
+      this.ringEl = el;
+    }
+    const r = Math.max(8, (ERASER_RADIUS_PX / 1000) * t.cssW);
+    const el = this.ringEl;
+    el.style.width = `${Math.round(2 * r)}px`;
+    el.style.height = `${Math.round(2 * r)}px`;
+    el.style.display = 'block';
+    el.style.transform = `translate(${last.x * t.cssW}px, ${last.y * t.cssH}px) translate(-50%, -50%)`;
   }
 
   private flushErase(final: boolean, now: number): void {
@@ -598,10 +596,7 @@ export class InkEngine {
       // pointer already gone
     }
     this.clearPrediction();
-    if (this.ringRect) {
-      this.ctx.clearRect(this.ringRect.x, this.ringRect.y, this.ringRect.w, this.ringRect.h);
-      this.ringRect = null;
-    }
+    this.clearRing();
     if (this.tool === 'eraser') {
       // a tap with the eraser erases the stroke under it
       if (pt && this.pendingRemoved.size === 0 && this.pendingAdded.size === 0 && this.strokeProvider) {
@@ -612,7 +607,7 @@ export class InkEngine {
       this.pendingAdded = new Map();
       this.eraseStarted = false;
       this.workingStrokes = null;
-    this.workingShapes = null;
+      this.workingShapes = null;
       return;
     }
     clearCanvas(this.canvas);
@@ -673,10 +668,7 @@ export class InkEngine {
   };
 
   private clearRing(): void {
-    if (this.ringRect) {
-      this.ctx.clearRect(this.ringRect.x, this.ringRect.y, this.ringRect.w, this.ringRect.h);
-      this.ringRect = null;
-    }
+    if (this.ringEl) this.ringEl.style.display = 'none';
   }
 
   private onLostCapture = (e: PointerEvent): void => {
@@ -690,7 +682,7 @@ export class InkEngine {
       this.samples = [];
       this.lastMid = null;
       this.predRect = null;
-      this.ringRect = null;
+      this.clearRing();
       this.lastErasePt = null;
       this.eraseStarted = false;
       return;
@@ -701,7 +693,7 @@ export class InkEngine {
     this.samples = [];
     this.lastMid = null;
     this.predRect = null;
-    this.ringRect = null;
+    this.clearRing();
     this.lastErasePt = null;
     this.eraseStarted = false;
     clearCanvas(this.canvas);
@@ -716,7 +708,7 @@ export class InkEngine {
   /** Host re-renders committed layers; engine clears its own scratch state. */
   invalidate(): void {
     this.clearPrediction();
-    this.ringRect = null;
+    this.clearRing();
   }
 
   attach(): () => void {
@@ -738,6 +730,8 @@ export class InkEngine {
 
   destroy(): void {
     this.discardPending();
+    this.ringEl?.remove();
+    this.ringEl = null;
     this.detach?.();
     this.detach = null;
   }
