@@ -275,7 +275,9 @@ export class InkEngine {
   // --- stroke handoff (fast writing vs two-finger pan) -----------------------
 
   private beginPendingHandoff(e: PointerEvent, pt: { x: number; y: number }): void {
-    this.discardPending(); // never hold two buffered contacts
+    // never hold two buffered contacts — flush the earlier one (commits its
+    // partial travel; ultra-fast writing can land S before W lifts)
+    this.commitPendingGesture();
     try {
       this.canvas.setPointerCapture(e.pointerId);
     } catch {
@@ -535,10 +537,13 @@ export class InkEngine {
     const t = this.opts.getTransform();
     const last = this.lastErasePt ?? this.samples[this.samples.length - 1];
     if (!last) return;
-    if (this.ringRect) this.ctx.clearRect(this.ringRect.x, this.ringRect.y, this.ringRect.w, this.ringRect.h);
     const r = Math.max(8, (ERASER_RADIUS_PX / 1000) * t.cssW * t.dpr);
     const cx = last.x * t.cssW * t.dpr;
     const cy = last.y * t.cssH * t.dpr;
+    // clear pad must cover the full stroke width + antialiasing, or slivers
+    // of the previous ring survive as "shadows" while dragging
+    const pad = r + 1.5 * t.dpr + 2 * t.dpr;
+    if (this.ringRect) this.ctx.clearRect(this.ringRect.x, this.ringRect.y, this.ringRect.w, this.ringRect.h);
     this.ctx.save();
     this.ctx.strokeStyle = 'rgba(100,116,139,0.7)';
     this.ctx.lineWidth = 1.5 * t.dpr;
@@ -546,7 +551,12 @@ export class InkEngine {
     this.ctx.arc(cx, cy, r, 0, Math.PI * 2);
     this.ctx.stroke();
     this.ctx.restore();
-    this.ringRect = { x: cx - r - 2, y: cy - r - 2, w: 2 * (r + 2), h: 2 * (r + 2) };
+    this.ringRect = {
+      x: Math.round(cx - pad),
+      y: Math.round(cy - pad),
+      w: Math.round(2 * pad),
+      h: Math.round(2 * pad),
+    };
   }
 
   private flushErase(final: boolean, now: number): void {
