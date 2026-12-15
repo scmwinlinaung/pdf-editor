@@ -35,6 +35,10 @@ export interface InkEngineOpts {
   liveCanvas: HTMLCanvasElement;
   /** optional dedicated canvas for the prediction tip (recommended) */
   predCanvas?: HTMLCanvasElement | null;
+  /** committed layers (ink, highlight) the eraser punches holes into
+   * synchronously — pixels vanish at the sample rate; the host's async
+   * re-render later confirms the same authoritative state */
+  eraseTargets?: HTMLCanvasElement[];
   /** cached page rect — MUST NOT call getBoundingClientRect per event */
   getPageRect(): DOMRect | null;
   /** current backing-store transform accessor */
@@ -530,8 +534,37 @@ export class InkEngine {
     };
   }
 
+  /** Lazily-cached 2d contexts of the committed layers that eraser holes are
+   * punched into — the eraser's visual delta is exactly "everything inside
+   * the circle", so a destination-out circle per sample is instant and the
+   * throttled host re-render merely confirms it a frame later. */
+  private eraseCtxs: CanvasRenderingContext2D[] | null = null;
+
+  private punchEraseHole(xF: number, yF: number): void {
+    if (!this.eraseCtxs) {
+      const targets = this.opts.eraseTargets ?? [];
+      this.eraseCtxs = targets
+        .map((c) => c.getContext('2d'))
+        .filter((c): c is CanvasRenderingContext2D => c !== null);
+    }
+    if (this.eraseCtxs.length === 0) return;
+    const t = this.opts.getTransform();
+    const r = Math.max(8, (ERASER_RADIUS_PX / 1000) * t.cssW * t.dpr) + 1; // + AA pad
+    const cx = xF * t.cssW * t.dpr;
+    const cy = yF * t.cssH * t.dpr;
+    for (const ctx of this.eraseCtxs) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
   private handleEraseAt(xF: number, yF: number, now: number): void {
     if (!this.strokeProvider) return;
+    this.punchEraseHole(xF, yF);
     if (!this.eraseStarted) {
       this.eraseStarted = true;
       this.workingStrokes = [...this.strokeProvider()];

@@ -177,6 +177,9 @@ export function CanvasStage(props: CanvasStageProps) {
     const engine = new InkEngine({
       liveCanvas: live,
       predCanvas: predRef.current,
+      eraseTargets: [inkRef.current, highlightRef.current].filter(
+        (c): c is HTMLCanvasElement => c !== null,
+      ),
       getPageRect: () => rectRef.current,
       getTransform: () => transformRef.current,
       pageAspect: page.aspect,
