@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, FileSearch, Pen, Redo2, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
 import type { InkStyle, NoteTool } from '@/lib/ink/types';
+import { inkCounters } from '@/lib/ink/engine';
 import type { NotePage, NoteShapeItem, NoteStroke, NoteTextItem, ShapeKind } from '@/lib/notes/model';
 import type { EraseUpdate } from '@/lib/ink/erase';
 import { exportNotebookToPdf } from '@/lib/notes/exportPdf';
@@ -258,8 +259,22 @@ export function NoteEditor({ notebookId, onClose }: { notebookId: string; onClos
         doc.activePage?.strokes.map((s) => ({ hasAudio: Boolean(s.audioId), t0: s.t0 ?? null })) ?? [],
       texts: () => doc.activePage?.texts.map((t) => t.text) ?? [],
       shapes: () => doc.activePage?.shapes.length ?? 0,
+      ink: { ...inkCounters },
     };
   });
+
+  // ink diagnostics overlay (?inkdebug) — per-path stroke counters, live
+  const [inkDebug] = useState(
+    () => typeof window !== 'undefined' && window.location.search.includes('inkdebug'),
+  );
+  useEffect(() => {
+    if (!inkDebug) return;
+    const timer = setInterval(() => {
+      const el = document.getElementById('ink-debug');
+      if (el) el.textContent = Object.entries(inkCounters).map(([k, v]) => `${k}:${v}`).join('  ');
+    }, 300);
+    return () => clearInterval(timer);
+  }, [inkDebug]);
 
   if (!doc.ready || !doc.notebook || !doc.activePage) {
     return (
@@ -427,6 +442,14 @@ export function NoteEditor({ notebookId, onClose }: { notebookId: string; onClos
           <Pen className="mx-auto h-8 w-8 text-slate-500" aria-hidden="true" />
           <p className="mt-2 text-sm font-medium text-slate-600">Write here — it autosaves as you go</p>
         </div>
+      )}
+
+      {/* ink diagnostics (?inkdebug): counter per commit/drop path */}
+      {inkDebug && (
+        <div
+          id="ink-debug"
+          className="fixed bottom-2 left-2 z-[100] max-w-full overflow-hidden rounded bg-black/70 px-2 py-1 font-mono text-[10px] text-white"
+        />
       )}
     </div>
   );

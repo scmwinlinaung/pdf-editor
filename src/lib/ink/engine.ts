@@ -52,6 +52,29 @@ const DECIMATE_MIN_DIST_PX = 1.2;
 const ERASER_RADIUS_PX = 18;
 /** below this much travel a cancelled stroke is discarded, not committed */
 const CANCEL_COMMIT_TRAVEL_PX = 12;
+/** how long a buffered overlapping contact waits for the active stroke to end */
+const HANDOFF_TIMEOUT_MS = 400;
+
+/** Diagnostics (inkdebug overlay): how strokes reached ink, and how
+ * overlapped contacts were resolved. Static — survives engine re-creation. */
+export const inkCounters = {
+  /** committed at a normal pointerup */
+  normalUp: 0,
+  /** committed by rollover (old stroke ended, buffered contact replayed) */
+  rollover: 0,
+  /** committed standalone because it finished its own gesture while buffered */
+  gestureCommit: 0,
+  /** buffered contact lifted with too little travel — dropped */
+  grazeDrop: 0,
+  /** buffered contact given up after the handoff timeout (active stroke held) */
+  timeoutDrop: 0,
+  /** pointercancel with enough ink — partial committed */
+  cancelCommit: 0,
+  /** pointercancel with too little ink — dropped */
+  cancelDrop: 0,
+  /** second pen contact took over from an unfinished stroke */
+  penTakeover: 0,
+};
 
 export class InkEngine {
   private canvas: HTMLCanvasElement;
@@ -227,6 +250,7 @@ export class InkEngine {
       if (e.pointerType === 'pen') {
         // a second pen contact means the first pen's up was lost — commit
         // what it drew and take over immediately (pens can't multi-touch)
+        inkCounters.penTakeover++;
         this.finishActiveStroke();
       } else {
         // touch-on-touch: could be fast handwriting (lift lag) OR the start
@@ -293,7 +317,7 @@ export class InkEngine {
       t: e.timeStamp,
       t0Clock: this.clock(),
       moves: [],
-      timeout: setTimeout(() => this.resolvePending(false), 250),
+      timeout: setTimeout(() => this.resolvePending(false), HANDOFF_TIMEOUT_MS),
     };
   }
 
@@ -322,7 +346,11 @@ export class InkEngine {
       lastP = pressure;
     }
     // a real letter travels; a stray graze doesn't
-    if (pts.length < 2 || travel < CANCEL_COMMIT_TRAVEL_PX) return;
+    if (pts.length < 2 || travel < CANCEL_COMMIT_TRAVEL_PX) {
+      inkCounters.grazeDrop++;
+      return;
+    }
+    inkCounters.gestureCommit++;
     this.opts.callbacks.onCommitStroke({
       points: pts,
       style: { ...this.style },
@@ -354,10 +382,14 @@ export class InkEngine {
     } catch {
       // pointer already gone
     }
-    if (!commitOld) return;
+    if (!commitOld) {
+      inkCounters.timeoutDrop++;
+      return;
+    }
     if (this.activeId !== null) this.finishActiveStroke();
     this.startStroke(p.pointerId, p.pointerType, p.pt, p.pressure, p.t);
     for (const m of p.moves) this.applyMove(m.pt, m.pressure, p.pointerType, m.t);
+    inkCounters.rollover++;
   }
 
   /** Commit/flush the in-flight stroke without a pointerup — a new contact
@@ -624,6 +656,7 @@ export class InkEngine {
     }
 
     // pen/highlighter: EVERY contact is ink — dots commit too (handwriting!)
+    inkCounters.normalUp++;
     if (this.samples.length < 2) {
       this.commitDraft();
       return;
@@ -660,10 +693,12 @@ export class InkEngine {
     const enoughInk =
       this.tool !== 'eraser' && this.samples.length >= 2 && this.travelPx > CANCEL_COMMIT_TRAVEL_PX;
     if (enoughInk) {
+      inkCounters.cancelCommit++;
       clearCanvas(this.canvas);
       this.commitDraft();
       return;
     }
+    inkCounters.cancelDrop++;
     this.cancelActive();
   };
 
