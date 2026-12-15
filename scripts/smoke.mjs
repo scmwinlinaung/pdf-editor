@@ -1111,5 +1111,34 @@ const voice = await import('../src/lib/voice/commands.ts');
   check('pixel erase: dot removed', dotHit.removedIds.includes('d') && dotHit.added.length === 0);
 }
 
+// 10. Drive connect — GIS lives at window.google.accounts.oauth2 (regression:
+// the code once read window.accounts and crashed with "reading 'oauth2'")
+process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID = 'smoke-test-client-id';
+const { driveConnect, driveIsConnected, driveDisconnect } = await import('../src/lib/notes/sync/googleDrive.ts');
+globalThis.window = {};
+globalThis.document = {
+  createElement: () => ({}),
+  // simulate the GIS script "loading" without ever defining window.google
+  head: { appendChild: (s) => setTimeout(() => s.onload(), 0) },
+};
+const blocked = await driveConnect().catch((e) => e);
+check('drive connect w/o GIS oauth2 → friendly error', blocked instanceof Error && blocked.message === 'Could not load Google sign-in.', blocked.message);
+// GIS global appears (script loaded) → connect succeeds
+globalThis.window.google = {
+  accounts: {
+    oauth2: {
+      initTokenClient: (cfg) => {
+        const client = { callback: cfg.callback };
+        client.requestAccessToken = () => client.callback({ access_token: 'tok' });
+        return client;
+      },
+    },
+  },
+};
+await driveConnect();
+check('drive connect with GIS → connected', driveIsConnected());
+driveDisconnect();
+check('drive disconnect clears token', !driveIsConnected());
+
 console.log(out.join('\n'));
 console.log(`\n${out.filter((l) => l.startsWith('PASS')).length}/${out.length} passed`);

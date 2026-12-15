@@ -27,13 +27,15 @@ interface GoogleTokenClient {
 }
 
 interface GoogleGlobal {
-  accounts: {
-    oauth2: {
-      initTokenClient(config: {
-        client_id: string;
-        scope: string;
-        callback: (response: { access_token?: string; error?: string }) => void;
-      }): GoogleTokenClient;
+  google?: {
+    accounts?: {
+      oauth2?: {
+        initTokenClient(config: {
+          client_id: string;
+          scope: string;
+          callback: (response: { access_token?: string; error?: string }) => void;
+        }): GoogleTokenClient;
+      };
     };
   };
 }
@@ -44,8 +46,9 @@ let accessToken: string | null = null;
 
 function loadGis(): Promise<GoogleGlobal> {
   gisPromise ??= new Promise((resolve, reject) => {
-    if ((window as unknown as GoogleGlobal).accounts?.oauth2) {
-      resolve(window as unknown as GoogleGlobal);
+    const w = window as unknown as GoogleGlobal;
+    if (w.google?.accounts?.oauth2) {
+      resolve(w);
       return;
     }
     const script = document.createElement('script');
@@ -62,7 +65,9 @@ function loadGis(): Promise<GoogleGlobal> {
 export async function driveConnect(): Promise<void> {
   if (!hasDriveClientId()) throw new Error('Google Drive backup is not configured.');
   const gapi = await loadGis();
-  tokenClient = gapi.accounts.oauth2.initTokenClient({
+  const oauth2 = gapi.google?.accounts?.oauth2;
+  if (!oauth2) throw new Error('Could not load Google sign-in.');
+  tokenClient = oauth2.initTokenClient({
     client_id: CLIENT_ID as string,
     scope: SCOPE,
     callback: () => {}, // replaced per-request below
