@@ -31,3 +31,7 @@ yarn-error.log*
 
 # vercel
 .vercel
+
+# workspace build artifacts
+packages/*/node_modules/
+packages/*/dist/
