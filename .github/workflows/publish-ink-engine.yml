@@ -1,0 +1,48 @@
+name: Publish @winlinaung/ink-engine
+
+# Keep the npm package in lockstep with the website: any push to main that
+# touches the ink engine (or this workflow) auto-bumps the patch version,
+# runs the smoke suite, builds, and publishes. Manual dispatch available for
+# republishing without an engine change.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'packages/ink-engine/**'
+      - '.github/workflows/publish-ink-engine.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-ink-engine
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: 'https://registry.npmjs.org/'
+      - name: Notice when the NPM_TOKEN secret is not set yet
+        if: env.NPM_TOKEN == ''
+        run: echo "Repo secret NPM_TOKEN is not set — skipping publish. Add it under Settings → Secrets and variables → Actions, then re-run this workflow (Actions tab → Publish @winlinaung/ink-engine → Run workflow)."
+      - run: npm install
+        if: env.NPM_TOKEN != ''
+      - run: npm test
+        if: env.NPM_TOKEN != ''
+      - name: Bump patch version (registry is the source of truth)
+        if: env.NPM_TOKEN != ''
+        run: npm version patch --no-git-tag-version
+        working-directory: packages/ink-engine
+      - run: npm publish --access public
+        if: env.NPM_TOKEN != ''
+        working-directory: packages/ink-engine
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
