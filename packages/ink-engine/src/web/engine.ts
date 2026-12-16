@@ -59,6 +59,8 @@ const ERASER_RADIUS_PX = 18;
 const CANCEL_COMMIT_TRAVEL_PX = 12;
 /** how long a buffered overlapping contact waits for the active stroke to end */
 const HANDOFF_TIMEOUT_MS = 400;
+/** auto palm rejection: finger draws again this long after the last pencil contact */
+const PALM_REJECT_WINDOW_MS = 2500;
 
 /** Diagnostics (inkdebug overlay): how strokes reached ink, and how
  * overlapped contacts were resolved. Static — survives engine re-creation. */
@@ -99,6 +101,8 @@ export class InkEngine {
   private activePointerType: string | null = null;
   /** sticky: a pen was seen this session — touch stops drawing entirely */
   private hasPen = false;
+  /** last pencil contact (performance.now ms) — drives the auto palm-reject window */
+  private lastPenAt = -Infinity;
   private samples: InkSample[] = [];
   private lastWidthPx = 0;
   private lastPressure = 0.5;
@@ -244,16 +248,28 @@ export class InkEngine {
   // -------------------------------------------------------------------------
 
   private onPointerDown = (e: PointerEvent): void => {
-    if (e.pointerType === 'pen') this.hasPen = true;
+    if (e.pointerType === 'pen') {
+      this.hasPen = true;
+      this.lastPenAt = performance.now();
+    }
     if (this.activeId !== null && e.pointerId === this.activeId) return; // one stroke per pointer
     if (this.tool !== 'pen' && this.tool !== 'highlighter' && this.tool !== 'eraser' && this.tool !== 'select') {
       // text/shape are handled by the host overlay, not the engine
       return;
     }
-    // Palm rejection: on pen-capable sessions touch never draws. Claim the
-    // palm touch anyway (preventDefault) — an unclaimed palm feeds Safari's
-    // gesture recognizer, which force-cancels the active PENCIL pointer.
-    if (this.palmRejection === 'auto' && this.hasPen && e.pointerType === 'touch') {
+    // Palm rejection (auto): once a pencil has been seen, touch draws only
+    // after the pencil has been away for PALM_REJECT_WINDOW_MS — palms arrive
+    // WITH pencil strokes, so the window stays alive while the pencil is in
+    // use or resting on the glass, but a finger-only session recovers.
+    // We claim the palm touch anyway (preventDefault) — an unclaimed palm
+    // feeds Safari's gesture recognizer, which force-cancels the active
+    // PENCIL pointer.
+    if (
+      this.palmRejection === 'auto' &&
+      this.hasPen &&
+      e.pointerType === 'touch' &&
+      performance.now() - this.lastPenAt < PALM_REJECT_WINDOW_MS
+    ) {
       e.preventDefault();
       return;
     }
