@@ -611,6 +611,18 @@ const voice = await import('../src/lib/voice/commands.ts');
     ['close search', 'close-search'],
     ['delete this', 'delete-selected'],
     ['remove the selection', 'delete-selected'],
+    ['delete', 'delete-selected'],
+    ['remove', 'delete-selected'],
+    ['delete them all', 'delete-all-matches'],
+    ['remove all of them', 'delete-all-matches'],
+    ['delete invoice number', 'delete-content'],
+    ['erase invoice number', 'delete-content'],
+    ['remove the text saying Total Due', 'delete-content'],
+    ['delete the invoice number', 'delete-content'],
+    ['edit invoice number', 'edit-content'],
+    ['modify shipping address', 'edit-content'],
+    ['change invoice number to shipping address', 'edit-content-to'],
+    ['replace total due into paid', 'edit-content-to'],
     ['download', 'download'],
     ['save', 'download'],
     ['help', 'help'],
@@ -633,6 +645,19 @@ const voice = await import('../src/lib/voice/commands.ts');
   check('unknown phrase → null', voice.parseVoiceCommand('make me a sandwich') === null);
   check('go to page banana → null', voice.parseVoiceCommand('go to page banana') === null);
   check('empty transcript → null', voice.parseVoiceCommand('   ') === null);
+  const d = voice.parseVoiceCommand('remove the text saying Total Due');
+  check('delete-content strips fillers into args.content', d?.id === 'delete-content' && d.args.content === 'total due', JSON.stringify(d));
+  const e = voice.parseVoiceCommand('change invoice number to shipping address');
+  check(
+    'edit-content-to splits content/replacement',
+    e?.id === 'edit-content-to' && e.args.content === 'invoice number' && e.args.replacement === 'shipping address',
+    JSON.stringify(e),
+  );
+  check('delete page 2 not captured (pages out of scope)', voice.parseVoiceCommand('delete page 2') === null);
+  check('delete the routes to delete-selected', voice.parseVoiceCommand('delete the')?.id === 'delete-selected');
+  check('delete text saying (no target) → null', voice.parseVoiceCommand('delete text saying') === null);
+  const dict = voice.resolveFeedback('hello world', null, 'Field now says "hello world"');
+  check('resolveFeedback surfaces dictation for null matches', dict === '→ Field now says "hello world"', dict);
 }
 {
   const ok = voice.resolveFeedback('zoom in', { id: 'zoom-in', args: {}, transcript: 'zoom in' }, 'Zoomed to 125%');
@@ -643,6 +668,77 @@ const voice = await import('../src/lib/voice/commands.ts');
     ok === '→ Zoomed to 125%' && /couldn't do that/.test(noAction) && /not a command I know/.test(unknown),
     `${ok} | ${noAction} | ${unknown}`,
   );
+}
+
+{
+  const dm = await import('../src/lib/voice/deleteMatch.ts');
+  check('normalizeForMatch strips punctuation and collapses ws', dm.normalizeForMatch('Invoice No.: 42!') === 'invoice no 42', dm.normalizeForMatch('Invoice No.: 42!'));
+  check(
+    'scoreContentMatch: equality=1, containment ≥0.8, disjoint=0',
+    dm.scoreContentMatch('invoice number', 'invoice number') === 1 &&
+      dm.scoreContentMatch('invoice number', 'invoice number due date') >= 0.8 &&
+      dm.scoreContentMatch('totally unrelated', 'invoice number') === 0,
+  );
+  const spans = [
+    { str: 'Invoice ', xFrac: 0.1, yFrac: 0.1, wFrac: 0.18, hFrac: 0.02, fontSizeFrac: 0.02 },
+    { str: 'Number', xFrac: 0.29, yFrac: 0.1, wFrac: 0.13, hFrac: 0.02, fontSizeFrac: 0.02 },
+  ];
+  const lines = dm.groupSpansIntoLines(0, spans);
+  check('groupSpansIntoLines merges cross-run phrase into one line', lines.length === 1 && dm.normalizeForMatch(lines[0].text) === 'invoice number', JSON.stringify(lines));
+  const box = dm.localizeLineMatch(lines[0], 'invoice number');
+  check('localizeLineMatch spans both runs', !!box && Math.abs(box.xFrac - 0.1) < 0.01 && box.xFrac + box.wFrac > 0.4, JSON.stringify(box));
+  const ranked = dm.findDeleteMatches(
+    'invoice number',
+    [{ id: 'p1', pageIndex: 1, text: 'invoice number', box: { xFrac: 0.2, yFrac: 0.2, wFrac: 0.3, hFrac: 0.03 } }],
+    lines.map((l) => ({ ...l, pageIndex: 0 })),
+    0,
+  );
+  check('page bias ranks current-page original above equal placed match', ranked[0].kind === 'original' && ranked[0].pageIndex === 0, JSON.stringify(ranked));
+  const d1 = dm.resolveDeleteDecision(ranked);
+  const d2 = dm.resolveDeleteDecision([
+    { kind: 'original', pageIndex: 0, text: 'invoice number', score: 0.9, box: lines[0].box },
+    { kind: 'original', pageIndex: 1, text: 'invoice number', score: 0.9, box: lines[0].box },
+  ]);
+  const d3 = dm.resolveDeleteDecision([{ kind: 'placed', itemId: 'p1', pageIndex: 0, text: 'invoice number', score: 0.95 }]);
+  check(
+    'resolveDeleteDecision: none / ambiguous / single',
+    dm.resolveDeleteDecision([]).outcome === 'none' && d1.outcome === 'ambiguous' && d2.outcome === 'ambiguous' && d3.outcome === 'single',
+    JSON.stringify({ d1: d1.outcome, d2: d2.outcome, d3: d3.outcome }),
+  );
+}
+
+// 32b. ruler straightedge geometry (pure)
+{
+  const ruler = await import('../src/lib/ink/ruler.ts');
+  check(
+    'snapAngle snaps near 45° multiples only',
+    ruler.snapAngle(0.01) === 0 && ruler.snapAngle(Math.PI / 4 + 0.02) === Math.PI / 4 && ruler.snapAngle(0.2) === 0.2,
+    `${ruler.snapAngle(0.01)} ${ruler.snapAngle(Math.PI / 4 + 0.02)} ${ruler.snapAngle(0.2)}`,
+  );
+  const edge = ruler.rulerEdgeLine({ xF: 0.5, yF: 0.5, angle: 0, lenFrac: 0.5 }, 1000, 1294);
+  check('horizontal bar → bottom edge horizontal, half-length wide', Math.abs(edge.y0 - edge.y1) < 1e-9 && Math.abs(edge.x1 - edge.x0 - 0.5) < 1e-9, JSON.stringify(edge));
+  const pts = [
+    { x: 0.26, y: edge.y0 + 2 / 1294, p: 0.5, t: 0 },
+    { x: 0.5, y: edge.y0 - 3 / 1294, p: 0.5, t: 10 },
+    { x: 0.72, y: edge.y0 + 4 / 1294, p: 0.5, t: 20 },
+  ];
+  const seg = ruler.straightenStroke(edge, pts, ruler.RULER_TOL_PX, 1000, 1294);
+  check(
+    'wobbly stroke along the edge straightens between projected endpoints',
+    !!seg && Math.abs(seg.x0 - 0.26) < 0.001 && Math.abs(seg.x1 - 0.72) < 0.001 && Math.abs(seg.y0 - seg.y1) < 1e-9,
+    JSON.stringify(seg),
+  );
+  const far = ruler.straightenStroke(
+    edge,
+    [
+      { x: 0.26, y: edge.y0 + 30 / 1294, p: 0.5, t: 0 },
+      { x: 0.72, y: edge.y0 + 32 / 1294, p: 0.5, t: 10 },
+    ],
+    ruler.RULER_TOL_PX,
+    1000,
+    1294,
+  );
+  check('stroke away from the edge does not straighten', far === null, JSON.stringify(far));
 }
 
 // 30. registry integrity — every tool resolves, cross-links and icons exist

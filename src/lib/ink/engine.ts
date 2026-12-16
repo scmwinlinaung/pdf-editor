@@ -16,6 +16,7 @@ import { effectivePressure, smoothPressure, segmentWidthPx } from './width';
 import { predictPoint } from './predict';
 import { eraseAtPoint, findShapeAt, type EraseUpdate } from './erase';
 import { drawDot, drawQuadSegment, clearCanvas } from './renderer';
+import { projectOnEdge, RULER_TOL_PX, type RulerEdge } from './ruler';
 import type { NoteShapeItem, NoteStroke } from '../notes/model';
 
 export interface InkEngineCallbacks {
@@ -121,6 +122,10 @@ export class InkEngine {
   // prediction bookkeeping (own canvas — never overlaps real ink)
   private predRect: { x: number; y: number; w: number; h: number } | null = null;
   private strokeT0Ms = 0;
+  /** ruler straightedge (drawing edge in fractions) — strokes hugging it straighten */
+  private rulerEdge: RulerEdge | null = null;
+  /** the active stroke is being straightened along the ruler */
+  private rulerStroke = false;
   // eraser ring bookkeeping
   /** eraser ring as a DOM element — canvas clear/redraw cycles ghost on
    * Safari's desynchronized compositing; a transformed div cannot */
@@ -177,6 +182,11 @@ export class InkEngine {
 
   setPalmRejection(mode: 'auto' | 'off'): void {
     this.palmRejection = mode;
+  }
+
+  /** Ruler straightedge (fraction endpoints of the drawing edge); null = off. */
+  setRuler(edge: RulerEdge | null): void {
+    this.rulerEdge = edge;
   }
 
   setClock(fn: () => number): void {
@@ -287,6 +297,8 @@ export class InkEngine {
   ): void {
     this.activeId = pointerId;
     this.activePointerType = pointerType;
+    // ruler straightening applies to ink strokes only, decided at stroke start
+    this.rulerStroke = this.rulerEdge !== null && (this.tool === 'pen' || this.tool === 'highlighter');
     this.samples = [];
     this.pendingRemoved = new Set();
     this.pendingAdded = new Map();
@@ -451,8 +463,9 @@ export class InkEngine {
       return;
     }
 
-    // prediction ahead of the tip (pen only — touch prediction feels wrong)
-    if (this.activePointerType === 'pen') {
+    // prediction ahead of the tip (pen only — touch prediction feels wrong);
+    // off while the ruler straightens — the tip tracks the edge instead
+    if (this.activePointerType === 'pen' && !this.rulerStroke) {
       this.drawPrediction();
     }
   };
@@ -491,12 +504,71 @@ export class InkEngine {
       this.style.kind === 'highlighter'
         ? base * 4.5
         : segmentWidthPx({ baseWidthPx: base, pressure, speedPxPerMs: speed, prevPx: this.lastWidthPx, kind: 'pen' });
+    const newMid = { x: (last.x + pt.x) / 2, y: (last.y + pt.y) / 2 };
+    // ruler straightening: while every sample hugs the edge, paint a straight
+    // preview along it instead of the freehand curve; the first stray sample
+    // releases the stroke to freehand (repainted from its samples)
+    if (this.rulerStroke && this.rulerEdge) {
+      const t = this.opts.getTransform();
+      if (projectOnEdge(pt, this.rulerEdge, t.cssW, t.cssH).distPx <= RULER_TOL_PX) {
+        this.paintStraightPreview(w);
+      } else {
+        this.rulerStroke = false;
+        this.repaintFreehand();
+      }
+      this.lastMid = newMid;
+      this.lastWidthPx = w;
+      return;
+    }
     // synchronous paint: smooth quadratic through sample midpoints
     // (curve from lastMid, control = previous raw sample, end = new midpoint)
-    const newMid = { x: (last.x + pt.x) / 2, y: (last.y + pt.y) / 2 };
     const anchor = this.lastMid ?? { x: last.x, y: last.y };
     drawQuadSegment(this.ctx, anchor, last, newMid, w, this.style, this.opts.getTransform());
     this.lastMid = newMid;
+    this.lastWidthPx = w;
+  }
+
+  /** Clear the live canvas and draw the straightened stroke so far: first
+   * sample projected onto the ruler edge → current tip projection. */
+  private paintStraightPreview(w: number): void {
+    const t = this.opts.getTransform();
+    const edge = this.rulerEdge;
+    if (!edge) return;
+    const a = projectOnEdge(this.samples[0], edge, t.cssW, t.cssH);
+    const b = projectOnEdge(this.samples[this.samples.length - 1], edge, t.cssW, t.cssH);
+    clearCanvas(this.canvas);
+    this.ctx.save();
+    this.ctx.globalAlpha = this.style.kind === 'highlighter' ? 0.2 : 1;
+    this.ctx.strokeStyle = this.style.color;
+    this.ctx.lineCap = 'round';
+    this.ctx.lineWidth = Math.max(1, w);
+    this.ctx.beginPath();
+    this.ctx.moveTo(a.x * t.cssW * t.dpr, a.y * t.cssH * t.dpr);
+    this.ctx.lineTo(b.x * t.cssW * t.dpr, b.y * t.cssH * t.dpr);
+    this.ctx.stroke();
+    this.ctx.restore();
+  }
+
+  /** Replay the stroke's samples as a freehand curve (ruler release path). */
+  private repaintFreehand(): void {
+    clearCanvas(this.canvas);
+    this.lastMid = null;
+    const t = this.opts.getTransform();
+    const base = this.style.widthFrac * this.pxPerWidth();
+    const w = this.style.kind === 'highlighter' ? base * 4.5 : base;
+    let prev: InkSample | null = null;
+    for (const s of this.samples) {
+      if (!prev) {
+        drawDot(this.ctx, s, w, this.style, t);
+        prev = s;
+        continue;
+      }
+      const newMid = { x: (prev.x + s.x) / 2, y: (prev.y + s.y) / 2 };
+      const anchor = this.lastMid ?? { x: prev.x, y: prev.y };
+      drawQuadSegment(this.ctx, anchor, prev, newMid, w, this.style, t);
+      this.lastMid = newMid;
+      prev = s;
+    }
     this.lastWidthPx = w;
   }
 

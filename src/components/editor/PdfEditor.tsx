@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ChevronLeft, ChevronRight, Search, X as XIcon } from 'lucide-react';
 import { setPendingFiles } from '@/lib/pendingFiles';
-import type { EditorImageItem, EditorInkItem, EditorItem, EditorRectItem } from '@/lib/tools/annotate';
+import type { EditorImageItem, EditorInkItem, EditorItem, EditorRectItem, EditorTextItem } from '@/lib/tools/annotate';
 import type { ImageSpan } from '@/lib/tools/imageSpans';
 import { cropImage, flipImage, loadImage, rotateImage, sampleCoverColor } from '@/lib/tools/imageTransforms';
 import { SignaturePad } from './SignaturePad';
@@ -18,7 +18,14 @@ import { useDocumentSearch } from './hooks/useDocumentSearch';
 import { useImageSpans } from './hooks/useImageSpans';
 import { useVoiceAssistant } from './voice/useVoiceAssistant';
 import { VoicePanel } from './voice/VoicePanel';
-import type { VoiceCommandMatch } from '@/lib/voice/commands';
+import { resolveFeedback, type VoiceCommandMatch } from '@/lib/voice/commands';
+import {
+  findDeleteMatches,
+  groupSpansIntoLines,
+  resolveDeleteDecision,
+  type DeleteCandidate,
+  type OriginalLine,
+} from '@/lib/voice/deleteMatch';
 
 interface PdfEditorProps {
   file: File;
@@ -67,6 +74,10 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
   const router = useRouter();
   const cropBoxRef = useRef<HTMLDivElement>(null);
   const cropDragRef = useRef<{ corner: 'nw' | 'ne' | 'sw' | 'se' } | null>(null);
+  // voice delete/edit-by-content: matches remembered for "delete them all" +
+  // the ambiguous-match highlight overlay (orange boxes)
+  const lastDeleteMatchesRef = useRef<DeleteCandidate[]>([]);
+  const [voiceMatches, setVoiceMatches] = useState<DeleteCandidate[] | null>(null);
 
   const { doc, numPages, pageIdx, setPageIdx, thumbs, loadError, setLoadError } = usePdfDocument(file);
   const { canvasRef, wrapperRef, wrapperW, display } = usePageRender(doc, pageIdx, zoom, setLoadError);
@@ -204,6 +215,106 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
     setPlacingId(null);
     // open the inline editor immediately — typing updates the page live
     setEditingId(item.id);
+  }
+
+  // --- voice delete/edit-by-content helpers ---
+
+  /** Approximate highlight box for a placed text item (mirrors the overlay's 60% width default). */
+  function placedTextBox(it: EditorTextItem) {
+    const wOverH = display ? display.w / display.h : 1 / 1.294;
+    const wFrac = it.wFrac ?? Math.min(0.6, Math.max(0.08, it.text.length * it.fontSizeFrac * 0.6));
+    return { xFrac: it.xFrac, yFrac: it.yFrac, wFrac, hFrac: it.fontSizeFrac * 1.5 * wOverH };
+  }
+
+  /** Is `box` essentially hidden under already-committed white rects? Guards against stacking duplicate voice covers. */
+  function isCoveredByWhiteOut(
+    box: { xFrac: number; yFrac: number; wFrac: number; hFrac: number },
+    pageIndex: number,
+    rects: EditorRectItem[],
+  ): boolean {
+    let covered = 0;
+    for (const r of rects) {
+      if (r.pageIndex !== pageIndex) continue;
+      const w = Math.min(box.xFrac + box.wFrac, r.xFrac + r.wFrac) - Math.max(box.xFrac, r.xFrac);
+      const h = Math.min(box.yFrac + box.hFrac, r.yFrac + r.hFrac) - Math.max(box.yFrac, r.yFrac);
+      if (w > 0 && h > 0) covered += w * h;
+    }
+    return covered >= box.wFrac * box.hFrac * 0.9;
+  }
+
+  /** All original-text lines in the document, current page first. */
+  async function collectOriginalLines(): Promise<OriginalLine[]> {
+    if (!doc || !numPages) return [];
+    const order = [pageIdx + 1, ...Array.from({ length: numPages }, (_, i) => i + 1).filter((p) => p !== pageIdx + 1)];
+    const out: OriginalLine[] = [];
+    for (const p of order) {
+      try {
+        out.push(...groupSpansIntoLines(p - 1, await getCachedSpans(p)));
+      } catch {
+        // skip unreadable pages
+      }
+    }
+    return out;
+  }
+
+  /** Drop original-text candidates whose matched box is already hidden under a
+   * committed white-out — covers both whole-line boxes and partial matches
+   * ("delete alpha" inside "Alpha 2"), so repeating a command doesn't stack
+   * duplicate covers or re-report already-hidden text. */
+  function filterUncovered(ranked: DeleteCandidate[]): DeleteCandidate[] {
+    const rects = items.filter((it): it is EditorRectItem => it.type === 'rect' && it.color.toLowerCase() === '#ffffff');
+    return ranked.filter((m) => m.kind === 'placed' || !m.box || !isCoveredByWhiteOut(m.box, m.pageIndex, rects));
+  }
+
+  /** White-out cover over a matched original-text box (slight over-coverage pad). */
+  function whiteOutRect(m: DeleteCandidate): EditorRectItem {
+    const b = m.box!;
+    return {
+      id: nextId(),
+      type: 'rect',
+      pageIndex: m.pageIndex,
+      xFrac: Math.max(b.xFrac - 0.002, 0),
+      yFrac: Math.max(b.yFrac - 0.001, 0),
+      wFrac: Math.min(b.wFrac + 0.004, 1),
+      hFrac: Math.min(b.hFrac + 0.003, 1),
+      color: '#ffffff',
+    };
+  }
+
+  /** Act on a lone delete match: true-remove placed items, cover original text. */
+  function applyDeleteCandidate(m: DeleteCandidate): string {
+    if (m.kind === 'placed' && m.itemId) {
+      removeItem(m.itemId);
+      return `Removed "${m.text}"${m.pageIndex !== pageIdx ? ` from page ${m.pageIndex + 1}` : ''}`;
+    }
+    const rect = whiteOutRect(m);
+    commit([...items, rect]);
+    setSelectedId(rect.id);
+    if (m.pageIndex !== pageIdx) setPageIdx(m.pageIndex);
+    lastDeleteMatchesRef.current = [];
+    setVoiceMatches(null);
+    return `Covered "${m.text}" with a white-out box on page ${m.pageIndex + 1}`;
+  }
+
+  /** Editable white-backed text item over an original-text line (voice edit path). */
+  function editExistingLine(line: OriginalLine) {
+    const item: EditorTextItem = {
+      id: nextId(),
+      type: 'text',
+      pageIndex: line.pageIndex,
+      xFrac: line.box.xFrac,
+      yFrac: Math.max(line.box.yFrac, 0),
+      text: line.text,
+      fontSizeFrac: line.fontSizeFrac ?? line.box.hFrac,
+      color: '#111827',
+      backgroundColor: '#ffffff',
+      wFrac: Math.min(line.box.wFrac + 0.02, 0.9),
+    };
+    commit([...items, item]);
+    setSelectedId(item.id);
+    setPlacingId(null);
+    setEditingId(item.id);
+    if (line.pageIndex !== pageIdx) setPageIdx(line.pageIndex);
   }
 
   // --- drag & resize (pointer events, positions in fractions) ---
@@ -795,8 +906,24 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
   const selected = items.find((it) => it.id === selectedId) ?? null;
 
   /** Voice-command dispatch — returns a feedback message, or null when the
-   * action couldn't run (unknown context, out-of-range page, nothing selected). */
-  function voiceDispatch(match: VoiceCommandMatch): string | null {
+   * action couldn't run (unknown context, out-of-range page, nothing selected).
+   * Also receives the raw transcript for unknown speech: while a text field is
+   * open for editing, the utterance becomes the field's new content (dictation). */
+  async function voiceDispatch(match: VoiceCommandMatch | null, transcript: string): Promise<string | null> {
+    if (!match) {
+      const editing = editingId ? items.find((it) => it.id === editingId) : null;
+      if (!editing || editing.type !== 'text') return null;
+      const text = transcript.trim();
+      if (!text) return null;
+      snapshot();
+      updateItem(editing.id, { text });
+      return `Field now says "${text}"`;
+    }
+    // stale-highlight cleanup: any unrelated command clears voice match highlights/memory
+    if (!['delete-content', 'delete-all-matches', 'edit-content', 'edit-content-to'].includes(match.id)) {
+      lastDeleteMatchesRef.current = [];
+      setVoiceMatches(null);
+    }
     switch (match.id) {
       case 'go-to-page': {
         const page = Number(match.args.page);
@@ -851,6 +978,128 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
         if (!selectedId) return null;
         removeItem(selectedId);
         return 'Removed the selected item';
+      case 'delete-content': {
+        const content = String(match.args.content ?? '');
+        const lines = await collectOriginalLines();
+        const placedInputs = items
+          .filter((it): it is EditorTextItem => it.type === 'text')
+          .map((it) => ({ id: it.id, pageIndex: it.pageIndex, text: it.text, box: placedTextBox(it) }));
+        const decision = resolveDeleteDecision(filterUncovered(findDeleteMatches(content, placedInputs, lines, pageIdx)));
+        if (decision.outcome === 'none') {
+          lastDeleteMatchesRef.current = [];
+          setVoiceMatches(null);
+          return `Couldn't find "${content}" — try "search for ${content}" to check the wording.`;
+        }
+        if (decision.outcome === 'ambiguous') {
+          lastDeleteMatchesRef.current = decision.matches;
+          setVoiceMatches(decision.matches);
+          if (decision.matches[0].pageIndex !== pageIdx) setPageIdx(decision.matches[0].pageIndex);
+          const pages = [...new Set(decision.matches.map((m) => m.pageIndex + 1))].join(', ');
+          return `Found ${decision.matches.length} matches for "${content}" (page ${pages}) — highlighted. Say "delete them all" to remove every match.`;
+        }
+        return applyDeleteCandidate(decision.match);
+      }
+      case 'delete-all-matches': {
+        const remembered = lastDeleteMatchesRef.current.filter(
+          (m) => m.kind !== 'placed' || (m.itemId && items.some((it) => it.id === m.itemId)),
+        );
+        if (!remembered.length) {
+          return 'Nothing to delete — say "delete" followed by the text to find matches first.';
+        }
+        const placedIds = new Set(remembered.filter((m) => m.kind === 'placed' && m.itemId).map((m) => m.itemId!));
+        const rects = remembered.filter((m) => m.kind === 'original' && m.box).map(whiteOutRect);
+        commit([...items.filter((it) => !placedIds.has(it.id)), ...rects]);
+        setSelectedId(null);
+        setEditingId(null);
+        lastDeleteMatchesRef.current = [];
+        setVoiceMatches(null);
+        const parts: string[] = [];
+        if (placedIds.size) parts.push(`removed ${placedIds.size} item${placedIds.size > 1 ? 's' : ''}`);
+        if (rects.length) parts.push(`covered ${rects.length} match${rects.length > 1 ? 'es' : ''} with white-out`);
+        return parts.join(' and ').replace(/^./, (ch) => ch.toUpperCase());
+      }
+      case 'edit-content': {
+        const content = String(match.args.content ?? '');
+        const lines = await collectOriginalLines();
+        const placedInputs = items
+          .filter((it): it is EditorTextItem => it.type === 'text')
+          .map((it) => ({ id: it.id, pageIndex: it.pageIndex, text: it.text, box: placedTextBox(it) }));
+        const decision = resolveDeleteDecision(filterUncovered(findDeleteMatches(content, placedInputs, lines, pageIdx)));
+        if (decision.outcome === 'none') {
+          lastDeleteMatchesRef.current = [];
+          setVoiceMatches(null);
+          return `Couldn't find "${content}" to edit — try "search for ${content}" to check the wording.`;
+        }
+        if (decision.outcome === 'ambiguous') {
+          lastDeleteMatchesRef.current = decision.matches;
+          setVoiceMatches(decision.matches);
+          if (decision.matches[0].pageIndex !== pageIdx) setPageIdx(decision.matches[0].pageIndex);
+          const pages = [...new Set(decision.matches.map((m) => m.pageIndex + 1))].join(', ');
+          return `Found ${decision.matches.length} matches for "${content}" (page ${pages}) — tap the one you want to edit.`;
+        }
+        const m = decision.match;
+        lastDeleteMatchesRef.current = [];
+        setVoiceMatches(null);
+        if (m.kind === 'placed' && m.itemId) {
+          if (m.pageIndex !== pageIdx) setPageIdx(m.pageIndex);
+          setSelectedId(m.itemId);
+          setEditingId(m.itemId);
+          return `Editing "${m.text}" — now say the new text, then click away to finish.`;
+        }
+        editExistingLine(m.line!);
+        return `Added an editable box over "${m.text}" — say the new text to retype it.`;
+      }
+      case 'edit-content-to': {
+        const content = String(match.args.content ?? '');
+        const replacement = String(match.args.replacement ?? '');
+        const lines = await collectOriginalLines();
+        const placedInputs = items
+          .filter((it): it is EditorTextItem => it.type === 'text')
+          .map((it) => ({ id: it.id, pageIndex: it.pageIndex, text: it.text, box: placedTextBox(it) }));
+        const decision = resolveDeleteDecision(filterUncovered(findDeleteMatches(content, placedInputs, lines, pageIdx)));
+        if (decision.outcome === 'none') {
+          lastDeleteMatchesRef.current = [];
+          setVoiceMatches(null);
+          return `Couldn't find "${content}" to change — try "search for ${content}" to check the wording.`;
+        }
+        if (decision.outcome === 'ambiguous') {
+          lastDeleteMatchesRef.current = decision.matches;
+          setVoiceMatches(decision.matches);
+          if (decision.matches[0].pageIndex !== pageIdx) setPageIdx(decision.matches[0].pageIndex);
+          const pages = [...new Set(decision.matches.map((m) => m.pageIndex + 1))].join(', ');
+          return `Found ${decision.matches.length} matches for "${content}" (page ${pages}) — tap the one you want to change.`;
+        }
+        const m = decision.match;
+        lastDeleteMatchesRef.current = [];
+        setVoiceMatches(null);
+        if (m.kind === 'placed' && m.itemId) {
+          const oldText = items.find((it): it is EditorTextItem => it.id === m.itemId && it.type === 'text')?.text ?? m.text;
+          snapshot();
+          updateItem(m.itemId, { text: replacement });
+          if (m.pageIndex !== pageIdx) setPageIdx(m.pageIndex);
+          setSelectedId(m.itemId);
+          return `Changed "${oldText}" to "${replacement}"`;
+        }
+        // original text: cover it and add an editable box holding the new content
+        const rect = whiteOutRect(m);
+        const item: EditorTextItem = {
+          id: nextId(),
+          type: 'text',
+          pageIndex: m.pageIndex,
+          xFrac: m.box!.xFrac,
+          yFrac: Math.max(m.box!.yFrac, 0),
+          text: replacement,
+          fontSizeFrac: m.line?.fontSizeFrac ?? m.box!.hFrac,
+          color: '#111827',
+          backgroundColor: '#ffffff',
+          wFrac: Math.min(m.box!.wFrac + 0.02, 0.9),
+        };
+        commit([...items, rect, item]);
+        setSelectedId(item.id);
+        setEditingId(item.id);
+        if (m.pageIndex !== pageIdx) setPageIdx(m.pageIndex);
+        return `Covered "${m.text}" — the box now says "${replacement}"`;
+      }
       case 'download':
         if (!onDone) return null;
         onDone();
@@ -864,6 +1113,29 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
   }
 
   const voice = useVoiceAssistant(voiceDispatch);
+
+  // e2e hook — drive voice dispatch without ASR (mirrors the notes __notesDebug
+  // hook); surfaces the same feedback panel the real mic pipeline would render.
+  // __voiceDebug exposes the matcher's inputs for diagnosing dispatch outcomes.
+  useEffect(() => {
+    (window as unknown as { __voiceDispatch?: unknown }).__voiceDispatch = async (
+      match: VoiceCommandMatch | null,
+      transcript = '',
+    ) => {
+      const message = await voiceDispatch(match, transcript);
+      voice.setFeedback({ kind: message !== null ? 'ok' : 'error', message: resolveFeedback(transcript, match, message) });
+      return message;
+    };
+    (window as unknown as { __voiceDebug?: unknown }).__voiceDebug = async () => {
+      let spans1 = -1;
+      try {
+        spans1 = (await getCachedSpans(1)).length;
+      } catch {
+        spans1 = -1;
+      }
+      return { hasDoc: Boolean(doc), numPages, itemCount: items.length, pageIdx, spans1 };
+    };
+  });
   const voiceApi = {
     supported: voice.supported,
     recording: voice.state === 'recording',
@@ -1257,6 +1529,22 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
               }}
             />
           )}
+          {/* voice delete/edit match highlights (ambiguous matches, orange ≠ search yellow) */}
+          {display &&
+            voiceMatches
+              ?.filter((m) => m.pageIndex === pageIdx && m.box)
+              .map((m, i) => (
+                <div
+                  key={`voice-match-${i}`}
+                  className="pointer-events-none absolute rounded-sm bg-orange-300/60 outline-2 outline-orange-500"
+                  style={{
+                    left: `${m.box!.xFrac * 100}%`,
+                    top: `${m.box!.yFrac * 100}%`,
+                    width: `${m.box!.wFrac * 100}%`,
+                    height: `${m.box!.hFrac * 110}%`,
+                  }}
+                />
+              ))}
           {/* live pencil stroke */}
           {display && stroke && stroke.length > 0 && (
             <svg

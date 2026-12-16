@@ -40,6 +40,39 @@ export function normalizeTranscript(raw: string): string {
     .trim();
 }
 
+/**
+ * Clean a captured delete/edit target: strip leading articles, filler container
+ * nouns ("text", "field", "box", "label"), connector verbs ("saying", "that
+ * says"), and a trailing "please". Iterates so "the text saying invoice" →
+ * "invoice". Only strips a filler noun when something remains afterwards
+ * ("delete text" stays rejected downstream).
+ */
+export function stripContentFillers(s: string): string {
+  let out = s.trim();
+  for (;;) {
+    const next = out
+      .replace(/^(?:the|a|an)\s+/, '')
+      .replace(/^(?:text|field|box|label|word|words)\s+(?:(?:saying|that says|with|named|called)\s+)?/, '')
+      .replace(/^(?:saying|that says|with|named|called)\s+/, '')
+      .replace(/\s+please$/, '');
+    if (next === out) break;
+    out = next;
+  }
+  return out.trim();
+}
+
+const FILLER_ONLY = /^(?:the|a|an|text|field|box|label|word|words|it|this|that|selection|selected|saying|everything|all|them)$/;
+const PAGES_PREFIX = /^pages?\b/; // pages belong to /organize-pdf/, not this editor
+
+/** Shared guard for delete/edit content captures: null → fall through to the next command. */
+function parseDeleteTarget(captured: string): { content: string } | null {
+  const content = stripContentFillers(captured);
+  if (!content) return null;
+  if (FILLER_ONLY.test(content)) return null;
+  if (PAGES_PREFIX.test(content)) return null;
+  return { content };
+}
+
 // priority order matters: add-text-saying must precede add-text
 const COMMANDS: CommandDef[] = [
   {
@@ -83,8 +116,41 @@ const COMMANDS: CommandDef[] = [
   {
     id: 'delete-selected',
     label: 'Delete selection',
-    hint: '"delete this"',
-    patterns: [/^(?:delete|remove) (?:this|the|it|selection|selected|the selection)$/],
+    hint: '"delete this" or just "delete"',
+    patterns: [/^(?:delete|remove) (?:this|the|it|selection|selected|the selection)$/, /^(?:delete|remove)$/],
+  },
+  {
+    id: 'delete-all-matches',
+    label: 'Delete all found matches',
+    hint: '"delete them all"',
+    patterns: [/^(?:delete|remove|erase) (?:them(?: all)?|all(?: of them)?|everything|all matches|the matches)$/],
+  },
+  {
+    id: 'delete-content',
+    label: 'Delete text by name',
+    hint: '"delete Invoice Number"',
+    patterns: [/^(?:delete|remove|erase) (.+)$/],
+    parse: (m) => parseDeleteTarget(m[1]),
+  },
+  {
+    id: 'edit-content-to',
+    label: 'Replace text by name',
+    hint: '"change Invoice Number to Shipping Address"',
+    patterns: [/^(?:change|replace|set) (.+?) (?:to|into) (.+)$/],
+    parse: (m) => {
+      const target = parseDeleteTarget(m[1]);
+      if (!target) return null;
+      const replacement = stripContentFillers(m[2]);
+      if (!replacement || FILLER_ONLY.test(replacement) || PAGES_PREFIX.test(replacement)) return null;
+      return { content: target.content, replacement };
+    },
+  },
+  {
+    id: 'edit-content',
+    label: 'Edit a text field by name',
+    hint: '"edit Invoice Number"',
+    patterns: [/^(?:edit|modify|fix|change|replace) (.+)$/],
+    parse: (m) => parseDeleteTarget(m[1]),
   },
   { id: 'download', label: 'Download', hint: '"download"', patterns: [/^(?:download|save|finish|done)$/] },
   { id: 'help', label: 'Help', hint: '"help"', patterns: [/^help$/, /^what can (?:you|i) do$/, /^(?:show|list) commands$/] },
@@ -125,6 +191,10 @@ export function resolveFeedback(
   actionMessage: string | null,
 ): string {
   if (!match) {
+    // an unrecognized utterance can still have been acted on — dictation into
+    // the field being edited (the editor dispatch decides); only truly
+    // unhandled speech gets the unknown-command message
+    if (actionMessage) return `→ ${actionMessage}`;
     return `Heard "${transcript.trim()}" — that's not a command I know. Say "help" for the list.`;
   }
   if (actionMessage === null) return `"${transcript.trim()}" — couldn't do that right now.`;

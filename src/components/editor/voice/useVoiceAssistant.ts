@@ -27,6 +27,8 @@ export interface VoiceAssistant {
   /** click the mic button — starts recording or finishes the burst */
   toggle: () => void;
   dismissFeedback: () => void;
+  /** surfacing feedback directly (e2e/debug dispatch path renders the same panel) */
+  setFeedback: (feedback: VoiceFeedback | null) => void;
 }
 
 function pickRecorderMime(): string | undefined {
@@ -42,7 +44,9 @@ function pickRecorderMime(): string | undefined {
  * (fully from this origin) and is cached by the browser afterwards.
  * All state is local — the editor unmounts between app phases.
  */
-export function useVoiceAssistant(dispatch: (match: VoiceCommandMatch) => string | null): VoiceAssistant {
+export function useVoiceAssistant(
+  dispatch: (match: VoiceCommandMatch | null, transcript: string) => string | null | Promise<string | null>,
+): VoiceAssistant {
   const [state, setState] = useState<VoiceState>('idle');
   const [modelFrac, setModelFrac] = useState(0);
   const [elapsed, setElapsed] = useState(0);
@@ -95,9 +99,11 @@ export function useVoiceAssistant(dispatch: (match: VoiceCommandMatch) => string
       setState((s) => (s === 'idle' ? s : 'transcribing'));
       const text = await transcribe(pipe, pcm, 'en');
       const match = parseVoiceCommand(text);
-      const actionMessage = match ? dispatchRef.current(match) : null;
+      // transcript is passed even for unknown speech: the editor may act on it
+      // (dictation into the field being edited) and return a feedback message
+      const actionMessage = await dispatchRef.current(match, text);
       setFeedback({
-        kind: match && actionMessage !== null ? 'ok' : 'error',
+        kind: actionMessage !== null ? 'ok' : 'error',
         message: resolveFeedback(text, match, actionMessage),
       });
       if (match?.id === 'help') setHelpOpen(true);
@@ -160,5 +166,5 @@ export function useVoiceAssistant(dispatch: (match: VoiceCommandMatch) => string
 
   const dismissFeedback = useCallback(() => setFeedback(null), []);
 
-  return { supported, state, modelFrac, elapsed, feedback, helpOpen, setHelpOpen, toggle, dismissFeedback };
+  return { supported, state, modelFrac, elapsed, feedback, helpOpen, setHelpOpen, toggle, dismissFeedback, setFeedback };
 }

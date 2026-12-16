@@ -5,9 +5,10 @@
 // Cmd/Ctrl+Z (+Shift). Autosaves through the debounced page saver.
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, FileSearch, Pen, Redo2, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
+import { ArrowLeft, ChevronUp, FileSearch, Pen, Redo2, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
 import type { InkStyle, NoteTool } from '@/lib/ink/types';
 import { inkCounters } from '@/lib/ink/engine';
+import { DEFAULT_RULER, type RulerState } from '@/lib/ink/ruler';
 import type { NotePage, NoteShapeItem, NoteStroke, NoteTextItem, ShapeKind } from '@/lib/notes/model';
 import type { EraseUpdate } from '@/lib/ink/erase';
 import { exportNotebookToPdf } from '@/lib/notes/exportPdf';
@@ -38,6 +39,11 @@ export function NoteEditor({ notebookId, onClose }: { notebookId: string; onClos
   const [zoom, setZoom] = useState(1);
   const [selectedStrokeId, setSelectedStrokeId] = useState<string | null>(null);
   const [shapeKind, setShapeKind] = useState<ShapeKind>('line');
+  // drawing straightedge (session-level; position survives toggle off/on)
+  const [ruler, setRuler] = useState<RulerState | null>(null);
+  const [rulerOn, setRulerOn] = useState(false);
+  const [dockHidden, setDockHidden] = useState(false);
+  const activeRuler = rulerOn ? ruler ?? DEFAULT_RULER : null;
   const [searchOpen, setSearchOpen] = useState(false);
   const ocr = useOcrSearch(doc.pages);
 
@@ -377,7 +383,7 @@ export function NoteEditor({ notebookId, onClose }: { notebookId: string; onClos
           onDelete={(id) => void doc.removePage(id)}
           renderThumb={renderThumb}
         />
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="relative flex min-w-0 flex-1 flex-col">
           <CanvasStage
             page={doc.activePage}
             tool={tool}
@@ -387,6 +393,8 @@ export function NoteEditor({ notebookId, onClose }: { notebookId: string; onClos
             ruled={doc.notebook.ruled}
             underlayDoc={underlayDoc}
             shapeKind={shapeKind}
+            ruler={activeRuler}
+            onRulerChange={setRuler}
             clock={clock}
             onCommitStroke={commitStroke}
             onEraseStart={eraseStart}
@@ -400,18 +408,34 @@ export function NoteEditor({ notebookId, onClose }: { notebookId: string; onClos
           {searchOpen && (
             <SearchPanel ocr={ocr} onJump={doc.setPageIndex} onClose={() => setSearchOpen(false)} />
           )}
-          <ToolDock
-            tool={tool}
-            style={style}
-            shapeKind={shapeKind}
-            palmRejection={palmRejection}
-            hasSelection={Boolean(selectedStrokeId) && tool === 'select'}
-            onToolChange={handleToolChange}
-            onStyleChange={setStyle}
-            onShapeKindChange={setShapeKind}
-            onPalmChange={setPalmRejection}
-            onDeleteSelection={deleteSelection}
-          />
+          {!dockHidden && (
+            <ToolDock
+              tool={tool}
+              style={style}
+              shapeKind={shapeKind}
+              palmRejection={palmRejection}
+              rulerOn={rulerOn}
+              hasSelection={Boolean(selectedStrokeId) && tool === 'select'}
+              onToolChange={handleToolChange}
+              onStyleChange={setStyle}
+              onShapeKindChange={setShapeKind}
+              onPalmChange={setPalmRejection}
+              onRulerToggle={setRulerOn}
+              onHide={() => setDockHidden(true)}
+              onDeleteSelection={deleteSelection}
+            />
+          )}
+          {dockHidden && (
+            <button
+              type="button"
+              onClick={() => setDockHidden(false)}
+              aria-label="Show toolbar"
+              title="Show toolbar"
+              className="absolute bottom-3 right-3 z-10 rounded-full bg-slate-900/70 p-2.5 text-white shadow-lg hover:bg-slate-900"
+            >
+              <ChevronUp className="h-5 w-5" aria-hidden="true" />
+            </button>
+          )}
           <AudioBar
             supported={recording.supported}
             state={recording.state}

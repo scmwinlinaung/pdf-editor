@@ -5,7 +5,7 @@
 // dropdowns that fight iOS Safari stacking quirks.
 
 import { useState } from 'react';
-import { Circle, Highlighter, Eraser, Minus, MousePointer2, Pen, Settings2, Square, Trash2, Type } from 'lucide-react';
+import { ChevronDown, Circle, Highlighter, Eraser, Minus, MousePointer2, Pen, Settings2, Square, Trash2, Type } from 'lucide-react';
 import type { InkStyle, NoteTool } from '@/lib/ink/types';
 import type { ShapeKind } from '@/lib/notes/model';
 
@@ -45,16 +45,20 @@ export interface ToolDockProps {
   style: InkStyle;
   shapeKind: ShapeKind;
   palmRejection: 'auto' | 'off';
+  /** drawing straightedge visible */
+  rulerOn: boolean;
   hasSelection: boolean;
   onToolChange(tool: NoteTool): void;
   onStyleChange(style: InkStyle): void;
   onShapeKindChange(kind: ShapeKind): void;
   onPalmChange(mode: 'auto' | 'off'): void;
+  onRulerToggle(on: boolean): void;
+  onHide(): void;
   onDeleteSelection(): void;
 }
 
 export function ToolDock(props: ToolDockProps) {
-  const { tool, style, palmRejection, hasSelection } = props;
+  const { tool, style, palmRejection, rulerOn, hasSelection } = props;
   const [settingsOpen, setSettingsOpen] = useState(false);
   const isPenKind = tool === 'pen' || tool === 'highlighter';
 
@@ -176,6 +180,16 @@ export function ToolDock(props: ToolDockProps) {
 
         <button
           type="button"
+          title="Hide toolbar"
+          aria-label="Hide toolbar"
+          onClick={props.onHide}
+          className="rounded-lg p-2.5 text-slate-600 hover:bg-slate-100"
+        >
+          <ChevronDown className="h-5 w-5" aria-hidden="true" />
+        </button>
+
+        <button
+          type="button"
           title="Settings"
           aria-label="Settings"
           aria-expanded={settingsOpen}
@@ -206,8 +220,28 @@ export function ToolDock(props: ToolDockProps) {
               />
             </button>
           </label>
+          <label className="mt-3 flex items-center justify-between gap-2">
+            <span>Ruler</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={rulerOn}
+              onClick={() => props.onRulerToggle(!rulerOn)}
+              className={`relative h-6 w-11 rounded-full transition-colors ${
+                rulerOn ? 'bg-emerald-500' : 'bg-slate-300'
+              }`}
+            >
+              <span
+                className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all ${
+                  rulerOn ? 'left-[22px]' : 'left-0.5'
+                }`}
+              />
+            </button>
+          </label>
           <p className="mt-2 text-xs text-slate-500">
-            On: while Apple Pencil is active, fingers pan but never draw. Off: finger draws too.
+            {rulerOn
+              ? 'Draw along the ruler edge for perfectly straight lines. Drag it to move, drag the knob to rotate.'
+              : 'On: while Apple Pencil is active, fingers pan but never draw. Off: finger draws too.'}
           </p>
         </div>
       )}
