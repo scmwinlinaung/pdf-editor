@@ -787,6 +787,8 @@ export const TOOLS: ToolConfig[] = [
       'online pdf editor',
       'add text to pdf',
       'edit pdf files',
+      'redact pdf',
+      'black out pdf text',
     ],
     intro: {
       heading: 'A secure online PDF editor — your files stay on your device',
@@ -817,8 +819,8 @@ export const TOOLS: ToolConfig[] = [
         a: 'Yes — that is the most popular use. Load the scanned PDF, click where you need to type, and add your answers directly on the form.',
       },
       {
-        q: 'Which fonts can I use for added text?',
-        a: 'Added text uses a clean standard font that renders on every device. Special characters and most languages are supported via automatic font handling.',
+        q: 'Can I redact sensitive information?',
+        a: 'Yes — the Redact tool scans the document on your device for emails, phone numbers, card and ID numbers, addresses of record like IPs, dates, and names, then lets you review each match before applying. Redacted pages are flattened at download so the covered text is genuinely removed from the file — not just hidden under a box.',
       },
       {
         q: 'Are my edits permanent?',

@@ -6,7 +6,7 @@
 // can observe it.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getAsset } from '@/lib/notes/store';
+import { getAsset } from '@winlinaung/ink-engine/web';
 
 export interface UseAudioPlayback {
   loadedAssetId: string | null;

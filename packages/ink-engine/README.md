@@ -1,0 +1,78 @@
+# @winlinaung/ink-engine
+
+![The ink engine in action: pressure-tapered handwriting, a ruler straightedge snapping strokes straight, and the pixel eraser](https://raw.githubusercontent.com/scmwinlinaung/pdf-editor/main/packages/ink-engine/docs/demo.gif)
+
+Core note-taking engine extracted from [pdfeditor.asia](https://pdfeditor.asia)'s notes app:
+pressure-tapered ink capture, a Notability-style pixel eraser, a ruler straightedge that
+straightens strokes drawn along its edge, a note document model, persistence behind a
+platform-agnostic store interface, a React editor surface, and PDF export/import.
+
+The **core is DOM-free and React Native-friendly** — pure TypeScript you can run in any
+canvas app, on web or native. The browser engine, canvas renderer, IndexedDB store, and
+React components are layered behind separate entry points.
+
+## Entry points
+
+| Import | Contents | Environment |
+|---|---|---|
+| `@winlinaung/ink-engine/core` | Ink math (smoothing, widths, prediction, eraser geometry, hit-testing, shapes, ruler), note document model, `NoteStore` persistence interface | **Any** — web, React Native, Node |
+| `@winlinaung/ink-engine/web` | `InkEngine` (pointer capture, palm rejection, live prediction), canvas renderer, IndexedDB store (`defaultNoteStore`), page rasters | Web |
+| `@winlinaung/ink-engine/react` | `<NoteEditor>`, `<CanvasStage>`, `<ToolDock>`, `<PageRail>`, `<RulerOverlay>`, `useNoteDoc` | Web (React ≥ 18, Tailwind v4) |
+| `@winlinaung/ink-engine/pdf` | `exportNotebookToPdf` (notebook → PDF, pure JS), `importPdfAsNotebook` (PDF → notebook, pdfjs document injected by host) | Any |
+| `@winlinaung/ink-engine` | Convenience: core + the web store identity (not the DOM engine) | Web |
+
+## Quick start (web)
+
+```tsx
+import { NoteEditor, useNoteDoc } from '@winlinaung/ink-engine/react';
+import { defaultNoteStore } from '@winlinaung/ink-engine/web';
+
+function App({ notebookId }: { notebookId: string }) {
+  const doc = useNoteDoc(notebookId, true, defaultNoteStore);
+  return <NoteEditor doc={doc} onClose={() => {}} />;
+}
+```
+
+App features (audio record/playback, OCR search, Drive backup) stay in your app and are
+injected through `NoteEditorProps` slots: `topBarExtras`, `stageOverlay`, `bottomBar`,
+`decorateStroke`, `onStrokeSelect`, `underlayDoc`, and `clock`.
+
+Styling: the React components use Tailwind v4 utility classes. Import
+`@winlinaung/ink-engine/css/ink-engine.css` into your global CSS for the brand tokens.
+
+## React Native contract
+
+The package ships no react-native dependency. A native adapter implements:
+
+1. **Storage** — the `NoteStore` interface (from `/core`) over AsyncStorage or SQLite.
+   All methods are best-effort by contract: implementations may swallow write errors;
+   reads return `null`/`[]` on miss or failure. `AssetRecord.blob` is a `Blob`
+   (Hermes-compatible).
+2. **Rendering** — committed strokes carry per-point `widths[]` (fractions of page width),
+   which is the model contract: re-implement `renderStroke`/`drawQuadSegment`/`drawDot`
+   against react-native-skia (or drive a Canvas2D-compat context), honoring
+   `HIGHLIGHTER_ALPHA = 0.4` for highlighter layers.
+3. **Input** — feed gesture-handler samples straight into the commit pipeline:
+   `buildStrokeFromDraft({ points: InkSample[], style, t0Ms, t1Ms }, { cssW, dpr, aspect })`
+   returns the persisted `NoteStroke`. The pixel eraser (`eraseAtPoint`, `findShapeAt`)
+   and hit-testing (`findStrokeAt`) are pure functions — call them per move sample.
+4. **Ruler** — `rulerEdgeLine` / `straightenStroke` / `rulerTicks` / `snapAngle` are pure.
+   Rotate/translate the overlay with Reanimated transforms; the drawing edge is the ticked
+   top edge (`barH/2` above the center).
+5. **PDF** — the `/pdf` entry works under RN (pure-JS pdf-lib fork); pass your `NoteStore`
+   so underlay bytes resolve.
+
+Coordinate conventions: positions are fractions of page size (0..1, top-left origin),
+widths are fractions of page width, and distance math is aspect-corrected in a virtual
+1000px-wide page space.
+
+## Persistence
+
+Web: IndexedDB database `pdfeditor-notes` v1 (stores: `notebooks`, `pages`, `assets`,
+`syncMeta`) via `defaultNoteStore`. Everything is best-effort — private-mode Safari
+degrades to a no-op storage and the editor keeps working. Swap in your own `NoteStore`
+for native platforms or custom backends.
+
+## License
+
+Apache-2.0

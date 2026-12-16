@@ -11,15 +11,15 @@ import {
   PAPER_ASPECTS,
   type NoteNotebook,
   type NotePage,
-} from '@/lib/notes/model';
+} from '@winlinaung/ink-engine/core';
 import {
   deleteNotebookCascade,
   listNotebooks,
   listPages,
   putNotebook,
   putPages,
-} from '@/lib/notes/store';
-import { renderPageThumb } from '@/lib/notes/pageRaster';
+} from '@winlinaung/ink-engine/web';
+import { renderPageThumb } from '@winlinaung/ink-engine/web';
 import { importPdfAsNotebook } from '@/lib/notes/importPdf';
 import { parseBackupZip, restoreBackup } from '@/lib/notes/backup';
 import { driveConnect, driveDisconnect, driveIsConnected, driveListBackups, drivePull, hasDriveClientId, type DriveBackupInfo } from '@/lib/notes/sync/googleDrive';

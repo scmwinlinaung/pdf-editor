@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Copy,
   Eraser,
+  EyeOff,
   FileSpreadsheet,
   FileText,
   Image as ImageIcon,
@@ -75,6 +76,8 @@ interface EditorToolbarProps {
   handOff: (slug: string) => void;
   searchOpen: boolean;
   setSearchOpen: Dispatch<SetStateAction<boolean>>;
+  redactOpen: boolean;
+  setRedactOpen: Dispatch<SetStateAction<boolean>>;
   zoom: number;
   setZoom: Dispatch<SetStateAction<number>>;
   pageIdx: number;
@@ -114,6 +117,8 @@ export function EditorToolbar({
   handOff,
   searchOpen,
   setSearchOpen,
+  redactOpen,
+  setRedactOpen,
   zoom,
   setZoom,
   pageIdx,
@@ -203,6 +208,18 @@ export function EditorToolbar({
         <button type="button" onClick={addCross} className={toolBtn(false)} title="Mark an X over content">
           <XIcon className="h-5 w-5" aria-hidden="true" />
           Cross
+        </button>
+      )}
+      {mode === 'edit' && (
+        <button
+          type="button"
+          onClick={() => setRedactOpen((o) => !o)}
+          aria-pressed={redactOpen}
+          className={toolBtn(redactOpen)}
+          title="Find and permanently redact sensitive info"
+        >
+          <EyeOff className="h-5 w-5" aria-hidden="true" />
+          Redact
         </button>
       )}
       <ToolbarMenu

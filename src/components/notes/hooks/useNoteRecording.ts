@@ -9,8 +9,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { pickRecorderMime, recorderSupported } from '@/lib/audio/mime';
 import { RecordingClock } from '@/lib/notes/audioTimeline';
-import { newId } from '@/lib/notes/model';
-import { putAsset } from '@/lib/notes/store';
+import { newId } from '@winlinaung/ink-engine/core';
+import { putAsset } from '@winlinaung/ink-engine/web';
 
 export type RecordingState = 'idle' | 'requesting' | 'recording' | 'paused' | 'saving';
 

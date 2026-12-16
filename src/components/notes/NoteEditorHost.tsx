@@ -1,0 +1,161 @@
+'use client';
+
+// Composition root for /notes: owns the document (useNoteDoc), audio
+// recording + playback, OCR search, PDF underlay loading, and export/backup
+// wiring — then renders the package's <NoteEditor> through its slots.
+
+import { useCallback, useMemo, useState } from 'react';
+import { FileSearch } from 'lucide-react';
+import type { NoteStroke } from '@winlinaung/ink-engine/core';
+import { defaultNoteStore, getAsset } from '@winlinaung/ink-engine/web';
+import { NoteEditor, useNoteDoc } from '@winlinaung/ink-engine/react';
+import { exportNotebookToPdf } from '@winlinaung/ink-engine/pdf';
+import { buildBackupZip, collectNotebookAssets } from '@/lib/notes/backup';
+import { mimeToExt } from '@/lib/notes/audioTimeline';
+import { saveBlob, zipAndSave } from '@/lib/download';
+import { useUnderlayDoc } from './hooks/useUnderlayDoc';
+import { useNoteRecording } from './hooks/useNoteRecording';
+import { useAudioPlayback } from './hooks/useAudioPlayback';
+import { useOcrSearch } from './hooks/useOcrSearch';
+import { AudioBar } from './AudioBar';
+import { SearchPanel } from './SearchPanel';
+import { ExportMenu } from './ExportMenu';
+
+export function NoteEditorHost({ notebookId, onClose }: { notebookId: string; onClose(): void }) {
+  const doc = useNoteDoc(notebookId, true, defaultNoteStore);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const ocr = useOcrSearch(doc.pages);
+
+  // all underlay pages of a notebook share one PDF asset
+  const underlayAssetId = useMemo(
+    () => doc.pages.find((p) => p.underlay)?.underlay?.assetId ?? null,
+    [doc.pages],
+  );
+  // pdfjs's proxy satisfies the package's structural UnderlayDoc at runtime;
+  // the cast bridges pdfjs's richer render-parameters type at the boundary
+  const underlayDoc = useUnderlayDoc(underlayAssetId) as unknown as import('@winlinaung/ink-engine/web').UnderlayDoc | null;
+
+  // audio: recording lifecycle + playback (recordings are notebook-scoped)
+  const playback = useAudioPlayback();
+  const onRecordingSaved = useCallback(
+    (rec: { id: string; mime: string; blob: Blob }) => {
+      void doc.attachAudio(rec.id);
+    },
+    [doc],
+  );
+  const recording = useNoteRecording(doc.notebook?.id ?? '', onRecordingSaved);
+
+  /** applied before a committed stroke is stored: link the active recording */
+  const decorateStroke = useCallback(
+    (stroke: NoteStroke): NoteStroke => {
+      if (recording.activeRecordingId && recording.state === 'recording') {
+        stroke.audioId = recording.activeRecordingId;
+      } else {
+        delete stroke.audioId;
+        delete stroke.t0;
+        delete stroke.t1;
+      }
+      return stroke;
+    },
+    [recording.activeRecordingId, recording.state],
+  );
+
+  /** tap-to-seek (Notability's signature): a stroke recorded during audio
+   * playback jumps the recording to that stroke's start */
+  const onStrokeSelect = useCallback(
+    (stroke: NoteStroke | null) => {
+      if (!stroke) return;
+      if (stroke.audioId && stroke.t0 != null) {
+        void playback.load(stroke.audioId).then(() => playback.play(stroke.t0));
+      }
+    },
+    [playback.load, playback.play],
+  );
+
+  // exports — PDF flatten, audio download, backup bundle
+  const exportPdf = useCallback(async () => {
+    if (!doc.notebook || doc.pages.length === 0) return;
+    const blob = await exportNotebookToPdf({
+      paper: doc.notebook.paper,
+      ruled: doc.notebook.ruled,
+      pages: doc.pages,
+      loadUnderlayBytes: async (assetId) => {
+        const rec = await getAsset(assetId);
+        if (!rec) return null;
+        return new Uint8Array(await rec.blob.arrayBuffer());
+      },
+    });
+    saveBlob(blob, `${doc.notebook.name.replace(/[^\w-]+/g, '-')}.pdf`);
+  }, [doc.notebook, doc.pages]);
+
+  const backupZip = useCallback(async () => {
+    if (!doc.notebook) return;
+    const assets = await collectNotebookAssets(doc.notebook, doc.pages);
+    const zip = await buildBackupZip(doc.notebook, doc.pages, assets);
+    saveBlob(zip, `${doc.notebook.name.replace(/[^\w-]+/g, '-')}-backup.zip`);
+  }, [doc.notebook, doc.pages]);
+
+  const downloadAudio = useCallback(async () => {
+    if (!doc.notebook || doc.notebook.audioIds.length === 0) return;
+    const recs = await Promise.all(doc.notebook.audioIds.map((id) => getAsset(id)));
+    const present = recs.filter((r): r is NonNullable<typeof r> => r !== null);
+    if (present.length === 1) {
+      saveBlob(present[0].blob, `recording.${mimeToExt(present[0].mime)}`);
+    } else if (present.length > 1) {
+      await zipAndSave(
+        present.map((r, i) => ({ name: `recording-${i + 1}.${mimeToExt(r.mime)}`, blob: r.blob })),
+        'recordings.zip',
+      );
+    }
+  }, [doc.notebook]);
+
+  return (
+    <NoteEditor
+      doc={doc}
+      onClose={onClose}
+      underlayDoc={underlayDoc}
+      clock={recording.clockMs}
+      decorateStroke={decorateStroke}
+      onStrokeSelect={onStrokeSelect}
+      topBarExtras={
+        <>
+          <button
+            type="button"
+            onClick={() => setSearchOpen(true)}
+            aria-label="Search note"
+            className="rounded-lg p-2 text-slate-600 hover:bg-slate-100"
+          >
+            <FileSearch className="h-5 w-5" aria-hidden="true" />
+          </button>
+          <ExportMenu onExportPdf={exportPdf} onBackupZip={backupZip} onDownloadAudio={downloadAudio} />
+        </>
+      }
+      stageOverlay={
+        searchOpen ? <SearchPanel ocr={ocr} onJump={doc.setPageIndex} onClose={() => setSearchOpen(false)} /> : null
+      }
+      bottomBar={
+        <AudioBar
+          supported={recording.supported}
+          state={recording.state}
+          elapsedMs={recording.elapsedMs}
+          activeRecordingId={recording.activeRecordingId}
+          recordings={(doc.notebook?.audioIds ?? []).map((id, i) => ({ id, label: `Recording ${i + 1}` }))}
+          playing={playback.playing}
+          positionMs={playback.positionMs}
+          durationMs={playback.durationMs}
+          rate={playback.rate}
+          loadedAssetId={playback.loadedAssetId}
+          onStart={() => void recording.start()}
+          onPauseRecording={recording.pause}
+          onResumeRecording={recording.resume}
+          onStopRecording={recording.stop}
+          onDiscardRecording={recording.discard}
+          onTogglePlay={() => (playback.playing ? playback.pause() : playback.play())}
+          onSeek={playback.seek}
+          onRate={playback.setRate}
+          onSelectRecording={(id) => void playback.load(id).then(() => playback.play(0))}
+        />
+      }
+    />
+  );
+}

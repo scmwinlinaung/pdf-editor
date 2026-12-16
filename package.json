@@ -2,6 +2,9 @@
   "name": "pdfeditor-asia",
   "version": "0.1.0",
   "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
     "assets": "node scripts/copy-pdf-worker.mjs && node scripts/copy-tesseract-assets.mjs && node scripts/copy-kokoro-assets.mjs",
     "predev": "npm run assets",

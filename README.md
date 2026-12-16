@@ -137,3 +137,10 @@ least-privilege `drive.file` scope, tokens in memory only, visible
 §34–41 (engine math, model, audio clock, export burn, bundle round-trip,
 sync decisions) and `scripts/browser-test.mjs` Tests 22b–23 (draw/persist,
 import, audio, export, privacy).
+
+## Packages
+
+- [`packages/ink-engine`](./packages/ink-engine) — `@winlinaung/ink-engine`, the notes
+  ink/document engine (DOM-free core, React editor surface, PDF export), published to npm.
+  The notes app imports the package by name, so app and package never diverge; `npm test`
+  at the repo root gates both.

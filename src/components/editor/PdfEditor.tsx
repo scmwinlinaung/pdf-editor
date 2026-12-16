@@ -11,6 +11,7 @@ import { SignaturePad } from './SignaturePad';
 import { inkBBox, inkSegmentPoints } from './inkGeometry';
 import { EditorToolbar, ZOOM_MIN, ZOOM_MAX } from './toolbar/EditorToolbar';
 import { ItemPanels } from './panels/ItemPanels';
+import { RedactPanel } from './panels/RedactPanel';
 import { usePdfDocument, MAX_THUMBS } from './hooks/usePdfDocument';
 import { usePageRender } from './hooks/usePageRender';
 import { useEditorTextSpans, type TextSpan } from './hooks/useEditorTextSpans';
@@ -19,6 +20,7 @@ import { useImageSpans } from './hooks/useImageSpans';
 import { useVoiceAssistant } from './voice/useVoiceAssistant';
 import { VoicePanel } from './voice/VoicePanel';
 import { resolveFeedback, type VoiceCommandMatch } from '@/lib/voice/commands';
+import { REDACT_CATEGORIES, redactMatchKey, scanForSensitive, type RedactCategory, type RedactMatch } from '@/lib/tools/redactScan';
 import {
   findDeleteMatches,
   groupSpansIntoLines,
@@ -78,6 +80,12 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
   // the ambiguous-match highlight overlay (orange boxes)
   const lastDeleteMatchesRef = useRef<DeleteCandidate[]>([]);
   const [voiceMatches, setVoiceMatches] = useState<DeleteCandidate[] | null>(null);
+  // intelligent redaction: category scan → review → apply black redact rects
+  const [redactOpen, setRedactOpen] = useState(false);
+  const [redactCats, setRedactCats] = useState<RedactCategory[]>(REDACT_CATEGORIES.map((c) => c.id));
+  const [redactMatches, setRedactMatches] = useState<RedactMatch[] | null>(null);
+  const [redactDismissed, setRedactDismissed] = useState<ReadonlySet<string>>(new Set());
+  const [redactScanning, setRedactScanning] = useState(false);
 
   const { doc, numPages, pageIdx, setPageIdx, thumbs, loadError, setLoadError } = usePdfDocument(file);
   const { canvasRef, wrapperRef, wrapperW, display } = usePageRender(doc, pageIdx, zoom, setLoadError);
@@ -315,6 +323,44 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
     setPlacingId(null);
     setEditingId(item.id);
     if (line.pageIndex !== pageIdx) setPageIdx(line.pageIndex);
+  }
+
+  // --- intelligent redaction ---
+
+  async function runRedactScan() {
+    setRedactScanning(true);
+    try {
+      const lines = await collectOriginalLines();
+      setRedactMatches(scanForSensitive(lines, redactCats));
+      setRedactDismissed(new Set());
+    } catch {
+      setRedactMatches([]);
+    } finally {
+      setRedactScanning(false);
+    }
+  }
+
+  /** Review-first: selected matches become black redact rects in one commit —
+   * a single undo step. Pages with redact rects are flattened at download. */
+  function applyRedactions() {
+    const active = (redactMatches ?? []).filter((m) => !redactDismissed.has(redactMatchKey(m)));
+    if (!active.length) return;
+    const rects: EditorRectItem[] = active.map((m) => ({
+      id: nextId(),
+      type: 'rect',
+      pageIndex: m.pageIndex,
+      xFrac: Math.max(m.box.xFrac - 0.001, 0),
+      yFrac: Math.max(m.box.yFrac - 0.001, 0),
+      wFrac: Math.min(m.box.wFrac + 0.002, 1),
+      hFrac: Math.min(m.box.hFrac + 0.002, 1),
+      color: '#111111',
+      redact: true,
+    }));
+    commit([...items, ...rects]);
+    setSelectedId(null);
+    setRedactOpen(false);
+    setRedactMatches(null);
+    setRedactDismissed(new Set());
   }
 
   // --- drag & resize (pointer events, positions in fractions) ---
@@ -1176,6 +1222,8 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
         handOff={handOff}
         searchOpen={searchOpen}
         setSearchOpen={setSearchOpen}
+        redactOpen={redactOpen}
+        setRedactOpen={setRedactOpen}
         zoom={zoom}
         setZoom={setZoom}
         pageIdx={pageIdx}
@@ -1545,6 +1593,22 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                   }}
                 />
               ))}
+          {/* redaction scan matches — review before applying (red ≠ voice orange) */}
+          {display &&
+            redactMatches
+              ?.filter((m) => m.pageIndex === pageIdx && !redactDismissed.has(redactMatchKey(m)))
+              .map((m, i) => (
+                <div
+                  key={`redact-${i}`}
+                  className="pointer-events-none absolute rounded-sm bg-red-400/50 outline-2 outline-red-600"
+                  style={{
+                    left: `${m.box.xFrac * 100}%`,
+                    top: `${m.box.yFrac * 100}%`,
+                    width: `${m.box.wFrac * 100}%`,
+                    height: `${m.box.hFrac * 110}%`,
+                  }}
+                />
+              ))}
           {/* live pencil stroke */}
           {display && stroke && stroke.length > 0 && (
             <svg
@@ -1673,6 +1737,28 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
         replaceSpan={replaceSpan}
         coverSpan={coverSpan}
       />
+
+      {redactOpen && (
+        <RedactPanel
+          scanning={redactScanning}
+          scanned={redactMatches !== null}
+          matches={redactMatches ?? []}
+          dismissed={redactDismissed}
+          categories={redactCats}
+          onToggleCategory={(c) => setRedactCats((cs) => (cs.includes(c) ? cs.filter((x) => x !== c) : [...cs, c]))}
+          onScan={() => void runRedactScan()}
+          onToggleDismiss={(key) =>
+            setRedactDismissed((s) => {
+              const next = new Set(s);
+              if (next.has(key)) next.delete(key);
+              else next.add(key);
+              return next;
+            })
+          }
+          onRedactSelected={applyRedactions}
+          onClose={() => setRedactOpen(false)}
+        />
+      )}
 
       {signPadOpen && <SignaturePad onInsert={insertSignature} onClose={() => setSignPadOpen(false)} />}
     </div>

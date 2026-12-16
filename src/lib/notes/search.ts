@@ -1,7 +1,7 @@
 // Pure search over note pages: normalize → token match → scored hits with
 // snippets. Searches BOTH typed text items and handwriting OCR text.
 
-import type { NotePage } from './model';
+import type { NotePage } from '@winlinaung/ink-engine/core';
 
 export function normalizeForSearch(s: string): string {
   return s

@@ -3,8 +3,9 @@
 // Lean: no continuous background sync; the user triggers "Sync now".
 
 import { buildBackupZip, collectNotebookAssets, parseBackupZip, restoreBackup } from '../backup';
-import { listPages, getSyncMeta, putSyncMeta, type PageSaver } from '../store';
-import type { NoteNotebook } from '../model';
+import { listPages, getSyncMeta, putSyncMeta } from '@winlinaung/ink-engine/web';
+import type { PageSaver } from '@winlinaung/ink-engine/core';
+import type { NoteNotebook } from '@winlinaung/ink-engine/core';
 import { resolveSync, type SyncAction } from './conflict';
 import { driveListBackups, drivePull, drivePush } from './googleDrive';
 

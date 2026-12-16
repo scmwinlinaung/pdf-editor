@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import { getAsset } from '@/lib/notes/store';
+import { getAsset } from '@winlinaung/ink-engine/web';
 import { getPdfJs } from '@/lib/pdf/pdfjs';
 
 export function useUnderlayDoc(assetId: string | null): PDFDocumentProxy | null {

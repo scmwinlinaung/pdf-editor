@@ -6,10 +6,9 @@
 // searched. No background scheduling — OCR runs only when needed.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { NotePage } from '@/lib/notes/model';
+import type { NotePage } from '@winlinaung/ink-engine/core';
 import { recognizeCanvas, disposeOcrWorker } from '@/lib/notes/ocrQueue';
-import { renderPageToRasterCanvas } from '@/lib/notes/pageRaster';
-import { putPage } from '@/lib/notes/store';
+import { renderPageToRasterCanvas, putPage } from '@winlinaung/ink-engine/web';
 import { searchPages, type SearchHit } from '@/lib/notes/search';
 
 export interface UseOcrSearch {

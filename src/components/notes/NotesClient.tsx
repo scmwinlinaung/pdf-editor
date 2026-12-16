@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { LibraryView } from './LibraryView';
-import { NoteEditor } from './NoteEditor';
+import { NoteEditorHost } from './NoteEditorHost';
 
 function notebookIdFromHash(): string | null {
   const m = /^#n=([\w-]+)$/.exec(window.location.hash);
@@ -34,5 +34,5 @@ export function NotesClient() {
     setActiveId(null);
   }, []);
 
-  return activeId ? <NoteEditor notebookId={activeId} onClose={close} /> : <LibraryView onOpen={open} />;
+  return activeId ? <NoteEditorHost notebookId={activeId} onClose={close} /> : <LibraryView onOpen={open} />;
 }

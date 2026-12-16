@@ -70,6 +70,9 @@ export interface EditorRectItem {
   wFrac: number;
   hFrac: number;
   color: string; // hex fill
+  /** true = security redaction: the page is flattened at download so the
+   * covered content is genuinely gone, not just visually hidden */
+  redact?: boolean;
 }
 
 /** Freehand stroke — pencil drawings and cross-out marks. Points are in page
@@ -99,9 +102,51 @@ export async function annotatePdf({ files, options, report, signal }: ToolContex
   const opts = options as unknown as AnnotateOptions;
   const items = opts.items ?? [];
   const { rgb, LineCapStyle } = await getPdfLib();
-  const doc = await loadPdf(await fileToUint8Array(files[0]));
+  const pdfBytes = await fileToUint8Array(files[0]);
+  const doc = await loadPdf(pdfBytes);
   const pageCount = doc.getPageCount();
   const base = files[0].name.replace(/\.pdf$/i, '');
+
+  // --- true redaction: flatten pages containing redact boxes ---
+  // Rendering through pdf.js + burning black boxes destroys the covered
+  // text — a drawn rectangle alone would leave it recoverable in the file.
+  // pdf.js detaches the buffer it receives, so hand it a copy of `bytes`.
+  const redactPages = [...new Set(items.filter((it) => it.type === 'rect' && it.redact).map((it) => it.pageIndex))].sort((a, b) => a - b);
+  if (redactPages.length > 0) {
+    const { getPdfJs } = await import('../pdf/pdfjs');
+    const pdfjs = await getPdfJs();
+    const pdfDoc = await pdfjs.getDocument({ data: pdfBytes.slice() }).promise;
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d')!;
+    for (const [i, pageIdx] of redactPages.entries()) {
+      signal.throwIfAborted();
+      report({ percent: 10 + ((i + 1) / redactPages.length) * 40, label: `Flattening redactions on page ${pageIdx + 1}` });
+      const pdfPage = await pdfDoc.getPage(pageIdx + 1);
+      const baseVp = pdfPage.getViewport({ scale: 1 });
+      const scale = Math.min(1600 / baseVp.width, 2);
+      const viewport = pdfPage.getViewport({ scale });
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await pdfPage.render({ canvas, canvasContext: ctx, viewport }).promise;
+      for (const it of items) {
+        if (it.type !== 'rect' || !it.redact || it.pageIndex !== pageIdx) continue;
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(it.xFrac * canvas.width, it.yFrac * canvas.height, it.wFrac * canvas.width, it.hFrac * canvas.height);
+      }
+      const jpegUrl = canvas.toDataURL('image/jpeg', 0.9);
+      const jpegBuf = await (await fetch(jpegUrl)).arrayBuffer();
+      const page = doc.getPage(pageIdx);
+      const { width: pageW, height: pageH } = page.getSize();
+      // REPLACE the page object — drawing the image over the original page
+      // would only paint over it, leaving the text extractable underneath
+      doc.removePage(pageIdx);
+      const newPage = doc.insertPage(pageIdx, [pageW, pageH]);
+      newPage.drawImage(await doc.embedJpg(new Uint8Array(jpegBuf)), { x: 0, y: 0, width: pageW, height: pageH });
+      pdfPage.cleanup();
+    }
+  }
 
   // embed image data URLs once, reuse per item
   const embedded = new Map<string, Awaited<ReturnType<typeof doc.embedPng>>>();
@@ -191,6 +236,7 @@ export async function annotatePdf({ files, options, report, signal }: ToolContex
           baselineY -= lineHeight;
         }
       } else if (item.type === 'rect') {
+        if (item.redact) continue; // already burned black into the flattened page image
         const c = hexToRgb(item.color);
         page.drawRectangle({
           x: xPt,

@@ -19,6 +19,15 @@ async function makePdf(pages, name) {
 
 await writeFile('/tmp/test-a.pdf', await makePdf(3, 'Alpha'));
 await writeFile('/tmp/test-b.pdf', await makePdf(2, 'Beta'));
+await writeFile(
+  '/tmp/test-redact.pdf',
+  await (async () => {
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    doc.addPage([500, 700]).drawText('Contact: test@example.com', { x: 40, y: 620, size: 16, font, color: rgb(0.1, 0.1, 0.2) });
+    return doc.save();
+  })(),
+);
 await writeFile('/tmp/test-tts.pdf', await makePdf(1, 'Hello there.'));
 
 // 0.2 s sine-wave wav — trips the "too short to transcribe" guard deterministically
@@ -174,7 +183,13 @@ async function canvasBox(page) {
   await page.getByRole('dialog', { name: 'Choose a tool' }).getByText('Organize PDF').click();
   await page.waitForURL('**/organize-pdf/');
   await page.locator('img[alt="Page 1"]').waitFor({ timeout: 30000 });
-  const thumbs = await page.locator('img[alt^="Page"]').count();
+  // thumbnails render progressively per page — poll until all 3 land
+  let thumbs = 0;
+  for (let i = 0; i < 60; i += 1) {
+    thumbs = await page.locator('img[alt^="Page"]').count();
+    if (thumbs === 3) break;
+    await page.waitForTimeout(250);
+  }
   check('homepage handoff → organize thumbnails (3)', thumbs === 3, `got ${thumbs}`);
   await page.close();
 }
@@ -903,6 +918,35 @@ if (!process.env.SKIP_TTS_E2E) {
   await page.close();
 }
 
+
+// --- Test 22d: intelligent redaction — scan → review → flatten at download ---
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/edit-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-redact.pdf');
+  await canvasBox(page);
+  await page.getByRole('button', { name: 'Redact' }).click();
+  await page.getByRole('button', { name: 'Scan document' }).click();
+  await page.getByText(/test@example\.com/).waitFor({ timeout: 15000 });
+  check('redact: scanner finds the email on-device', true);
+  await page.getByRole('button', { name: /Redact selected/ }).click();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByText('Done!').waitFor({ timeout: 60000 });
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download' }).first().click();
+  const dl = await download;
+  await dl.saveAs('/tmp/redacted-out.pdf');
+  check('redact: flattened PDF downloads', dl.suggestedFilename().includes('edited'), dl.suggestedFilename());
+  // the redacted page must have NO extractable text — proof of true flattening
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const pdfBytes = new Uint8Array(await readFile('/tmp/redacted-out.pdf'));
+  const pdf = await getDocument({ data: pdfBytes }).promise;
+  const page1 = await pdf.getPage(1);
+  const tc = await page1.getTextContent();
+  const text = tc.items.map((it) => ('str' in it ? it.str : '')).join('');
+  check('redact: redacted page has no extractable text (truly flattened)', !text.includes('example.com'), JSON.stringify(text.slice(0, 80)));
+  await page.close();
+}
 
 // --- Test 22b2: notes — text boxes, shapes, search ---
 {

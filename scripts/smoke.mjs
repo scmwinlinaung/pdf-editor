@@ -709,14 +709,14 @@ const voice = await import('../src/lib/voice/commands.ts');
 
 // 32b. ruler straightedge geometry (pure)
 {
-  const ruler = await import('../src/lib/ink/ruler.ts');
+  const ruler = await import('../packages/ink-engine/src/core/ruler.ts');
   check(
     'snapAngle snaps near 45° multiples only',
     ruler.snapAngle(0.01) === 0 && ruler.snapAngle(Math.PI / 4 + 0.02) === Math.PI / 4 && ruler.snapAngle(0.2) === 0.2,
     `${ruler.snapAngle(0.01)} ${ruler.snapAngle(Math.PI / 4 + 0.02)} ${ruler.snapAngle(0.2)}`,
   );
   const edge = ruler.rulerEdgeLine({ xF: 0.5, yF: 0.5, angle: 0, lenFrac: 0.5 }, 1000, 1294);
-  check('horizontal bar → bottom edge horizontal, half-length wide', Math.abs(edge.y0 - edge.y1) < 1e-9 && Math.abs(edge.x1 - edge.x0 - 0.5) < 1e-9, JSON.stringify(edge));
+  check('horizontal bar → ticked (top) edge horizontal, half-length wide', Math.abs(edge.y0 - edge.y1) < 1e-9 && Math.abs(edge.x1 - edge.x0 - 0.5) < 1e-9, JSON.stringify(edge));
   const pts = [
     { x: 0.26, y: edge.y0 + 2 / 1294, p: 0.5, t: 0 },
     { x: 0.5, y: edge.y0 - 3 / 1294, p: 0.5, t: 10 },
@@ -739,6 +739,64 @@ const voice = await import('../src/lib/voice/commands.ts');
     1294,
   );
   check('stroke away from the edge does not straighten', far === null, JSON.stringify(far));
+  const ticks = ruler.rulerTicks(200);
+  check(
+    'rulerTicks: majors 0..5 + halves + minors, all within the bar (final major AT the end, like a real ruler)',
+    ticks.length === 21 &&
+      ticks.filter((t) => t.label).map((t) => t.label).join(',') === '0,1,2,3,4,5' &&
+      ticks.every((t) => t.x <= 200) &&
+      ticks.some((t) => t.len === 13) && ticks.some((t) => t.len === 8) && ticks.some((t) => t.len === 5),
+    JSON.stringify(ticks.slice(0, 6)),
+  );
+  const shortTicks = ruler.rulerTicks(25);
+  check('rulerTicks: short bar → single major, no ticks past the end', shortTicks.length === 1 && shortTicks[0].label === '0', JSON.stringify(shortTicks));
+}
+
+// 32c. intelligent-redaction scanner (pure)
+{
+  const scan = await import('../src/lib/tools/redactScan.ts');
+  const line = (text) => ({
+    pageIndex: 0,
+    text,
+    box: { xFrac: 0.1, yFrac: 0.1, wFrac: 0.6, hFrac: 0.02 },
+    spans: [{ str: text, xFrac: 0.1, yFrac: 0.1, wFrac: 0.6, hFrac: 0.02, fontSizeFrac: 0.02 }],
+  });
+  const all = scan.REDACT_CATEGORIES.map((c) => c.id);
+  const m1 = scan.scanForSensitive([line('Contact test@example.com today')], all);
+  check('redactScan: email detected with box inside the line', m1.length === 1 && m1[0].category === 'email' && m1[0].box.xFrac >= 0.1 && m1[0].box.wFrac > 0, JSON.stringify(m1));
+  const m2 = scan.scanForSensitive([line('Card 4539 1488 0343 6467 charged')], all);
+  check('redactScan: Luhn-valid card detected', m2.length === 1 && m2[0].category === 'card', JSON.stringify(m2));
+  const m3 = scan.scanForSensitive([line('Card 4539 1488 0343 6468 charged')], all);
+  check('redactScan: Luhn-invalid number not flagged as card', !m3.some((x) => x.category === 'card'), JSON.stringify(m3));
+  const m4 = scan.scanForSensitive([line('SSN 123-45-6789 on file')], all);
+  check('redactScan: SSN as national-id, not double-flagged as phone', m4.length === 1 && m4[0].category === 'national-id', JSON.stringify(m4));
+  const m5 = scan.scanForSensitive([line('NRIC 12/ABCDEF(N)123456 issued')], all);
+  check('redactScan: Myanmar NRIC detected', m5.length === 1 && m5[0].category === 'national-id', JSON.stringify(m5));
+  const m6 = scan.scanForSensitive([line('Server 10.0.0.256 unreachable')], all);
+  check('redactScan: octet >255 not flagged as IP', !m6.some((x) => x.category === 'ip'), JSON.stringify(m6));
+  const m7 = scan.scanForSensitive([line('Born 12/08/1990 per records')], all);
+  check('redactScan: date-of-birth detected', m7.some((x) => x.category === 'dob'), JSON.stringify(m7));
+  const m8 = scan.scanForSensitive([line('Signed by Dr Aung Kyaw')], all);
+  check('redactScan: titled name detected', m8.some((x) => x.category === 'name'), JSON.stringify(m8));
+  const m9 = scan.scanForSensitive([line('Call +95 9 123 456 789 now')], all);
+  check('redactScan: international phone detected', m9.some((x) => x.category === 'phone'), JSON.stringify(m9));
+  const m10 = scan.scanForSensitive([line('Nothing sensitive here')], all);
+  check('redactScan: clean line → no matches', m10.length === 0, JSON.stringify(m10));
+  const m11 = scan.scanForSensitive([line('Email a@b.com and card 4539 1488 0343 6467')], ['email']);
+  check('redactScan: category filter respected', m11.length === 1 && m11[0].category === 'email', JSON.stringify(m11));
+}
+
+// 29b. package core is DOM-free (React Native compatibility constraint)
+{
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const dir = 'packages/ink-engine/src/core';
+  const banned = /\b(document|window|HTMLCanvasElement|CanvasRenderingContext2D|PointerEvent|indexedDB|navigator|localStorage|MediaRecorder)\b/;
+  const offenders = [];
+  for (const f of readdirSync(dir).filter((f) => f.endsWith('.ts'))) {
+    const src = readFileSync(`${dir}/${f}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+    if (banned.test(src)) offenders.push(`${f}: ${(src.match(banned) ?? []).join(', ')}`);
+  }
+  check('package core: no DOM/browser globals (React Native constraint)', offenders.length === 0, offenders.join(' | '));
 }
 
 // 30. registry integrity — every tool resolves, cross-links and icons exist
@@ -792,9 +850,9 @@ const voice = await import('../src/lib/voice/commands.ts');
 
 // 34. notes ink math — decimate/simplify/smooth/width/prediction (pure)
 {
-  const sm = await import('../src/lib/ink/smoothing.ts');
-  const width = await import('../src/lib/ink/width.ts');
-  const predict = await import('../src/lib/ink/predict.ts');
+  const sm = await import('../packages/ink-engine/src/core/smoothing.ts');
+  const width = await import('../packages/ink-engine/src/core/width.ts');
+  const predict = await import('../packages/ink-engine/src/core/predict.ts');
   const mk = (n, x = (i) => i / n, y = (i) => 0.5) =>
     Array.from({ length: n }, (_, i) => ({ x: x(i), y: y(i), p: 0.6, t: i * 8 }));
 
@@ -862,7 +920,7 @@ const voice = await import('../src/lib/voice/commands.ts');
 
 // 35. notes hit-testing — aspect-corrected distances, topmost-first
 {
-  const ht = await import('../src/lib/ink/hitTest.ts');
+  const ht = await import('../packages/ink-engine/src/core/hitTest.ts');
   const stroke = (id, pts, widthFrac = 0.004) => ({ id, kind: 'pen', color: '#000', widthFrac, points: pts.map(([x, y]) => ({ x, y })) });
 
   check('distToSegmentPx perpendicular', Math.abs(ht.distToSegmentPx(5, 3, 0, 0, 10, 0) - 3) < 1e-9);
@@ -893,8 +951,8 @@ const voice = await import('../src/lib/voice/commands.ts');
 
 // 36. notes model + commit pipeline + page saver (pure)
 {
-  const model = await import('../src/lib/notes/model.ts');
-  const commit = await import('../src/lib/ink/commit.ts');
+  const model = await import('../packages/ink-engine/src/core/model.ts');
+  const commit = await import('../packages/ink-engine/src/core/commit.ts');
 
   const nb = model.createNotebook('  My note  ');
   check('createNotebook trims + defaults', nb.name === 'My note' && nb.v === 1 && nb.pageCount === 0 && nb.audioIds.length === 0 && nb.paper === 'a4');
@@ -957,7 +1015,7 @@ const voice = await import('../src/lib/voice/commands.ts');
   );
 
   // page saver with injected writer: debounce collapses + flush wins
-  const store = await import('../src/lib/notes/store.ts');
+  const store = await import('../packages/ink-engine/src/core/store.ts');
   const written = [];
   const saver = store.createPageSaver(25, async (p) => written.push(p.id));
   saver.schedule({ id: 'a' });
@@ -975,7 +1033,7 @@ const voice = await import('../src/lib/voice/commands.ts');
 
 // 37. notes import geometry (pure)
 {
-  const { aspectsFromViewportSizes } = await import('../src/lib/notes/importPdf.ts');
+  const { aspectsFromViewportSizes } = await import('../packages/ink-engine/src/pdf/importPdf.ts');
   const aspects = aspectsFromViewportSizes([
     { width: 595.28, height: 841.89 }, // A4 portrait
     { width: 841.89, height: 595.28 }, // landscape
@@ -1014,8 +1072,8 @@ const voice = await import('../src/lib/voice/commands.ts');
 // 39. notes search + shapes (pure)
 {
   const search = await import('../src/lib/notes/search.ts');
-  const shapes = await import('../src/lib/ink/shapes.ts');
-  const model = await import('../src/lib/notes/model.ts');
+  const shapes = await import('../packages/ink-engine/src/core/shapes.ts');
+  const model = await import('../packages/ink-engine/src/core/model.ts');
 
   check('normalizeForSearch strips case/diacritics/punct', search.normalizeForSearch('Café!!  TEST-token.') === 'cafe test token');
   check('scoreText exact substring ranks high', search.scoreText(search.normalizeForSearch('hello world note'), search.normalizeForSearch('world')) > 50);
@@ -1047,8 +1105,8 @@ const voice = await import('../src/lib/voice/commands.ts');
 
 // 40. notes export burn (fractions → points, Y-flip, widths)
 {
-  const { exportNotebookToPdf, wrapLines } = await import('../src/lib/notes/exportPdf.ts');
-  const model = await import('../src/lib/notes/model.ts');
+  const { exportNotebookToPdf, wrapLines } = await import('../packages/ink-engine/src/pdf/exportPdf.ts');
+  const model = await import('../packages/ink-engine/src/core/model.ts');
 
   check('wrapLines greedy wrap + newline handling', (() => {
     const lines = wrapLines('aaaa bbbb cccc\n\ndone', (s) => s.length, 9);
@@ -1100,7 +1158,7 @@ const voice = await import('../src/lib/voice/commands.ts');
 // 41. notes backup bundle round-trip (Node, jszip)
 {
   const backup = await import('../src/lib/notes/backup.ts');
-  const model = await import('../src/lib/notes/model.ts');
+  const model = await import('../packages/ink-engine/src/core/model.ts');
   const nb = model.createNotebook('Bundle test');
   const page = model.createPage(nb.id, 0, 1.4142);
   page.strokes = [{ id: 's1', kind: 'pen', color: '#000', widthFrac: 0.004, points: [{ x: 0.1, y: 0.1 }, { x: 0.2, y: 0.2 }] }];
@@ -1162,8 +1220,8 @@ const voice = await import('../src/lib/voice/commands.ts');
 
 // 44. pixel eraser — stroke splitting at the eraser point (pure)
 {
-  const { eraseAtPoint } = await import('../src/lib/ink/erase.ts');
-  const model = await import('../src/lib/notes/model.ts');
+  const { eraseAtPoint } = await import('../packages/ink-engine/src/core/erase.ts');
+  const model = await import('../packages/ink-engine/src/core/model.ts');
   const line = (x0, y0, x1, y1) => {
     const pts = Array.from({ length: 21 }, (_, i) => ({
       x: x0 + ((x1 - x0) * i) / 20,
@@ -1209,7 +1267,7 @@ const voice = await import('../src/lib/voice/commands.ts');
 
 // 9b. shape erasing (regression: shape-tool lines/rects were invisible to the eraser)
 {
-  const { findShapeAt } = await import('../src/lib/ink/erase.ts');
+  const { findShapeAt } = await import('../packages/ink-engine/src/core/erase.ts');
   const lineShape = { id: 'sl', kind: 'line', x0: 0.1, y0: 0.5, x1: 0.9, y1: 0.5, color: '#000', widthFrac: 0.004 };
   const rectShape = { id: 'sr', kind: 'rect', x0: 0.2, y0: 0.2, x1: 0.8, y1: 0.8, color: '#000', widthFrac: 0.004 };
   const ellipseShape = { id: 'se', kind: 'ellipse', x0: 0.2, y0: 0.2, x1: 0.8, y1: 0.8, color: '#000', widthFrac: 0.004 };

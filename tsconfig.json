@@ -15,7 +15,12 @@
     "incremental": true,
     "plugins": [{ "name": "next" }],
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@winlinaung/ink-engine": ["./packages/ink-engine/src/index.ts"],
+      "@winlinaung/ink-engine/core": ["./packages/ink-engine/src/core/index.ts"],
+      "@winlinaung/ink-engine/web": ["./packages/ink-engine/src/web/index.ts"],
+      "@winlinaung/ink-engine/react": ["./packages/ink-engine/src/react/index.ts"],
+      "@winlinaung/ink-engine/pdf": ["./packages/ink-engine/src/pdf/index.ts"]
     }
   },
   "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],

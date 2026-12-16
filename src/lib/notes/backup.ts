@@ -10,8 +10,8 @@ import {
   type AssetRecord,
   type NoteNotebook,
   type NotePage,
-} from './model';
-import { getAsset, putAsset, putNotebook, putPages } from './store';
+} from '@winlinaung/ink-engine/core';
+import { getAsset, putAsset, putNotebook, putPages } from '@winlinaung/ink-engine/web';
 
 export const BUNDLE_KIND = 'pdfeditor-notes-backup';
 export const BUNDLE_VERSION = 1;
