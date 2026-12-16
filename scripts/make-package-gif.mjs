@@ -67,10 +67,8 @@ await draw(0.45, 0.34, 0.35, 0.44, 4, 18); // o bottom
 await draw(0.50, 0.44, 0.56, 0.28, 5, 18); // flourish up
 await page.waitForTimeout(700);
 
-// beat 2 — ruler: settings popover → Ruler on → close popover → wobbly line snaps straight
-await page.getByRole('button', { name: 'Settings' }).click();
-await page.getByRole('switch', { name: 'Ruler' }).click();
-await page.getByRole('button', { name: 'Settings' }).click();
+// beat 2 — ruler: toolbar toggle on → wobbly line snaps straight
+await page.getByRole('button', { name: 'Ruler', exact: true }).click();
 await page.waitForTimeout(500);
 // ruler sits at center (0.3, 0.35), horizontal, half-width 0.25 — draw along it
 const edgeY = box.y + box.height * 0.35 - 17;
