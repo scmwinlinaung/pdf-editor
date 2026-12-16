@@ -2,10 +2,16 @@
 
 ![The ink engine in action: pressure-tapered handwriting, a ruler straightedge snapping strokes straight, and the pixel eraser](https://raw.githubusercontent.com/scmwinlinaung/pdf-editor/main/packages/ink-engine/docs/demo.gif)
 
-Core note-taking engine extracted from [pdfeditor.asia](https://pdfeditor.asia)'s notes app:
-pressure-tapered ink capture, a Notability-style pixel eraser, a ruler straightedge that
-straightens strokes drawn along its edge, a note document model, persistence behind a
-platform-agnostic store interface, a React editor surface, and PDF export/import.
+**The ink engine behind [pdfeditor.asia](https://pdfeditor.asia)'s notes app — now yours.**
+Everything a note-taking product needs to feel expensive: pressure-tapered handwriting
+that looks inked, not drawn; a pixel eraser that splits strokes exactly; a ruler
+straightedge that snaps wobbly lines perfectly straight; audio-linked strokes; PDF export.
+100% client-side — nothing uploads, nothing phones home, works offline.
+
+Core note-taking engine: pressure-tapered ink capture, a Notability-style pixel eraser, a
+ruler straightedge that straightens strokes drawn along its edge, a note document model,
+persistence behind a platform-agnostic store interface, a React editor surface, and PDF
+export/import.
 
 The **core is DOM-free and React Native-friendly** — pure TypeScript you can run in any
 canvas app, on web or native. The browser engine, canvas renderer, IndexedDB store, and
