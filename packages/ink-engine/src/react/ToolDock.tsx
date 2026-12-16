@@ -5,7 +5,7 @@
 // dropdowns that fight iOS Safari stacking quirks.
 
 import { useState } from 'react';
-import { ChevronDown, Circle, Highlighter, Eraser, Minus, MousePointer2, Pen, Settings2, Square, Trash2, Type } from 'lucide-react';
+import { ChevronDown, Circle, Highlighter, Eraser, Minus, MousePointer2, Pen, Ruler, Settings2, Square, Trash2, Type } from 'lucide-react';
 import type { InkStyle, NoteTool } from '../core/types';
 import type { ShapeKind } from '../core/model';
 
@@ -90,6 +90,18 @@ export function ToolDock(props: ToolDockProps) {
               <Icon className="h-5 w-5" aria-hidden="true" />
             </button>
           ))}
+          <button
+            type="button"
+            title="Ruler"
+            aria-label="Ruler"
+            aria-pressed={rulerOn}
+            onClick={() => props.onRulerToggle(!rulerOn)}
+            className={`rounded-lg p-2.5 transition-colors ${
+              rulerOn ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <Ruler className="h-5 w-5" aria-hidden="true" />
+          </button>
         </div>
 
         {tool === 'shape' ? (
@@ -220,28 +232,8 @@ export function ToolDock(props: ToolDockProps) {
               />
             </button>
           </label>
-          <label className="mt-3 flex items-center justify-between gap-2">
-            <span>Ruler</span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={rulerOn}
-              onClick={() => props.onRulerToggle(!rulerOn)}
-              className={`relative h-6 w-11 rounded-full transition-colors ${
-                rulerOn ? 'bg-emerald-500' : 'bg-slate-300'
-              }`}
-            >
-              <span
-                className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all ${
-                  rulerOn ? 'left-[22px]' : 'left-0.5'
-                }`}
-              />
-            </button>
-          </label>
           <p className="mt-2 text-xs text-slate-500">
-            {rulerOn
-              ? 'Draw along the ruler edge for perfectly straight lines. Drag it to move, drag the knob to rotate.'
-              : 'On: while Apple Pencil is active, fingers pan but never draw. Off: finger draws too.'}
+            On: while Apple Pencil is active, fingers pan but never draw. Off: finger draws too.
           </p>
         </div>
       )}
