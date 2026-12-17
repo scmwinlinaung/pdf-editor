@@ -59,6 +59,9 @@ export interface NoteEditorProps {
    * editor keeps its own session state (default 'auto'). */
   palmRejection?: 'auto' | 'strict' | 'off';
   onPalmRejectionChange?(mode: 'auto' | 'strict' | 'off'): void;
+  /** first pencil contact/hover — persist it and pre-arm strict mode on the
+   * next visit (call notePenActivity with a timestamp outside the window) */
+  onPenSeen?(): void;
 }
 
 export function NoteEditor({
@@ -74,6 +77,7 @@ export function NoteEditor({
   accent,
   palmRejection: controlledPalm,
   onPalmRejectionChange,
+  onPenSeen,
 }: NoteEditorProps) {
   const [tool, setTool] = useState<NoteTool>('pen');
   const [style, setStyle] = useState<InkStyle>({ kind: 'pen', color: '#1f2937', widthFrac: 0.004 });
@@ -379,6 +383,7 @@ export function NoteEditor({
             tool={tool}
             style={style}
             palmRejection={palmRejection}
+            onPenSeen={onPenSeen}
             zoom={zoom}
             ruled={doc.notebook.ruled}
             underlayDoc={underlayDoc}

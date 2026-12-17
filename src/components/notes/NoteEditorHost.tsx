@@ -34,6 +34,15 @@ export function NoteEditorHost({ notebookId, onClose }: { notebookId: string; on
     try {
       const saved = localStorage.getItem('pdfeditor-palm-mode');
       if (saved === 'auto' || saved === 'strict' || saved === 'off') setPalm(saved);
+      // pre-arm strict BEFORE the first stroke: pencils without hover events
+      // (base iPads) are invisible until contact, so a resting palm would
+      // draw on arrival. Timestamp outside the window — Auto users (window
+      // based) are unaffected, strict (penSeen only) is armed immediately.
+      if (saved === 'strict' && localStorage.getItem('pdfeditor-pen-seen') === '1') {
+        void import('@winlinaung/ink-engine/core').then(({ notePenActivity }) => {
+          notePenActivity(performance.now() - 10_000);
+        });
+      }
     } catch {
       // storage unavailable — default 'auto'
     }
@@ -44,6 +53,13 @@ export function NoteEditorHost({ notebookId, onClose }: { notebookId: string; on
       localStorage.setItem('pdfeditor-palm-mode', mode);
     } catch {
       // storage unavailable — session-only
+    }
+  }, []);
+  const onPenSeen = useCallback(() => {
+    try {
+      localStorage.setItem('pdfeditor-pen-seen', '1');
+    } catch {
+      // storage unavailable — session-only arming
     }
   }, []);
   const ocr = useOcrSearch(doc.pages);
@@ -152,6 +168,7 @@ export function NoteEditorHost({ notebookId, onClose }: { notebookId: string; on
       clock={recording.clockMs}
       palmRejection={palm}
       onPalmRejectionChange={onPalmChange}
+      onPenSeen={onPenSeen}
       decorateStroke={decorateStroke}
       onStrokeSelect={onStrokeSelect}
       topBarExtras={

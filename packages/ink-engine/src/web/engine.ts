@@ -31,6 +31,10 @@ export interface InkEngineCallbacks {
   onTap(xF: number, yF: number): void;
   /** pointercancel with too little ink to save — host may clean up */
   onCancel(): void;
+  /** first pencil activity of this engine's life — hosts persist it so
+   * "Pencil only" palm rejection can arm instantly on the next visit
+   * (pencils without hover events are otherwise invisible until contact) */
+  onPenSeen?(): void;
 }
 
 export interface InkEngineOpts {
@@ -92,6 +96,7 @@ export class InkEngine {
   private tool: NoteTool = 'pen';
   private style: InkStyle = { kind: 'pen', color: '#1f2937', widthFrac: 0.004 };
   private palmRejection: 'auto' | 'strict' | 'off' = 'auto';
+  private penSeenReported = false;
   private strokeProvider: (() => NoteStroke[]) | null = null;
   private shapeProvider: (() => NoteShapeItem[]) | null = null;
 
@@ -183,6 +188,14 @@ export class InkEngine {
     this.palmRejection = mode;
   }
 
+  /** fire onPenSeen once — hosts persist the flag to pre-arm strict mode on
+   * future visits (see InkEngineCallbacks.onPenSeen) */
+  private reportPenSeen(): void {
+    if (this.penSeenReported) return;
+    this.penSeenReported = true;
+    this.opts.callbacks.onPenSeen?.();
+  }
+
   /** Ruler straightedge (fraction endpoints of the drawing edge); null = off. */
   setRuler(edge: RulerEdge | null): void {
     this.rulerEdge = edge;
@@ -248,6 +261,7 @@ export class InkEngine {
       // when the host opens another note — a resting palm must stay rejected
       // on the new page too
       notePenActivity(performance.now());
+      this.reportPenSeen();
     }
     if (this.activeId !== null && e.pointerId === this.activeId) return; // one stroke per pointer
     if (this.tool !== 'pen' && this.tool !== 'highlighter' && this.tool !== 'eraser' && this.tool !== 'select') {
@@ -458,7 +472,10 @@ export class InkEngine {
     // pen hover (no contact) keeps the palm-reject window alive — this runs
     // BEFORE the active-pointer early-return so in-hand pens refresh even
     // while not drawing
-    if (e.pointerType === 'pen') notePenActivity(performance.now());
+    if (e.pointerType === 'pen') {
+      notePenActivity(performance.now());
+      this.reportPenSeen();
+    }
     if (this.pending && e.pointerId === this.pending.pointerId) {
       // buffered handoff contact — record, don't ink (yet)
       const pt = this.mapEvent(e);

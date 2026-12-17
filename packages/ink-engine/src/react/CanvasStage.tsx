@@ -33,6 +33,9 @@ export interface CanvasStageProps {
   tool: NoteTool;
   style: InkStyle;
   palmRejection: 'auto' | 'strict' | 'off';
+  /** first pencil contact/hover of this stage's life — hosts persist it so
+   * strict ("Pencil only") palm rejection can arm instantly next visit */
+  onPenSeen?(): void;
   zoom: number;
   /** ruled writing lines on plain pages (notebook-level setting) */
   ruled: boolean;
@@ -231,6 +234,7 @@ export function CanvasStage(props: CanvasStageProps) {
           }
         },
         onCancel: () => {},
+        onPenSeen: () => propsRef.current.onPenSeen?.(),
       },
     });
     engine.setStrokeProvider(() => strokesRef.current);
