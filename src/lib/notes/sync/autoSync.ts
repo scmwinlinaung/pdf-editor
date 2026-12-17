@@ -39,6 +39,7 @@ export function pickAutoPushes(
 
 let timer: ReturnType<typeof setInterval> | null = null;
 let chain: Promise<unknown> = Promise.resolve();
+let running = false;
 let lastRunAt = 0;
 let lastError: string | null = null;
 
@@ -66,7 +67,11 @@ export function announceAutoSync(summary: string, reconnected = false): void {
 }
 
 async function sweep(): Promise<void> {
-  if (!driveIsConnected()) return;
+  // in-flight guard: a stalled sweep (dead-connection upload) must not let
+  // interval ticks queue a burst of sweeps behind it — later ticks no-op
+  // until the active one settles
+  if (running || !driveIsConnected()) return;
+  running = true;
   try {
     const notebooks = await listNotebooks();
     let backups = await driveListBackups(); // ONE query for the whole sweep
@@ -75,6 +80,9 @@ async function sweep(): Promise<void> {
     let pushed = 0;
     let failed = 0;
     for (const id of ids) {
+      // user hit Disconnect mid-sweep — drop the rest, don't push with a
+      // cleared token
+      if (!driveIsConnected()) break;
       const nb = notebooks.find((n) => n.id === id);
       if (!nb) continue;
       try {
@@ -95,6 +103,8 @@ async function sweep(): Promise<void> {
   } catch (err) {
     lastRunAt = Date.now();
     lastError = err instanceof Error ? err.message : 'Auto-backup failed';
+  } finally {
+    running = false;
   }
 }
 
@@ -110,4 +120,5 @@ export function startAutoSync(): void {
 export function stopAutoSync(): void {
   if (timer) clearInterval(timer);
   timer = null;
+  chain = Promise.resolve(); // drop queued ticks — a restart starts clean
 }
