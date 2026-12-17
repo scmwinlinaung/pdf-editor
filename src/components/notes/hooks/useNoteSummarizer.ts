@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { NotePage } from '@winlinaung/ink-engine/core';
 import { recognizeCanvas, disposeOcrWorker } from '@/lib/notes/ocrQueue';
 import { renderPageToRasterCanvas, putPage } from '@winlinaung/ink-engine/web';
-import { collectNoteText, latinShare } from '@/lib/notes/summarizeText';
+import { SUMMARY_AI_MIN_CHARS, collectNoteText, extractiveSummary, latinShare } from '@/lib/notes/summarizeText';
 import type { ModelLoadProgress } from '@/lib/notes/summarizeModel';
 
 export type SummaryStatus = 'idle' | 'ocr' | 'model' | 'summarizing' | 'done' | 'error';
@@ -20,8 +20,8 @@ export interface UseNoteSummarizer {
   ocrProgress: { done: number; total: number } | null;
   modelProgress: ModelLoadProgress | null;
   summary: string;
-  /** ASCII-letter share of the source text — flags non-English notes. */
-  sourceLatin: number;
+  /** how this summary was produced — 'extractive' when the note is non-Latin */
+  kind: 'ai' | 'extractive' | null;
   error: string | null;
   run(): Promise<void>;
   reset(): void;
@@ -32,7 +32,7 @@ export function useNoteSummarizer(pages: NotePage[]): UseNoteSummarizer {
   const [ocrProgress, setOcrProgress] = useState<{ done: number; total: number } | null>(null);
   const [modelProgress, setModelProgress] = useState<ModelLoadProgress | null>(null);
   const [summary, setSummary] = useState('');
-  const [sourceLatin, setSourceLatin] = useState(1);
+  const [kind, setKind] = useState<'ai' | 'extractive' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const pagesRef = useRef(pages);
   pagesRef.current = pages;
@@ -50,6 +50,7 @@ export function useNoteSummarizer(pages: NotePage[]): UseNoteSummarizer {
     const current = pagesRef.current;
     setError(null);
     setSummary('');
+    setKind(null);
     try {
       // 1. OCR pass — pages whose cache is rev-stale get rasterized +
       //    recognized (serialized, cached back without bumping rev)
@@ -93,9 +94,24 @@ export function useNoteSummarizer(pages: NotePage[]): UseNoteSummarizer {
         }
         return;
       }
-      setSourceLatin(latinShare(collected.joined));
 
-      // 3. Model (lazy import keeps transformers off the notes page bundle)
+      // 3. Extractive routing: mostly non-Latin notes (the English-trained
+      //    model can't read them) and short notes (below the model's quality
+      //    floor it outputs paraphrase noise — measured, see
+      //    SUMMARY_AI_MIN_CHARS) get instant key lines instead, no download.
+      //    Language check uses the UNLABELED text: 'Page N:' labels are
+      //    Latin and must never tip a Burmese note across the threshold.
+      if (latinShare(collected.unlabeled) < 0.3 || collected.unlabeled.length < SUMMARY_AI_MIN_CHARS) {
+        setStatus('summarizing');
+        const text = extractiveSummary(collected.joined);
+        if (!alive()) return;
+        setSummary(text);
+        setKind('extractive');
+        setStatus('done');
+        return;
+      }
+
+      // 4. AI model (lazy import keeps transformers off the notes page bundle)
       setStatus('model');
       const { getSummarizer, runSummary } = await import('@/lib/notes/summarizeModel');
       if (!alive()) return;
@@ -104,11 +120,12 @@ export function useNoteSummarizer(pages: NotePage[]): UseNoteSummarizer {
       });
       if (!alive()) return;
 
-      // 4. Summarize (chunk → per-chunk → reduce)
+      // 5. Summarize (chunk → per-chunk → reduce)
       setStatus('summarizing');
       const text = await runSummary(pipe, collected.joined);
       if (!alive()) return;
       setSummary(text);
+      setKind('ai');
       setStatus('done');
     } catch (err) {
       if (alive()) {
@@ -127,10 +144,11 @@ export function useNoteSummarizer(pages: NotePage[]): UseNoteSummarizer {
     runIdRef.current++; // invalidate any in-flight run
     setSummary('');
     setError(null);
+    setKind(null);
     setStatus('idle');
     setOcrProgress(null);
     setModelProgress(null);
   }, []);
 
-  return { status, ocrProgress, modelProgress, summary, sourceLatin, error, run, reset };
+  return { status, ocrProgress, modelProgress, summary, kind, error, run, reset };
 }

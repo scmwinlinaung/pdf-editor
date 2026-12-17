@@ -10,7 +10,7 @@ import {
   type ProgressCallback,
   type SummarizationPipeline,
 } from '@huggingface/transformers';
-import { reduceSummaries, splitForSummary } from './summarizeText';
+import { reduceSummaries, splitForSummary, tidySummary } from './summarizeText';
 
 const MODEL_ID = 'Xenova/distilbart-cnn-6-6';
 
@@ -20,6 +20,16 @@ export interface ModelLoadProgress {
   /** 0…1 across every byte that still has to arrive. */
   frac: number;
   label: string;
+  /** bytes arrived so far, summed across all model files */
+  loadedBytes: number;
+  /** total bytes across all model files (0 until the first event) */
+  totalBytes: number;
+  /**
+   * 'downloading' while bytes arrive; 'preparing' once every byte is here —
+   * ONNX session init still has to build the compute graph, which fires no
+   * events and can take a while on wasm, so the UI must show it distinctly.
+   */
+  phase: 'downloading' | 'preparing';
 }
 
 /**
@@ -40,18 +50,34 @@ export function getSummarizer(onProgress?: (p: ModelLoadProgress) => void): Prom
       wasm.proxy = true; // session init + inference off the main thread
     }
     const received = new Map<string, { loaded: number; total: number }>();
+    // latched: once every initiated byte has arrived we never flip back —
+    // transformers.js re-emits 'initiate'/'progress' for already-cached files
+    // on repeat loads, which must not resurrect a fake download bar
+    let preparing = false;
     const progress_callback: ProgressCallback = (data) => {
       if (data.status === 'progress' && typeof data.total === 'number') {
         received.set(data.file, { loaded: data.loaded, total: data.total });
+      }
+      // emit only once real byte tracking exists — on a cached load
+      // transformers.js fires lone 'done' events with no sizes, and a
+      // 0/0 "downloading" flash would be wrong (nothing is downloaded)
+      if ((data.status === 'progress' || data.status === 'done') && received.size > 0) {
         let loaded = 0;
         let total = 0;
         for (const f of received.values()) {
           loaded += f.loaded;
           total += f.total;
         }
-        onProgress?.({ frac: Math.min(loaded / Math.max(total, 1), 1), label: 'Downloading summary model — one time, then cached in your browser' });
-      } else if (data.status === 'done' || data.status === 'initiate') {
-        onProgress?.({ frac: 1, label: 'Preparing summary engine…' });
+        if (!preparing && total > 0 && loaded >= total) preparing = true;
+        onProgress?.({
+          frac: Math.min(loaded / Math.max(total, 1), 1),
+          label: preparing
+            ? 'Loading the engine on your device…'
+            : 'Downloading summary model — one time, then cached in your browser',
+          loadedBytes: loaded,
+          totalBytes: total,
+          phase: preparing ? 'preparing' : 'downloading',
+        });
       }
     };
     // (cast: the pipeline overload union is too complex for TS — TS2590)
@@ -71,11 +97,10 @@ export function getSummarizer(onProgress?: (p: ModelLoadProgress) => void): Prom
 
 async function summarizeChunk(pipe: SummarizationPipeline, chunk: string): Promise<string> {
   // (cast: generate kwargs aren't in the pipeline overload union)
-  const call = pipe as unknown as (
-    text: string,
-    opts: { max_new_tokens: number; min_new_tokens: number },
-  ) => Promise<{ summary_text: string }[] | { summary_text: string }>;
-  const output = await call(chunk, { max_new_tokens: 200, min_new_tokens: 40 });
+  const call = pipe as unknown as (text: string, opts?: Record<string, never>) => Promise<{ summary_text: string }[] | { summary_text: string }>;
+  // no kwargs — the model's tuned generation config (beams 4, no-repeat
+  // 3-grams, max 142) measurably beats forced lengths on note-length input
+  const output = await call(chunk);
   const first = Array.isArray(output) ? output[0] : output;
   return (first?.summary_text ?? '').trim();
 }
@@ -83,20 +108,21 @@ async function summarizeChunk(pipe: SummarizationPipeline, chunk: string): Promi
 /**
  * Summarize notebook text: chunk to the model's input window, summarize each,
  * then a single reduce pass over the joined chunk summaries when they still
- * overflow the window.
+ * overflow the window. Every model output passes through tidySummary —
+ * sentence-tail repair and near-duplicate removal.
  */
 export async function runSummary(pipe: SummarizationPipeline, text: string): Promise<string> {
   const chunks = splitForSummary(text);
   if (chunks.length === 0) return '';
   const parts: string[] = [];
   for (const chunk of chunks) {
-    parts.push(await summarizeChunk(pipe, chunk));
+    parts.push(tidySummary(await summarizeChunk(pipe, chunk)));
   }
   const reduced = reduceSummaries(parts);
-  if (reduced.length <= 1) return reduced[0] ?? '';
+  if (reduced.length <= 1) return tidySummary(reduced[0] ?? '');
   const finals: string[] = [];
   for (const chunk of reduced) {
-    finals.push(await summarizeChunk(pipe, chunk));
+    finals.push(tidySummary(await summarizeChunk(pipe, chunk)));
   }
-  return finals.join('\n\n');
+  return tidySummary(finals.join(' '));
 }

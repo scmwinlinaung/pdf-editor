@@ -1043,6 +1043,19 @@ if (!process.env.SKIP_TTS_E2E) {
   await page.getByText('Nothing to summarize yet').waitFor({ timeout: 30000 });
   check('notes summary: empty note → friendly error', true);
 
+  // Burmese note → extractive fallback (no model download) — key lines, instantly
+  const box = await canvasBox(page);
+  await page.getByRole('button', { name: 'Text', exact: true }).click();
+  await page.mouse.click(box.x + box.width * 0.15, box.y + 150);
+  const textarea = page.locator('textarea');
+  await textarea.waitFor({ timeout: 5000 });
+  await textarea.fill('ဒီနေ့ စာအုပ်ဆိုင်သွားတယ်။ ကဗျာစာအုပ် တစ်အုပ်ဝယ်တယ်။ ညစာမှာ မုန့်ဟင်းခါးစားတယ်။ မနက်ဖြန် အလုပ်တက်မယ်။');
+  await page.getByLabel('Note name').click(); // blur commits
+  await page.waitForTimeout(400);
+  await page.getByRole('button', { name: 'Summarize', exact: true }).click();
+  await page.getByText('Key lines', { exact: true }).waitFor({ timeout: 60000 }); // OCR of 1 page, then instant extract
+  check('notes summary: Burmese note → extractive key lines (no model)', true);
+
   await page.getByRole('button', { name: 'Close summary' }).click();
   const closed = await page
     .getByRole('button', { name: 'Summarize', exact: true })
@@ -1050,6 +1063,29 @@ if (!process.env.SKIP_TTS_E2E) {
     .then(() => true)
     .catch(() => false);
   check('notes summary: panel closes', closed);
+  await page.close();
+}
+
+// --- Test 22b2-summary-short: notes — short ENGLISH note routes to extractive
+// (below SUMMARY_AI_MIN_CHARS the model's output degrades; no download should happen)
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/notes/`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'New note' }).first().click();
+  await page.locator('canvas').first().waitFor({ timeout: 15000 });
+  await page.waitForTimeout(600);
+  const box = await canvasBox(page);
+  await page.getByRole('button', { name: 'Text', exact: true }).click();
+  await page.mouse.click(box.x + box.width * 0.15, box.y + 150);
+  const textarea = page.locator('textarea');
+  await textarea.waitFor({ timeout: 5000 });
+  await textarea.fill('Team sync at 10. Ship the beta on Friday. Sarah owns analytics. Rent the staging servers for one week.');
+  await page.getByLabel('Note name').click();
+  await page.waitForTimeout(400);
+  await page.getByRole('button', { name: 'Summarize note' }).click();
+  await page.getByRole('button', { name: 'Summarize', exact: true }).click();
+  await page.getByText('Key lines', { exact: true }).waitFor({ timeout: 60000 });
+  check('notes summary: short English note → extractive key lines (no model)', true);
   await page.close();
 }
 

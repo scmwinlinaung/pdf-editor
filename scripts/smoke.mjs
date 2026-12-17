@@ -1347,6 +1347,7 @@ const voice = await import('../src/lib/voice/commands.ts');
   const collected = sum.collectNoteText([p1, p2, empty]);
   check('collectNoteText labels pages in join', collected.joined === 'Page 1: alpha\n\nPage 2: beta', JSON.stringify(collected));
   check('collectNoteText single page unlabeled', sum.collectNoteText([p1]).joined === 'alpha');
+  check('collectNoteText unlabeled skips labels', collected.unlabeled === 'alpha\n\nbeta');
 
   const shortChunks = sum.splitForSummary('hello world');
   check('splitForSummary keeps short text whole', shortChunks.length === 1 && shortChunks[0] === 'hello world');
@@ -1369,6 +1370,25 @@ const voice = await import('../src/lib/voice/commands.ts');
   check('latinShare pure myanmar = 0', sum.latinShare('မင်္ဂလာပါ') === 0);
   check('latinShare mixed = 0.75', Math.abs(sum.latinShare('abc你') - 0.75) < 0.01);
   check('latinShare no letters = 0', sum.latinShare('123 !!!') === 0);
+
+  check('formatBytes MB/KB/zero', sum.formatBytes(134217728) === '128 MB' && sum.formatBytes(3200000) === '3.1 MB' && sum.formatBytes(456318) === '446 KB' && sum.formatBytes(0) === '0 MB');
+  check('formatEta seconds/minutes/none', sum.formatEta(7) === '~7 s left' && sum.formatEta(45) === '~45 s left' && sum.formatEta(150) === '~3 min left' && sum.formatEta(3) === '' && sum.formatEta(59) === '~59 s left');
+
+  const myanmar = 'ဒီနေ့ စာအုပ်ဆိုင်သွားတယ်။ ကဗျာစာအုပ် တစ်အုပ်ဝယ်တယ်။ ညစာမှာ မုန့်ဟင်းခါးစားတယ်။ မနက်ဖြန် အလုပ်တက်မယ်။';
+  check('extractiveSummary keeps ≤max whole (punctuation intact)', sum.extractiveSummary(myanmar, 5).includes('ကဗျာစာအုပ် တစ်အုပ်ဝယ်တယ်။'), sum.extractiveSummary(myanmar, 5));
+  const longMyanmar = Array.from({ length: 12 }, (_, i) => `ဒီအပိုဒ်မှာ ${i + 1} ခုနှုန်းထော်လာသည့် အချက်အလက်များ စုံစမ်းသုံးသပ်တွေ့ရှိခဲ့သည်။`).join(' ');
+  const picked = sum.extractiveSummary(longMyanmar, 4);
+  check('extractiveSummary picks top-k in order', picked.split('\n\n').length === 4, picked);
+  const latinMixed = 'One two three four five six seven eight. Nine ten eleven twelve thirteen. Third sentence here now. Fourth sentence ends. Fifth. Sixth.';
+  check('extractiveSummary works on Latin, drops tiny', sum.extractiveSummary(latinMixed, 2).split('\n\n').length === 2 && !sum.extractiveSummary(latinMixed, 2).includes('Fifth'));
+  check('extractiveSummary empty → ""', sum.extractiveSummary('   ') === '');
+
+  check('tidySummary drops near-duplicate tail', sum.tidySummary('The budget for extra staging servers was approved. The release is targeted for the end of the month. The Budget for extra stage servers was approval.') === 'The budget for extra staging servers was approved. The release is targeted for the end of the month.', sum.tidySummary('The budget for extra staging servers was approved. The release is targeted for the end of the month. The Budget for extra stage servers was approval.'));
+  check('tidySummary cuts garbled repeat fragment', sum.tidySummary('The team agreed to delay the office move until Q3. Sarah will own the vendor comparison. The meetings') === 'The team agreed to delay the office move until Q3. Sarah will own the vendor comparison.');
+  check('tidySummary keeps clean text', sum.tidySummary('Clean sentence one. Clean sentence two.') === 'Clean sentence one. Clean sentence two.');
+  check('tidySummary keeps Burmese', sum.tidySummary('ဒီနေ့ စာအုပ်ဆိုင်သွားတယ်။ ကဗျာစာအုပ် ဝယ်တယ်။').includes('ကဗျာစာအုပ် ဝယ်တယ်။'));
+  check('tidySummary empty → ""', sum.tidySummary('   ') === '');
+  check('AI threshold constant pinned', sum.SUMMARY_AI_MIN_CHARS === 1000);
 }
 
 
