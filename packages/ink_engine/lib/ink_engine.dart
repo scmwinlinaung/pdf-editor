@@ -14,6 +14,7 @@ export 'src/hit_test.dart';
 export 'src/json_codec.dart';
 export 'src/memory_store.dart';
 export 'src/model.dart';
+export 'src/palm_rejection.dart';
 export 'src/predict.dart';
 export 'src/ruler.dart';
 export 'src/shapes.dart';

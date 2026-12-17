@@ -1,3 +1,11 @@
+## 0.1.5
+
+- Palm rejection decision helpers — `notePenActivity`, `palmRejectsTouch`,
+  `resetPenActivity`, `palmRejectWindowMs`. Session-global pen state: call
+  `notePenActivity` from stylus pointer events (contact or hover), reject
+  touches while the window is alive so a resting palm never draws. Mirrors
+  the web engine's rule exactly.
+
 ## 0.1.4
 
 - JSON encoders — `encodeNotebook`, `encodePage`, `encodeAsset`, `encodeSyncMeta`,

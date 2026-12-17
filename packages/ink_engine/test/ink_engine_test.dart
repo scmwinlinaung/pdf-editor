@@ -589,4 +589,32 @@ void main() {
       expect(await store.getNotebook(nb.id), isNull);
     });
   });
+
+  group('palm rejection', () {
+    setUp(resetPenActivity);
+    tearDown(resetPenActivity);
+
+    test('finger-only session (no pen seen) draws normally', () {
+      expect(palmRejectsTouch(1000), isFalse);
+    });
+
+    test('pen seen → touch rejected within the window, recovers after', () {
+      notePenActivity(1000);
+      expect(palmRejectsTouch(1000 + palmRejectWindowMs - 1), isTrue);
+      expect(palmRejectsTouch(1000 + palmRejectWindowMs), isFalse);
+    });
+
+    test('hover refreshes the window (mid-writing pause)', () {
+      notePenActivity(1000);
+      notePenActivity(5000); // pen still in hand, hovering
+      expect(palmRejectsTouch(5000 + 2000), isTrue);
+      expect(palmRejectsTouch(5000 + palmRejectWindowMs), isFalse);
+    });
+
+    test('reset returns to finger drawing immediately', () {
+      notePenActivity(1000);
+      resetPenActivity();
+      expect(palmRejectsTouch(1000), isFalse);
+    });
+  });
 }

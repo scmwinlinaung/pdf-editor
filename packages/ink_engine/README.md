@@ -21,6 +21,10 @@ interop, server).
   straightening.
 - **Trajectory prediction** (`predict`): damped linear extrapolation to cut
   perceived stylus latency.
+- **Palm rejection** (`palm_rejection`): session-global stylus tracking —
+  feed it every stylus event (contact or hover) and reject touches while
+  the window is alive, so a resting palm never draws. Identical rule to
+  the web engine; survives page and note switches.
 - **Note document model** (`model`): notebooks / pages / strokes / texts /
   shapes in page fractions, with tolerant migration from raw decoded JSON.
 - **JSON encoding** (`json_codec`): `encodeNotebook` / `encodePage` /
