@@ -32,6 +32,9 @@ yarn-error.log*
 .env*.local
 .env
 
+# downloaded OAuth client configs (contain the client secret)
+client_secret_*.json
+
 # vercel
 .vercel
 

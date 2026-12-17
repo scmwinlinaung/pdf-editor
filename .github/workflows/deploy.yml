@@ -44,9 +44,11 @@ jobs:
           NEXT_PUBLIC_GOOGLE_CLIENT_ID: 1075560366032-efp01vdq996sdjaurq6p1a416ob7ihm1.apps.googleusercontent.com
           # Google OAuth client SECRET — required by Google's token endpoint
           # for Web-application clients (even with PKCE); this serverless site
-          # ships it in the public bundle by design. Paste the "Client secret"
-          # value from the OAuth client page in Google Cloud Console.
-          NEXT_PUBLIC_GOOGLE_CLIENT_SECRET: ""
+          # ships it in the public bundle by design (it only authenticates the
+          # app — user data is guarded by consent + drive.file scope). Set it
+          # as a repository secret (Settings → Secrets and variables →
+          # Actions) with the value from the OAuth client page.
+          NEXT_PUBLIC_GOOGLE_CLIENT_SECRET: ${{ secrets.NEXT_PUBLIC_GOOGLE_CLIENT_SECRET }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: out
