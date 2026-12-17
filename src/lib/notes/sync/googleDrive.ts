@@ -1,15 +1,25 @@
-// Google Drive backup provider — 100% client-side. GIS token client
-// (least-privilege drive.file scope: only files this app created are
-// visible), access token in memory only, visible `pdfeditor-notes/` folder
-// in the user's Drive. Files stay accessible to the app on any device
-// signed into the same Google account — that's what makes cross-device
-// restore work without a server.
+// Google Drive backup provider — 100% client-side. OAuth authorization-code
+// flow with PKCE (least-privilege drive.file scope: only files this app
+// created are visible), refresh token in localStorage, access token in
+// memory, visible `pdfeditor-notes/` folder in the user's Drive. Files stay
+// accessible to the app on any device signed into the same Google account —
+// that's what makes cross-device restore work without a server.
+//
+// Why a refresh token is stored: Google's token popup needs a user gesture,
+// so a returning visit could never mint a token by itself — the user had to
+// click Connect every visit. A refresh token turns reconnecting into a
+// plain fetch (no popup, no gesture): page load, background sweeps, and
+// mid-session expiry all self-heal silently. It only grants drive.file, and
+// Disconnect removes it and revokes it server-side.
 
 import { saveBlob } from '@/lib/download';
 import type { ParsedBackup } from '../backup';
 
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const FOLDER_NAME = 'pdfeditor-notes';
+const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
+const TOKEN_URL = 'https://oauth2.googleapis.com/token';
+const REVOKE_URL = 'https://oauth2.googleapis.com/revoke';
 
 // static member access only — computed lookups silently defeat Next env
 // inlining (see AdSlot.tsx for the documented incident)
@@ -19,42 +29,34 @@ export function hasDriveClientId(): boolean {
   return typeof CLIENT_ID === 'string' && CLIENT_ID.length > 0;
 }
 
-// --- GIS gateway ------------------------------------------------------------
+// --- OAuth tokens -----------------------------------------------------------
 
-interface GoogleTokenClient {
-  requestAccessToken(options?: { prompt?: string }): void;
-  callback: (response: { access_token?: string; error?: string }) => void;
+interface TokenResponse {
+  access_token?: string;
+  refresh_token?: string;
+  error?: string;
+  error_description?: string;
 }
 
-interface GoogleGlobal {
-  google?: {
-    accounts?: {
-      oauth2?: {
-        initTokenClient(config: {
-          client_id: string;
-          scope: string;
-          callback: (response: { access_token?: string; error?: string }) => void;
-        }): GoogleTokenClient;
-      };
-    };
-  };
-}
-
-let gisPromise: Promise<GoogleGlobal> | null = null;
-let tokenClient: GoogleTokenClient | null = null;
 let accessToken: string | null = null;
 
-// The token itself is memory-only (never stored), but the FACT that the user
-// connected is a localStorage preference: it lets the next visit attempt a
-// SILENT Google reconnect (no popup — GIS remembers the grant). Explicit
-// Disconnect clears it. Nothing Google-side happens on a visit unless the
-// user deliberately connected before.
-const PREF_KEY = 'pdfeditor-drive-enabled';
+// The one stored secret: a drive.file-scoped refresh token. Its presence
+// doubles as the "connected before" preference — the next visit silently
+// swaps it for a fresh access token. Explicit Disconnect removes + revokes.
+const REFRESH_KEY = 'pdfeditor-drive-refresh';
 
-function setEnabledPref(on: boolean): void {
+function storedRefresh(): string | null {
   try {
-    if (on) localStorage.setItem(PREF_KEY, '1');
-    else localStorage.removeItem(PREF_KEY);
+    return localStorage.getItem(REFRESH_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function storeRefresh(token: string | null): void {
+  try {
+    if (token) localStorage.setItem(REFRESH_KEY, token);
+    else localStorage.removeItem(REFRESH_KEY);
   } catch {
     // storage unavailable — connection still works for this visit
   }
@@ -62,92 +64,129 @@ function setEnabledPref(on: boolean): void {
 
 /** did the user connect on a previous visit (and not disconnect)? */
 export function driveWasEnabled(): boolean {
-  try {
-    return localStorage.getItem(PREF_KEY) === '1';
-  } catch {
-    return false;
-  }
+  return storedRefresh() !== null;
 }
 
-function loadGis(): Promise<GoogleGlobal> {
-  gisPromise ??= new Promise((resolve, reject) => {
-    const w = window as unknown as GoogleGlobal;
-    if (w.google?.accounts?.oauth2) {
-      resolve(w);
-      return;
-    }
-    const script = document.createElement('script');
-    script.src = 'https://accounts.google.com/gsi/client';
-    script.async = true;
-    script.onload = () => resolve(window as unknown as GoogleGlobal);
-    script.onerror = () => reject(new Error('Could not load Google sign-in.'));
-    document.head.appendChild(script);
+function base64url(bytes: Uint8Array): string {
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function tokenRequest(body: URLSearchParams): Promise<{ accessToken: string; refreshToken?: string }> {
+  const res = await fetch(TOKEN_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body,
   });
-  return gisPromise;
+  const data = (await res.json().catch(() => ({}))) as TokenResponse;
+  if (!res.ok || !data.access_token) {
+    throw new Error(data.error_description ?? data.error ?? `Google token request failed (${res.status}).`);
+  }
+  return { accessToken: data.access_token, refreshToken: data.refresh_token };
 }
 
-/** Connect — MUST run inside a user-gesture handler (popup). */
+// single-flight — parallel 401s inside one sweep share a single refresh call
+let refreshing: Promise<boolean> | null = null;
+
+/** Exchange the stored refresh token for a fresh access token — a plain
+ * fetch: no popup, no user gesture. This is what makes revisits and
+ * mid-session expiry reconnect with zero interaction. An invalid_grant
+ * (user revoked the app in Google settings, or six months unused) clears
+ * the stored token so the next visit behaves like a fresh connect. */
+function refreshAccessToken(): Promise<boolean> {
+  refreshing ??= (async () => {
+    const refresh = storedRefresh();
+    if (!hasDriveClientId() || !refresh) return false;
+    try {
+      const tokens = await tokenRequest(
+        new URLSearchParams({ client_id: CLIENT_ID as string, refresh_token: refresh, grant_type: 'refresh_token' }),
+      );
+      accessToken = tokens.accessToken;
+      return true;
+    } catch (err) {
+      if (err instanceof Error && /invalid_grant/.test(err.message)) storeRefresh(null);
+      return false;
+    }
+  })().finally(() => {
+    refreshing = null;
+  });
+  return refreshing;
+}
+
+/** Connect — MUST run inside a user-gesture handler (popup). Google
+ * redirects the popup back to /notes/?code=…, where the same app mounts,
+ * hands the code back via postMessage, and closes itself; this tab then
+ * exchanges the code (with the PKCE verifier) for an access + refresh
+ * token pair. The redirect URI must be registered in the Google Cloud
+ * OAuth client as `<origin>/notes/`. */
 export async function driveConnect(): Promise<void> {
   if (!hasDriveClientId()) throw new Error('Google Drive backup is not configured.');
-  const gapi = await loadGis();
-  const oauth2 = gapi.google?.accounts?.oauth2;
-  if (!oauth2) throw new Error('Could not load Google sign-in.');
-  tokenClient = oauth2.initTokenClient({
+  if (typeof window === 'undefined' || typeof btoa === 'undefined') throw new Error('Google Drive backup needs a browser.');
+  const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
+  const challenge = base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
+  const state = base64url(crypto.getRandomValues(new Uint8Array(16)));
+  const redirectUri = `${window.location.origin}/notes/`;
+  const auth = new URL(AUTH_URL);
+  auth.search = new URLSearchParams({
     client_id: CLIENT_ID as string,
+    redirect_uri: redirectUri,
+    response_type: 'code',
     scope: SCOPE,
-    callback: () => {}, // replaced per-request below
-  });
-  await new Promise<void>((resolve, reject) => {
-    tokenClient!.callback = (response) => {
-      if (response.access_token) {
-        accessToken = response.access_token;
-        setEnabledPref(true);
-        resolve();
-      } else {
-        reject(new Error(response.error ?? 'Google sign-in failed.'));
-      }
+    access_type: 'offline', // refresh token, please
+    prompt: 'consent', // …guaranteed, on every connect
+    code_challenge: challenge,
+    code_challenge_method: 'S256',
+    state,
+  }).toString();
+  const popup = window.open(auth.toString(), 'pdfeditor-drive-auth', 'width=480,height=640');
+  if (!popup) throw new Error('Popup blocked — allow popups for this site, then connect again.');
+  const code = await new Promise<string>((resolve, reject) => {
+    const cleanup = () => {
+      window.removeEventListener('message', onMessage);
+      clearInterval(poll);
     };
-    tokenClient!.requestAccessToken({ prompt: '' });
+    function onMessage(e: MessageEvent) {
+      const d = e.data as { source?: string; code?: string; state?: string; error?: string } | null;
+      if (e.origin !== window.location.origin || d?.source !== 'pdfeditor-drive-auth') return;
+      cleanup();
+      if (d.error) {
+        reject(new Error(d.error === 'access_denied' ? 'Google sign-in was cancelled.' : `Google sign-in failed: ${d.error}`));
+      } else if (d.state !== state) {
+        reject(new Error('Sign-in state mismatch — please try again.'));
+      } else {
+        resolve(d.code as string);
+      }
+    }
+    const poll = setInterval(() => {
+      if (popup.closed) {
+        cleanup();
+        reject(new Error('Sign-in window closed before finishing.'));
+      }
+    }, 500);
+    window.addEventListener('message', onMessage);
   });
+  const tokens = await tokenRequest(
+    new URLSearchParams({
+      client_id: CLIENT_ID as string,
+      code,
+      grant_type: 'authorization_code',
+      redirect_uri: redirectUri,
+      code_verifier: verifier,
+    }),
+  );
+  accessToken = tokens.accessToken;
+  if (tokens.refreshToken) storeRefresh(tokens.refreshToken);
 }
 
-/**
- * Silent reconnect for returning visitors: same flow as driveConnect but
- * with `prompt: ''` and an existing grant GIS returns a token without any
- * consent screen. Two realities shape the contract: (1) called from page
- * load there is no user gesture, so the browser may block GIS's popup —
- * that resolves false and the caller should retry on the first click (the
- * gesture-fallback in NotesClient); (2) a hung GIS must not leave the
- * caller waiting — hence the 10 s timeout. Never shows a consent UI.
- */
+/** Silent reconnect for returning visitors: swap the stored refresh token
+ * for a fresh access token with a gesture-free fetch — no popup, works
+ * from page load. False when nothing is stored, the grant was revoked, or
+ * the network failed; the caller then falls back to the interactive
+ * connect. */
 export async function driveTrySilentConnect(): Promise<boolean> {
-  if (!hasDriveClientId() || !driveWasEnabled()) return false;
-  try {
-    const gapi = await loadGis();
-    const oauth2 = gapi.google?.accounts?.oauth2;
-    if (!oauth2) return false;
-    tokenClient = oauth2.initTokenClient({
-      client_id: CLIENT_ID as string,
-      scope: SCOPE,
-      callback: () => {},
-    });
-    await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('silent connect timed out')), 10_000);
-      tokenClient!.callback = (response) => {
-        clearTimeout(timer);
-        if (response.access_token) {
-          accessToken = response.access_token;
-          resolve();
-        } else {
-          reject(new Error(response.error ?? 'silent connect failed'));
-        }
-      };
-      tokenClient!.requestAccessToken({ prompt: '' });
-    });
-    return true;
-  } catch {
-    return false;
-  }
+  if (!driveWasEnabled()) return false;
+  return refreshAccessToken();
 }
 
 export function driveIsConnected(): boolean {
@@ -155,20 +194,30 @@ export function driveIsConnected(): boolean {
 }
 
 export function driveDisconnect(): void {
+  const refresh = storedRefresh();
   accessToken = null;
-  setEnabledPref(false); // explicit off — no silent reconnect next visit
+  storeRefresh(null); // explicit off — no silent reconnect next visit
+  if (refresh) {
+    // revoke server-side, best-effort — being offline must not block the UI
+    void fetch(REVOKE_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ token: refresh }),
+    }).catch(() => {});
+  }
 }
 
-async function api(url: string, init?: RequestInit): Promise<Response> {
+async function api(url: string, init?: RequestInit, retried = false): Promise<Response> {
   if (!accessToken) throw new Error('Not connected to Google Drive.');
   const res = await fetch(url, {
     ...init,
     headers: { ...(init?.headers ?? {}), Authorization: `Bearer ${accessToken}` },
   });
   if (res.status === 401) {
+    // access tokens live ~1 h — a sweep hitting the expiry self-heals with
+    // the stored refresh token (plain fetch, no gesture) and retries once
     accessToken = null;
-    // Google tokens live ~1 h — let the UI re-arm its first-click
-    // reconnect instead of leaving background backups silently dead
+    if (!retried && (await refreshAccessToken())) return api(url, init, true);
     try {
       window.dispatchEvent(new CustomEvent('notes-drive-expired'));
     } catch {

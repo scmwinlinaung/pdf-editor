@@ -28,16 +28,29 @@ export function NotesClient() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
+  // Google redirects the connect popup back to /notes/?code=… — this same
+  // app mounts inside the popup, so hand the code to the opener tab (which
+  // is waiting inside driveConnect) and close ourselves immediately.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get('code');
+    const error = params.get('error');
+    if (!code && !error) return;
+    window.history.replaceState(null, '', window.location.pathname);
+    window.opener?.postMessage(
+      { source: 'pdfeditor-drive-auth', code, error, state: params.get('state') },
+      window.location.origin,
+    );
+    window.close();
+  }, []);
+
   // Drive lifecycle for this visit: resume the session silently when the
   // user connected before, then keep every note backed up in the background.
-  // The token is memory-only and Google expires it after ~1 h, so a session
-  // may need a fresh token at page load OR mid-visit (the sweep's 401
-  // fires 'notes-drive-expired'). GIS's popup needs a user gesture, which
-  // neither page load nor a timer has: try the gesture-less flow first
-  // (works in some browser states), and when the popup is blocked, finish
-  // the reconnect on the FIRST click — inside a click handler the popup is
-  // allowed and, with the grant already remembered, flashes open and
-  // closed with no consent screen.
+  // Reconnecting is a refresh-token fetch — no popup, no gesture — so page
+  // load and mid-visit token expiry (the sweep's 401 fires
+  // 'notes-drive-expired') both self-heal invisibly. When the refresh token
+  // is missing or dead (revoked in Google settings, storage cleared), the
+  // panel shows Connect again and the interactive connect restores it.
   useEffect(() => {
     let cancelled = false;
     let busy = false;
@@ -57,19 +70,19 @@ export function NotesClient() {
         busy = false;
       }
     };
+    const onExpired = () => {
+      void attempt().then((ok) => {
+        if (!ok && !cancelled) {
+          announceAutoSync('Drive session ended — tap Connect Google Drive to resume backups.', false);
+        }
+      });
+    };
+    // silent retry on the first interaction — covers an offline page load
+    // (the refresh fetch itself needs no gesture, unlike the old popup)
     const kick = () => {
       window.removeEventListener('pointerdown', kick);
       window.removeEventListener('keydown', kick);
       void attempt();
-    };
-    const armGestureFallback = () => {
-      window.addEventListener('pointerdown', kick);
-      window.addEventListener('keydown', kick);
-    };
-    const onExpired = () => {
-      void attempt().then((ok) => {
-        if (!ok) armGestureFallback();
-      });
     };
     void (async () => {
       if (driveIsConnected()) {
@@ -77,8 +90,11 @@ export function NotesClient() {
         return;
       }
       const ok = await attempt();
-      if (cancelled) return;
-      if (!ok) armGestureFallback();
+      if (!ok && !cancelled) {
+        window.addEventListener('pointerdown', kick);
+        window.addEventListener('keydown', kick);
+        announceAutoSync('Google Drive reconnect failed — will retry on your next tap. Connect to re-authorize.', false);
+      }
     })();
     window.addEventListener('notes-drive-expired', onExpired);
     return () => {

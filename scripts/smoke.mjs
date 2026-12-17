@@ -1447,54 +1447,111 @@ const voice = await import('../src/lib/voice/commands.ts');
 }
 
 
-// 10. Drive connect — GIS lives at window.google.accounts.oauth2 (regression:
-// the code once read window.accounts and crashed with "reading 'oauth2'")
+// 10. Drive connect — refresh-token flow: silent reconnect is ONE fetch
+// (no popup, no gesture), so revisits never need a Connect click. The
+// stored refresh token doubles as the "connected before" preference.
 process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID = 'smoke-test-client-id';
-const { driveConnect, driveIsConnected, driveDisconnect } = await import('../src/lib/notes/sync/googleDrive.ts');
-globalThis.window = {};
-globalThis.document = {
-  createElement: () => ({}),
-  // simulate the GIS script "loading" without ever defining window.google
-  head: { appendChild: (s) => setTimeout(() => s.onload(), 0) },
+const gd = await import('../src/lib/notes/sync/googleDrive.ts');
+const { driveConnect, driveTrySilentConnect, driveIsConnected, driveDisconnect, driveWasEnabled } = gd;
+// minimal browser shims — Node 22 provides global crypto/btoa/URL
+const mem = new Map();
+globalThis.localStorage = {
+  getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+  setItem: (k, v) => mem.set(k, String(v)),
+  removeItem: (k) => mem.delete(k),
 };
-const blocked = await driveConnect().catch((e) => e);
-check('drive connect w/o GIS oauth2 → friendly error', blocked instanceof Error && blocked.message === 'Could not load Google sign-in.', blocked.message);
-// GIS global appears (script loaded) → connect succeeds
-globalThis.window.google = {
-  accounts: {
-    oauth2: {
-      initTokenClient: (cfg) => {
-        const client = { callback: cfg.callback };
-        client.requestAccessToken = () => client.callback({ access_token: 'tok' });
-        return client;
-      },
-    },
-  },
+globalThis.window = {
+  location: { origin: 'https://pdfeditor.asia' },
+  open: () => null, // popup blocked
+  addEventListener() {},
+  removeEventListener() {},
 };
-await driveConnect();
-check('drive connect with GIS → connected', driveIsConnected());
-driveDisconnect();
-check('drive disconnect clears token', !driveIsConnected());
+check('silent connect w/o stored refresh → false', !(await driveTrySilentConnect()));
+check('no stored refresh → disconnected + not "was enabled"', !driveIsConnected() && !driveWasEnabled());
+{
+  const err = await driveConnect().catch((e) => e);
+  check('drive connect with popup blocked → friendly error', err instanceof Error && err.message.includes('Popup blocked'), err?.message);
+}
+const realFetch = globalThis.fetch;
+let tokenCalls = 0;
+const stubTokenOk = () => {
+  tokenCalls++;
+  return { ok: true, status: 200, json: async () => ({ access_token: `silent-tok-${tokenCalls}` }) };
+};
+globalThis.fetch = async (url, init) => {
+  const u = String(url);
+  if (u.includes('oauth2.googleapis.com/token')) {
+    const body = String(init?.body ?? '');
+    if (!body.includes('grant_type=refresh_token')) return { ok: false, status: 400, json: async () => ({ error: 'unsupported_grant_type' }) };
+    return stubTokenOk();
+  }
+  return realFetch(url, init);
+};
+mem.set('pdfeditor-drive-refresh', 'refresh-1');
+check('silent connect with stored refresh → true', await driveTrySilentConnect());
+check('silent connect → connected', driveIsConnected());
+// revoked grant (invalid_grant) clears the stored token — next visit is a
+// normal connect, not an endless silent failure
+globalThis.fetch = async () => ({ ok: false, status: 400, json: async () => ({ error: 'invalid_grant' }) });
+check('silent connect after revoke → false', !(await driveTrySilentConnect()));
+check('revoked grant → stored refresh cleared', !driveWasEnabled());
+// 401 mid-session self-heals: sweep hits expiry → silent refresh → retry
+mem.set('pdfeditor-drive-refresh', 'refresh-1');
+globalThis.__drive401seen = false;
+globalThis.fetch = async (url) => {
+  const u = String(url);
+  if (u.includes('oauth2.googleapis.com/token')) return { ok: true, status: 200, json: async () => ({ access_token: 'tok2' }) };
+  if (!globalThis.__drive401seen) {
+    globalThis.__drive401seen = true;
+    return { ok: false, status: 401, json: async () => ({}) }; // expired access token
+  }
+  return {
+    ok: true,
+    status: 200,
+    json: async () => ({ files: [{ id: 'f1', name: 'a.notes.zip', modifiedTime: '2026-01-01T00:00:00Z', appProperties: { notebookId: 'n1', updatedAt: '50' } }] }),
+  };
+};
+await driveTrySilentConnect();
+const listed = await gd.driveListBackups();
+check('401 mid-session → silent refresh → retry succeeds', globalThis.__drive401seen && listed.length === 1 && driveIsConnected());
+// disconnect clears the refresh token AND revokes it server-side
+{
+  const revokes = [];
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.includes('oauth2.googleapis.com/revoke')) {
+      revokes.push(String(init?.body ?? ''));
+      return { ok: true, status: 200, json: async () => ({}) };
+    }
+    return realFetch(url, init);
+  };
+  driveDisconnect();
+  check('disconnect → disconnected + refresh cleared + revoked server-side', !driveIsConnected() && !driveWasEnabled() && revokes.length === 1 && revokes[0].includes('token=refresh-1'), JSON.stringify(revokes));
+}
+globalThis.fetch = realFetch;
 
 // 43b. drivePush create vs update contract — `parents` is only writable at
 // creation; sending it on a PATCH is Drive 403 "The parents field is not
 // directly writable" (surfaced live by sync-all on an already-backed-up note)
 {
   const gd = await import('../src/lib/notes/sync/googleDrive.ts');
-  await driveConnect(); // reuse the GIS mock above for a fresh token
   const calls = [];
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (url, init) => {
+    if (String(url).includes('oauth2.googleapis.com/token')) return { ok: true, status: 200, json: async () => ({ access_token: 'tok3' }) };
     calls.push({ url: String(url), method: init?.method ?? 'GET', body: Buffer.from(init?.body ?? []).toString('latin1') });
     if (calls.length === 1) return { ok: true, status: 200, json: async () => ({ files: [] }) }; // folder search
     if (calls.length === 2) return { ok: true, status: 200, json: async () => ({ id: 'fold1' }) }; // folder create
     return { ok: true, status: 200, json: async () => ({ id: `file${calls.length}` }) }; // uploads
   };
+  mem.set('pdfeditor-drive-refresh', 'refresh-1');
+  await gd.driveTrySilentConnect(); // fresh token via the silent-refresh path
   const blob = new Blob(['bundle-bytes']);
   await gd.drivePush(blob, 'nb1', 'My note', 100, undefined, 'fp1');
   await gd.drivePush(blob, 'nb1', 'My note', 200, 'file-9', 'fp2');
+  globalThis.fetch = async (url) => (String(url).includes('oauth2.googleapis.com/revoke') ? { ok: true, status: 200, json: async () => ({}) } : realFetch(url));
+  driveDisconnect(); // revoke must not escape into the network unstubbed
   globalThis.fetch = realFetch;
-  driveDisconnect();
 
   check('drivePush create: POST to uploads endpoint', calls[2].method === 'POST' && calls[2].url.includes('upload/drive/v3/files?uploadType=multipart'), calls[2].url);
   check('drivePush create: metadata has parents + fingerprint', calls[2].body.includes('"parents":["fold1"]') && calls[2].body.includes('"fingerprint":"fp1"'));
