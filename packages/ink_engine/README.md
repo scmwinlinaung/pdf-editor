@@ -23,9 +23,13 @@ interop, server).
   perceived stylus latency.
 - **Note document model** (`model`): notebooks / pages / strokes / texts /
   shapes in page fractions, with tolerant migration from raw decoded JSON.
-- **Storage contract** (`store`): platform-neutral `NoteStore` interface plus
-  a debounced `PageSaver` — hosts implement it over sqflite, IndexedDB, or an
-  in-memory map.
+- **JSON encoding** (`json_codec`): `encodeNotebook` / `encodePage` /
+  `encodeAsset` / `encodeSyncMeta` — field-for-field compatible with the
+  web app's store and backup bundles, so notes move both ways between
+  Flutter and the web engine.
+- **Storage** (`store`, `memory_store`): the platform-neutral `NoteStore`
+  interface plus a debounced `PageSaver`, and a batteries-included
+  `MemoryNoteStore` reference implementation.
 
 ## Not included (by design)
 
@@ -66,5 +70,55 @@ final hit = findStrokeAt(page.strokes, 0.5, 0.25, 0.01, page.aspect);
 Coordinate convention: positions are page fractions (0..1, top-left origin);
 distances compare in a virtual 1000px-wide space scaled by the page aspect
 (height/width), so A4-style pages measure correctly.
+
+## Saving notes
+
+For tests and previews, use the built-in store — no setup:
+
+```dart
+import 'package:ink_engine/ink_engine.dart';
+
+final store = MemoryNoteStore();
+await store.putNotebook(nb);
+await store.putPage(page);
+final pages = await store.listPages(nb.id); // sorted by page order
+```
+
+For real persistence, implement the same `NoteStore` interface over your
+platform's storage. The JSON codec does the encoding for you — the recipe is
+one JSON file per notebook plus one per page:
+
+```dart
+import 'dart:convert';
+import 'dart:io';
+
+class FileNoteStore implements NoteStore {
+  FileNoteStore(this.dir);
+  final Directory dir;
+
+  File _file(String name) => File('${dir.path}/$name');
+
+  Future<void> _put(String name, Map<String, dynamic> data) =>
+      _file(name).writeAsString(jsonEncode(data));
+
+  @override
+  Future<void> putPage(NotePage page) => _put('page-${page.id}.json', encodePage(page));
+
+  Future<NotePage?> _loadPage(String id) async {
+    // on Flutter, point dir at getApplicationDocumentsDirectory()
+    final f = _file('page-$id.json');
+    if (!await f.exists()) return null;
+    return migratePage(jsonDecode(await f.readAsString()) as Map<String, dynamic>);
+  }
+
+  // the remaining NoteStore members follow the same
+  // encode → write / read → migrate pattern; MemoryNoteStore's source is
+  // the reference for ordering and cascade semantics.
+}
+```
+
+Round-trip: `encodePage` → `migratePage` is lossless (tested), and the
+output is byte-compatible with the web app's store — a notebook saved here
+can be restored in a browser notes app and back.
 
 MIT

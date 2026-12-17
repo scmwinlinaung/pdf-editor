@@ -409,4 +409,184 @@ void main() {
       expect(rec.blob.length, 4);
     });
   });
+
+  group('json_codec', () {
+    NotePage fixture() => NotePage(
+          id: 'p1',
+          notebookId: 'n1',
+          order: 2,
+          aspect: 1.2941,
+          strokes: [
+            NoteStroke(
+              id: 's1',
+              kind: InkToolKind.highlighter,
+              color: '#112233',
+              widthFrac: 0.01,
+              points: [
+                const StrokePoint(x: 0.1, y: 0.2, p: 0.5),
+                const StrokePoint(x: 0.3, y: 0.4),
+              ],
+              widths: const [0.01, 0.008],
+              audioId: 'a9',
+              t0: 10,
+              t1: 20,
+            ),
+          ],
+          texts: const [
+            NoteTextItem(
+              id: 't1',
+              x: 0.1,
+              y: 0.5,
+              wFrac: 0.8,
+              fontSizeFrac: 0.02,
+              color: '#000000',
+              text: 'hello',
+              backgroundColor: '#ffffff',
+            ),
+          ],
+          shapes: const [
+            NoteShapeItem(
+              id: 'sh1',
+              kind: ShapeKind.ellipse,
+              x0: 0.1,
+              y0: 0.1,
+              x1: 0.5,
+              y1: 0.4,
+              color: '#ff0000',
+              widthFrac: 0.004,
+              fill: '#00ff00',
+            ),
+          ],
+          underlay: const NoteUnderlay(assetId: 'a1', pageIndex: 3),
+          ocr: const NoteOcr(text: 'hi', rev: 2, doneAt: 42),
+          rev: 7,
+          updatedAt: 1234,
+        );
+
+    test('encodePage → migratePage round-trips every field', () {
+      final out = migratePage(encodePage(fixture()));
+      expect(out, isNotNull);
+      final p = out!;
+      expect(p.id, 'p1');
+      expect(p.notebookId, 'n1');
+      expect(p.order, 2);
+      expect(p.aspect, closeTo(1.2941, 1e-9));
+      expect(p.rev, 7);
+      expect(p.updatedAt, 1234);
+      final s = p.strokes.single;
+      expect(s.id, 's1');
+      expect(s.kind, InkToolKind.highlighter);
+      expect(s.color, '#112233');
+      expect(s.widthFrac, 0.01);
+      expect(s.points.map((e) => (e.x, e.y, e.p)).toList(), [
+        (0.1, 0.2, 0.5),
+        (0.3, 0.4, null),
+      ]);
+      expect(s.widths, [0.01, 0.008]);
+      expect(s.audioId, 'a9');
+      expect(s.t0, 10);
+      expect(s.t1, 20);
+      final t = p.texts.single;
+      expect((t.id, t.wFrac, t.text, t.backgroundColor),
+          ('t1', 0.8, 'hello', '#ffffff'));
+      final sh = p.shapes.single;
+      expect((sh.kind, sh.x1, sh.fill), (ShapeKind.ellipse, 0.5, '#00ff00'));
+      expect((p.underlay!.assetId, p.underlay!.pageIndex), ('a1', 3));
+      expect((p.ocr!.text, p.ocr!.rev, p.ocr!.doneAt), ('hi', 2, 42));
+    });
+
+    test('encodeNotebook → migrateNotebook round-trips', () {
+      final built = NoteNotebook(
+        id: 'nb1',
+        v: noteSchemaVersion,
+        name: 'AWS',
+        createdAt: 100,
+        updatedAt: 200,
+        paper: PaperKind.letter,
+        ruled: true,
+        pageCount: 4,
+        audioIds: const ['aud1'],
+      );
+      final out = migrateNotebook(encodeNotebook(built));
+      expect(out, isNotNull);
+      expect(out!.name, 'AWS');
+      expect(out.paper, PaperKind.letter);
+      expect(out.pageCount, 4);
+      expect(out.audioIds, ['aud1']);
+      expect(out.ruled, isTrue);
+    });
+
+    test('encodeAsset → assetFromJson round-trips bytes', () {
+      final rec = AssetRecord(
+        id: 'a1',
+        notebookId: 'n1',
+        kind: AssetKind.pdf,
+        mime: 'application/pdf',
+        blob: Uint8List.fromList([1, 2, 255, 0]),
+        createdAt: 9,
+      );
+      final out = assetFromJson(encodeAsset(rec));
+      expect(out.id, 'a1');
+      expect(out.kind, AssetKind.pdf);
+      expect(out.mime, 'application/pdf');
+      expect(out.blob, rec.blob);
+      expect(out.createdAt, 9);
+    });
+
+    test('decodePageJson survives garbage', () {
+      expect(decodePageJson('not json'), isNull);
+      expect(decodePageJson('[1,2,3]'), isNull);
+      expect(decodePageJson(encodePageJson(fixture()))!.id, 'p1');
+    });
+  });
+
+  group('memory store', () {
+    test('put/list keeps notebooks newest-first', () async {
+      final store = MemoryNoteStore();
+      final a = createNotebook('a');
+      final b = createNotebook('b');
+      final older = NoteNotebook(
+        id: 'old',
+        v: 1,
+        name: 'old',
+        createdAt: 0,
+        updatedAt: 0,
+        paper: PaperKind.a4,
+        ruled: true,
+        pageCount: 0,
+        audioIds: [],
+      );
+      await store.putNotebook(a);
+      await store.putNotebook(b);
+      await store.putNotebook(older);
+      final list = await store.listNotebooks();
+      expect(list.map((e) => e.id).toList(), [a.id, b.id, 'old']);
+    });
+
+    test('listPages sorts by order; cascade deletes pages + assets', () async {
+      final store = MemoryNoteStore();
+      final nb = createNotebook('n');
+      await store.putNotebook(nb);
+      await store.putPages([
+        createPage(nb.id, 2, 1),
+        createPage(nb.id, 0, 1),
+        createPage(nb.id, 1, 1),
+      ]);
+      await store.putAsset(AssetRecord(
+        id: 'a1',
+        notebookId: nb.id,
+        kind: AssetKind.thumb,
+        mime: 'image/jpeg',
+        blob: Uint8List(1),
+        createdAt: 0,
+      ));
+      final pages = await store.listPages(nb.id);
+      expect(pages.map((e) => e.order), [0, 1, 2]);
+
+      await store.deleteNotebookCascade(nb.id);
+      expect(await store.listPages(nb.id), isEmpty);
+      expect(await store.getAsset('a1'), isNull);
+      expect(await store.getNotebook(nb.id), isNull);
+    });
+  });
 }

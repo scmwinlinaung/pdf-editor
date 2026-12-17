@@ -1,3 +1,15 @@
+## 0.1.4
+
+- JSON encoders — `encodeNotebook`, `encodePage`, `encodeAsset`, `encodeSyncMeta`,
+  plus `encodePageJson`/`decodePageJson` text helpers. Field-for-field
+  compatible with the web app's store and backup bundles (round-trip
+  tested through the migration API), so notes move both ways between
+  Flutter and the web engine.
+- `MemoryNoteStore` — batteries-included reference `NoteStore` over plain
+  maps (tests, previews, and the template for real stores).
+- README: Saving notes recipe — MemoryNoteStore quickstart and a
+  file-backed store pattern using the codec.
+
 ## 0.1.3
 
 - README: embed the engine demo GIF.
