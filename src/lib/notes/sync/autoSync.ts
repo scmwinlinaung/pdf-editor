@@ -10,6 +10,10 @@ import { driveIsConnected, driveListBackups, removeDuplicateBackups, type DriveB
 import { syncNotebookToDrive } from './syncService';
 
 const INTERVAL_MS = 60_000;
+/** a note edited this recently is still being written — pushing mid-stroke
+ * snapshots half-drawn ink, and continuous writing would re-upload every
+ * sweep; the next sweep picks it up once the pen rests */
+const QUIET_MS = 15_000;
 
 export interface AutoSyncEvent {
   detail: {
@@ -23,13 +27,16 @@ export interface AutoSyncEvent {
 /** notebooks the sweep will push — pure (smoke-tested). Strictly "no backup
  * yet OR local newer": equal timestamps mean the backup is current (a
  * resolveSync-style dirty flag would re-push every unchanged note every
- * sweep), and remote-newer notes are conflicts that stay user-driven. */
+ * sweep), and remote-newer notes are conflicts that stay user-driven. Notes
+ * edited within QUIET_MS are skipped — they're mid-write. */
 export function pickAutoPushes(
   notebooks: Array<{ id: string; updatedAt: number }>,
   backups: DriveBackupInfo[],
+  now: number = Date.now(),
 ): string[] {
   return notebooks
     .filter((nb) => {
+      if (now - nb.updatedAt < QUIET_MS) return false;
       const remote = backups.find((b) => b.notebookId === nb.id) ?? null;
       if (!remote) return true;
       return nb.updatedAt > remote.updatedAt;
