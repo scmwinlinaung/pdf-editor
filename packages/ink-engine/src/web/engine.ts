@@ -18,7 +18,7 @@ import { eraseAtPoint, findShapeAt, type EraseUpdate } from '../core/erase';
 import { drawDot, drawQuadSegment, clearCanvas } from './renderer';
 import { projectOnEdge, RULER_TOL_PX, type RulerEdge } from '../core/ruler';
 import type { NoteShapeItem, NoteStroke } from '../core/model';
-import { notePenActivity, palmRejectsTouch } from '../core/palmRejection';
+import { notePenActivity, palmRejectsTouch, penSeenThisSession } from '../core/palmRejection';
 
 export interface InkEngineCallbacks {
   /** finished stroke (pointer-up). Host converts fractions + widthsPx. */
@@ -91,7 +91,7 @@ export class InkEngine {
   private aspect: number;
   private tool: NoteTool = 'pen';
   private style: InkStyle = { kind: 'pen', color: '#1f2937', widthFrac: 0.004 };
-  private palmRejection: 'auto' | 'off' = 'auto';
+  private palmRejection: 'auto' | 'strict' | 'off' = 'auto';
   private strokeProvider: (() => NoteStroke[]) | null = null;
   private shapeProvider: (() => NoteShapeItem[]) | null = null;
 
@@ -179,7 +179,7 @@ export class InkEngine {
     this.style = style;
   }
 
-  setPalmRejection(mode: 'auto' | 'off'): void {
+  setPalmRejection(mode: 'auto' | 'strict' | 'off'): void {
     this.palmRejection = mode;
   }
 
@@ -254,16 +254,21 @@ export class InkEngine {
       // text/shape are handled by the host overlay, not the engine
       return;
     }
-    // Palm rejection (auto): while a pencil has been seen recently, touch is
-    // treated as a palm. The window is refreshed by pen CONTACT and by pen
-    // HOVER (moves above the glass), so it stays alive for as long as the
-    // pen is in hand — pausing mid-word no longer lets a resting palm draw.
-    // A finger-only session (no pen this visit) draws normally, and finger
-    // drawing recovers once the pen has been away for the window. We claim
-    // the palm touch anyway (preventDefault) — an unclaimed palm feeds
-    // Safari's gesture recognizer, which force-cancels the active PENCIL
-    // pointer.
-    if (this.palmRejection === 'auto' && e.pointerType === 'touch' && palmRejectsTouch(performance.now())) {
+    // Palm rejection. 'auto': while a pencil has been seen recently, touch is
+    // treated as a palm — the window is refreshed by pen CONTACT and by pen
+    // HOVER (moves above the glass), so it stays alive while the pen is in
+    // hand on devices that report hover. 'strict': once a pencil has been
+    // seen at all, touch NEVER draws — for pencils that don't emit hover
+    // events (pre-M2 iPads), where a window heuristic can't tell a resting
+    // palm from a deliberate finger. 'off': everything draws.
+    // We claim rejected touches anyway (preventDefault) — an unclaimed palm
+    // feeds Safari's gesture recognizer, which force-cancels the active
+    // PENCIL pointer.
+    const touchIsPalm =
+      e.pointerType === 'touch' &&
+      ((this.palmRejection === 'auto' && palmRejectsTouch(performance.now())) ||
+        (this.palmRejection === 'strict' && penSeenThisSession()));
+    if (touchIsPalm) {
       e.preventDefault();
       return;
     }

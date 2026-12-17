@@ -1507,19 +1507,24 @@ check('drive disconnect clears token', !driveIsConnected());
 }
 
 // 45. palm rejection decision (engine core) — session-global pen state:
-// survives engine recreation across pages/notes, hover refreshes the window
+// survives engine recreation across pages/notes, hover refreshes the window,
+// penSeenThisSession backs the pencil-only (strict) mode for pens that
+// don't emit hover events
 {
-  const { notePenActivity, palmRejectsTouch, resetPenActivity } = await import('../packages/ink-engine/src/core/palmRejection.ts');
+  const { notePenActivity, palmRejectsTouch, penSeenThisSession, resetPenActivity } = await import('../packages/ink-engine/src/core/palmRejection.ts');
   resetPenActivity();
   check('palm: no pen ever seen → touch draws', !palmRejectsTouch(1000));
+  check('palm: penSeen false before any pen', !penSeenThisSession());
   notePenActivity(1000);
   check('palm: pen seen → touch rejected within window', palmRejectsTouch(1000 + 2499));
   check('palm: window lapses → finger draws again', !palmRejectsTouch(1000 + 2500));
+  check('palm: penSeen stays true after window lapse (strict basis)', penSeenThisSession());
   notePenActivity(5000);
   check('palm: hover refreshes window (mid-writing pause)', palmRejectsTouch(5000 + 2000));
   check('palm: still lapses after pen rests', !palmRejectsTouch(5000 + 2500));
   resetPenActivity();
   check('palm: reset returns to finger drawing', !palmRejectsTouch(99999));
+  check('palm: reset clears penSeen', !penSeenThisSession());
 }
 
 // 44. Drive duplicate defense — contentFingerprint must be blind to exactly

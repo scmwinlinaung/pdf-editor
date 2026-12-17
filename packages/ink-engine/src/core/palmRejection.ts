@@ -34,3 +34,12 @@ export function resetPenActivity(): void {
 export function palmRejectsTouch(now: number, windowMs: number = PALM_REJECT_WINDOW_MS): boolean {
   return penSeen && now - lastPenAt < windowMs;
 }
+
+/** has a pencil been seen at all this session? "Pencil only" mode builds on
+ * this: once true, touch never draws — for devices where the pencil's
+ * in-hand state is invisible (no hover events) a window heuristic can't
+ * tell a resting palm from a deliberate finger, so pencil-first users opt
+ * into a hard rule instead. */
+export function penSeenThisSession(): boolean {
+  return penSeen;
+}

@@ -44,14 +44,14 @@ export interface ToolDockProps {
   tool: NoteTool;
   style: InkStyle;
   shapeKind: ShapeKind;
-  palmRejection: 'auto' | 'off';
+  palmRejection: 'auto' | 'strict' | 'off';
   /** drawing straightedge visible */
   rulerOn: boolean;
   hasSelection: boolean;
   onToolChange(tool: NoteTool): void;
   onStyleChange(style: InkStyle): void;
   onShapeKindChange(kind: ShapeKind): void;
-  onPalmChange(mode: 'auto' | 'off'): void;
+  onPalmChange(mode: 'auto' | 'strict' | 'off'): void;
   onRulerToggle(on: boolean): void;
   onHide(): void;
   onDeleteSelection(): void;
@@ -214,26 +214,33 @@ export function ToolDock(props: ToolDockProps) {
 
       {settingsOpen && (
         <div className="absolute bottom-full right-2 mb-2 w-64 rounded-xl border border-slate-200 bg-white p-3 text-sm shadow-xl">
-          <label className="flex items-center justify-between gap-2">
-            <span>Palm rejection</span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={palmRejection === 'auto'}
-              onClick={() => props.onPalmChange(palmRejection === 'auto' ? 'off' : 'auto')}
-              className={`relative h-6 w-11 rounded-full transition-colors ${
-                palmRejection === 'auto' ? 'bg-emerald-500' : 'bg-slate-300'
-              }`}
-            >
-              <span
-                className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all ${
-                  palmRejection === 'auto' ? 'left-[22px]' : 'left-0.5'
+          <p className="font-medium text-slate-700">Palm rejection</p>
+          <div className="mt-2 grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1" role="radiogroup" aria-label="Palm rejection mode">
+            {([
+              { mode: 'off', label: 'Off' },
+              { mode: 'auto', label: 'Auto' },
+              { mode: 'strict', label: 'Pencil only' },
+            ] as const).map(({ mode, label }) => (
+              <button
+                key={mode}
+                type="button"
+                role="radio"
+                aria-checked={palmRejection === mode}
+                onClick={() => props.onPalmChange(mode)}
+                className={`rounded-md px-1 py-1.5 text-xs font-medium transition-colors ${
+                  palmRejection === mode ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
                 }`}
-              />
-            </button>
-          </label>
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <p className="mt-2 text-xs text-slate-500">
-            On: while Apple Pencil is active, fingers pan but never draw. Off: finger draws too.
+            {palmRejection === 'off'
+              ? 'Finger draws like the pen.'
+              : palmRejection === 'strict'
+                ? 'Once the pencil has been used, finger never draws — best for pencil-first writing.'
+                : 'Finger draws again shortly after the pencil rests.'}
           </p>
         </div>
       )}

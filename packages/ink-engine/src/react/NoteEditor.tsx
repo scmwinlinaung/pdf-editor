@@ -6,7 +6,7 @@
 // features — audio record/playback, OCR search, exports/backups, underlay
 // loading — are injected through slots/props; see NoteEditorProps.
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { ArrowLeft, ChevronUp, Pen, Redo2, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
 import type {
   EraseUpdate,
@@ -49,6 +49,16 @@ export interface NoteEditorProps {
   stageOverlay?: ReactNode;
   /** rendered below the stage (e.g. an audio bar) */
   bottomBar?: ReactNode;
+  /** theme accent — recolors active tool buttons and the page-rail selection
+   * (any CSS color; default stays the Tailwind `brand` palette). Scoped as
+   * CSS variables on the editor root, so a value here beats both the host's
+   * `--color-brand-600/700` definitions and this prop. */
+  accent?: string;
+  /** palm rejection mode. Controlled when the host passes BOTH this and
+   * `onPalmRejectionChange` (e.g. to persist the choice); otherwise the
+   * editor keeps its own session state (default 'auto'). */
+  palmRejection?: 'auto' | 'strict' | 'off';
+  onPalmRejectionChange?(mode: 'auto' | 'strict' | 'off'): void;
 }
 
 export function NoteEditor({
@@ -61,10 +71,18 @@ export function NoteEditor({
   topBarExtras,
   stageOverlay,
   bottomBar,
+  accent,
+  palmRejection: controlledPalm,
+  onPalmRejectionChange,
 }: NoteEditorProps) {
   const [tool, setTool] = useState<NoteTool>('pen');
   const [style, setStyle] = useState<InkStyle>({ kind: 'pen', color: '#1f2937', widthFrac: 0.004 });
-  const [palmRejection, setPalmRejection] = useState<'auto' | 'off'>('auto');
+  const [internalPalm, setInternalPalm] = useState<'auto' | 'strict' | 'off'>('auto');
+  const palmRejection = controlledPalm ?? internalPalm;
+  const setPalmRejection = (mode: 'auto' | 'strict' | 'off') => {
+    setInternalPalm(mode);
+    onPalmRejectionChange?.(mode);
+  };
   const [zoom, setZoom] = useState(1);
   const [selectedStrokeId, setSelectedStrokeId] = useState<string | null>(null);
   const [shapeKind, setShapeKind] = useState<ShapeKind>('line');
@@ -264,7 +282,10 @@ export function NoteEditor({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-white">
+    <div
+      className="fixed inset-0 z-50 flex flex-col bg-white"
+      style={accent ? ({ '--color-brand-600': accent, '--color-brand-700': accent } as CSSProperties) : undefined}
+    >
       {/* top bar */}
       <div className="flex h-14 shrink-0 items-center gap-2 border-b border-slate-200 px-3">
         <button

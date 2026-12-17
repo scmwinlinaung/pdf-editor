@@ -46,6 +46,26 @@ injected through `NoteEditorProps` slots: `topBarExtras`, `stageOverlay`, `botto
 Styling: the React components use Tailwind v4 utility classes. Import
 `@winlinaung/ink-engine/css/ink-engine.css` into your global CSS for the brand tokens.
 
+### Theming
+
+Recolor the chrome with one prop — any CSS color:
+
+```tsx
+<NoteEditor doc={doc} onClose={() => {}} accent="#16A34A" />
+```
+
+`accent` scopes Tailwind's `--color-brand-600/700` CSS variables on the editor root,
+so active tool buttons and the page-rail selection pick it up (inline style beats
+both this package's default tokens and your own). For deeper retheming, override the
+full palette in your global CSS instead — the utilities read the variables at runtime:
+
+```css
+:root {
+  --color-brand-600: #7c3aed; /* violet chrome */
+  --color-brand-700: #6d28d9;
+}
+```
+
 ## React Native contract
 
 The package ships no react-native dependency. A native adapter implements:

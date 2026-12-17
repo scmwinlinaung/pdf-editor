@@ -4,7 +4,7 @@
 // recording + playback, OCR search, PDF underlay loading, and export/backup
 // wiring — then renders the package's <NoteEditor> through its slots.
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FileSearch, Sparkles } from 'lucide-react';
 import { newId, type NoteStroke } from '@winlinaung/ink-engine/core';
 import { defaultNoteStore, getAsset } from '@winlinaung/ink-engine/web';
@@ -27,6 +27,25 @@ export function NoteEditorHost({ notebookId, onClose }: { notebookId: string; on
   const doc = useNoteDoc(notebookId, true, defaultNoteStore);
   const [searchOpen, setSearchOpen] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
+  // palm-rejection mode is a persisted preference — pencil users pick
+  // "Pencil only" once and every future note honors it
+  const [palm, setPalm] = useState<'auto' | 'strict' | 'off'>('auto');
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('pdfeditor-palm-mode');
+      if (saved === 'auto' || saved === 'strict' || saved === 'off') setPalm(saved);
+    } catch {
+      // storage unavailable — default 'auto'
+    }
+  }, []);
+  const onPalmChange = useCallback((mode: 'auto' | 'strict' | 'off') => {
+    setPalm(mode);
+    try {
+      localStorage.setItem('pdfeditor-palm-mode', mode);
+    } catch {
+      // storage unavailable — session-only
+    }
+  }, []);
   const ocr = useOcrSearch(doc.pages);
   const summarizer = useNoteSummarizer(doc.pages);
 
@@ -131,6 +150,8 @@ export function NoteEditorHost({ notebookId, onClose }: { notebookId: string; on
       onClose={onClose}
       underlayDoc={underlayDoc}
       clock={recording.clockMs}
+      palmRejection={palm}
+      onPalmRejectionChange={onPalmChange}
       decorateStroke={decorateStroke}
       onStrokeSelect={onStrokeSelect}
       topBarExtras={

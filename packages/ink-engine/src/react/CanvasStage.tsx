@@ -32,7 +32,7 @@ export interface CanvasStageProps {
   page: NotePage;
   tool: NoteTool;
   style: InkStyle;
-  palmRejection: 'auto' | 'off';
+  palmRejection: 'auto' | 'strict' | 'off';
   zoom: number;
   /** ruled writing lines on plain pages (notebook-level setting) */
   ruled: boolean;
