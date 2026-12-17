@@ -33,7 +33,8 @@ export interface UseNoteDoc {
   mutatePage(pageId: string, fn: (draft: NotePage) => NotePage, opts?: { undo?: 'snapshot' | 'none' }): void;
   undo(): void;
   redo(): void;
-  addPage(): Promise<void>;
+  /** create a page, navigate to it, and resolve with its id (null without a notebook) */
+  addPage(): Promise<string | null>;
   duplicatePage(pageId: string): Promise<void>;
   removePage(pageId: string): Promise<void>;
   rename(name: string): Promise<void>;
@@ -180,8 +181,8 @@ export function useNoteDoc(
     [],
   );
 
-  const addPage = useCallback(async () => {
-    if (!notebook) return;
+  const addPage = useCallback(async (): Promise<string | null> => {
+    if (!notebook) return null;
     await saverRef.current.flush();
     const next = createPage(notebook.id, pages.length, PAPER_ASPECTS[notebook.paper]);
     setPages((prev) => [...prev, next]);
@@ -193,6 +194,7 @@ export function useNoteDoc(
     pastRef.current = [];
     futureRef.current = [];
     setPageIndex(pages.length);
+    return next.id;
   }, [notebook, pages.length]);
 
   const duplicatePage = useCallback(

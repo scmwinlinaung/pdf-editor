@@ -1322,6 +1322,56 @@ const voice = await import('../src/lib/voice/commands.ts');
   check('shape erase: non-zero aspect (y scaled)', findShapeAt([{ ...lineShape, x0: 0.1, y0: 0.25, x1: 0.9, y1: 0.25 }], 0.5, 0.25, 18, 1.414) === 'sl');
 }
 
+// 40. notes summarizer text plumbing (pure)
+{
+  const sum = await import('../src/lib/notes/summarizeText.ts');
+  const model = await import('../packages/ink-engine/src/core/model.ts');
+
+  const page = model.createPage('nb1', 0, 1.4);
+  page.texts = [{ id: 't1', x: 0.1, y: 0.1, fontSizeFrac: 0.03, color: '#000', text: 'typed words' }];
+  check('pageText joins typed texts', sum.pageText(page) === 'typed words');
+  check('pageText skips stale ocr', (() => {
+    const p = { ...page, texts: [], ocr: { text: 'stale ink', rev: page.rev - 1, doneAt: 0 } };
+    return sum.pageText(p) === '';
+  })());
+  check('pageText merges typed + rev-current ocr', (() => {
+    const p = { ...page, ocr: { text: 'ink words', rev: page.rev, doneAt: 0 } };
+    return sum.pageText(p) === 'typed words ink words';
+  })());
+
+  const p1 = model.createPage('nb1', 0, 1.4);
+  p1.texts = [{ id: 'a', x: 0.1, y: 0.1, fontSizeFrac: 0.03, color: '#000', text: 'alpha' }];
+  const p2 = model.createPage('nb1', 1, 1.4);
+  p2.texts = [{ id: 'b', x: 0.1, y: 0.1, fontSizeFrac: 0.03, color: '#000', text: 'beta' }];
+  const empty = model.createPage('nb1', 2, 1.4);
+  const collected = sum.collectNoteText([p1, p2, empty]);
+  check('collectNoteText labels pages in join', collected.joined === 'Page 1: alpha\n\nPage 2: beta', JSON.stringify(collected));
+  check('collectNoteText single page unlabeled', sum.collectNoteText([p1]).joined === 'alpha');
+
+  const shortChunks = sum.splitForSummary('hello world');
+  check('splitForSummary keeps short text whole', shortChunks.length === 1 && shortChunks[0] === 'hello world');
+  const longParas = Array.from({ length: 80 }, (_, i) => `Paragraph number ${i} with some filler text to bulk it up nicely.`).join('\n\n');
+  const paraChunks = sum.splitForSummary(longParas);
+  check('splitForSummary splits long text', paraChunks.length > 1 && paraChunks.every((c) => c.length <= sum.SUMMARY_MAX_CHARS), `${paraChunks.length} chunks`);
+  const longSentences = 'Sentence one ends here. Sentence two ends there. '.repeat(120);
+  const sentChunks = sum.splitForSummary(longSentences);
+  check('splitForSummary sentence fallback', longSentences.length > sum.SUMMARY_MAX_CHARS && sentChunks.length > 1 && sentChunks.every((c) => c.length <= sum.SUMMARY_MAX_CHARS), `${sentChunks.length} chunks`);
+  const solid = 'x'.repeat(8000);
+  const hardChunks = sum.splitForSummary(solid);
+  check('splitForSummary hard split', hardChunks.length === 3 && hardChunks[0].length === sum.SUMMARY_MAX_CHARS, JSON.stringify(hardChunks.map((c) => c.length)));
+  check('splitForSummary empty → []', sum.splitForSummary('   ').length === 0);
+
+  check('reduceSummaries short join is the summary', sum.reduceSummaries(['one', 'two'])[0] === 'one\n\ntwo' && sum.reduceSummaries(['one', 'two']).length === 1);
+  check('reduceSummaries long join re-chunks', sum.reduceSummaries(['x'.repeat(2000), 'y'.repeat(2000)]).length === 2);
+  check('reduceSummaries drops empties', sum.reduceSummaries(['', '  ', 'real'])[0] === 'real');
+
+  check('latinShare pure latin = 1', sum.latinShare('Hello world') === 1);
+  check('latinShare pure myanmar = 0', sum.latinShare('မင်္ဂလာပါ') === 0);
+  check('latinShare mixed = 0.75', Math.abs(sum.latinShare('abc你') - 0.75) < 0.01);
+  check('latinShare no letters = 0', sum.latinShare('123 !!!') === 0);
+}
+
+
 // 10. Drive connect — GIS lives at window.google.accounts.oauth2 (regression:
 // the code once read window.accounts and crashed with "reading 'oauth2'")
 process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID = 'smoke-test-client-id';

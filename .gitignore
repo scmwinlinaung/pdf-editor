@@ -16,6 +16,9 @@ next-env.d.ts
 # generated at prebuild/predev (TTS model, voice bins, ONNX wasm — see scripts/copy-kokoro-assets.mjs)
 /public/kokoro/
 
+# generated at prebuild/predev (summarization model, ~287 MB q8 — see scripts/copy-summarizer-assets.mjs)
+/public/summarizer/
+
 # misc
 .DS_Store
 *.pem

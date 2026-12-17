@@ -5,8 +5,8 @@
 // wiring — then renders the package's <NoteEditor> through its slots.
 
 import { useCallback, useMemo, useState } from 'react';
-import { FileSearch } from 'lucide-react';
-import type { NoteStroke } from '@winlinaung/ink-engine/core';
+import { FileSearch, Sparkles } from 'lucide-react';
+import { newId, type NoteStroke } from '@winlinaung/ink-engine/core';
 import { defaultNoteStore, getAsset } from '@winlinaung/ink-engine/web';
 import { NoteEditor, useNoteDoc } from '@winlinaung/ink-engine/react';
 import { exportNotebookToPdf } from '@winlinaung/ink-engine/pdf';
@@ -17,14 +17,30 @@ import { useUnderlayDoc } from './hooks/useUnderlayDoc';
 import { useNoteRecording } from './hooks/useNoteRecording';
 import { useAudioPlayback } from './hooks/useAudioPlayback';
 import { useOcrSearch } from './hooks/useOcrSearch';
+import { useNoteSummarizer } from './hooks/useNoteSummarizer';
 import { AudioBar } from './AudioBar';
 import { SearchPanel } from './SearchPanel';
+import { SummaryPanel } from './SummaryPanel';
 import { ExportMenu } from './ExportMenu';
 
 export function NoteEditorHost({ notebookId, onClose }: { notebookId: string; onClose(): void }) {
   const doc = useNoteDoc(notebookId, true, defaultNoteStore);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [summaryOpen, setSummaryOpen] = useState(false);
   const ocr = useOcrSearch(doc.pages);
+  const summarizer = useNoteSummarizer(doc.pages);
+
+  /** place the summary on a fresh page (page id comes back from addPage) */
+  const insertSummaryPage = useCallback(async () => {
+    const text = summarizer.summary;
+    if (!text) return;
+    const pageId = await doc.addPage();
+    if (!pageId) return;
+    doc.mutatePage(pageId, (draft) => ({
+      ...draft,
+      texts: [{ id: newId(), x: 0.08, y: 0.06, wFrac: 0.84, fontSizeFrac: 0.032, color: '#1f2937', text }],
+    }));
+  }, [doc, summarizer.summary]);
 
   // all underlay pages of a notebook share one PDF asset
   const underlayAssetId = useMemo(
@@ -121,17 +137,40 @@ export function NoteEditorHost({ notebookId, onClose }: { notebookId: string; on
         <>
           <button
             type="button"
-            onClick={() => setSearchOpen(true)}
+            onClick={() => {
+              setSummaryOpen(false);
+              setSearchOpen(true);
+            }}
             aria-label="Search note"
             className="rounded-lg p-2 text-slate-600 hover:bg-slate-100"
           >
             <FileSearch className="h-5 w-5" aria-hidden="true" />
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSearchOpen(false);
+              setSummaryOpen(true);
+            }}
+            aria-label="Summarize note"
+            className="rounded-lg p-2 text-slate-600 hover:bg-slate-100"
+          >
+            <Sparkles className="h-5 w-5" aria-hidden="true" />
+          </button>
           <ExportMenu onExportPdf={exportPdf} onBackupZip={backupZip} onDownloadAudio={downloadAudio} />
         </>
       }
       stageOverlay={
-        searchOpen ? <SearchPanel ocr={ocr} onJump={doc.setPageIndex} onClose={() => setSearchOpen(false)} /> : null
+        searchOpen ? (
+          <SearchPanel ocr={ocr} onJump={doc.setPageIndex} onClose={() => setSearchOpen(false)} />
+        ) : summaryOpen ? (
+          <SummaryPanel
+            summarizer={summarizer}
+            notebookName={doc.notebook?.name ?? ''}
+            onInsertPage={insertSummaryPage}
+            onClose={() => setSummaryOpen(false)}
+          />
+        ) : null
       }
       bottomBar={
         <AudioBar

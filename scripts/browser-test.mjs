@@ -1026,6 +1026,64 @@ if (!process.env.SKIP_TTS_E2E) {
   await page.close();
 }
 
+// --- Test 22b2-summary: notes — AI summary panel (ungated UI; model run is env-gated below) ---
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/notes/`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'New note' }).first().click();
+  await page.locator('canvas').first().waitFor({ timeout: 15000 });
+  await page.waitForTimeout(600);
+
+  await page.getByRole('button', { name: 'Summarize note' }).click();
+  await page.getByRole('button', { name: 'Summarize', exact: true }).waitFor({ timeout: 5000 });
+  check('notes summary: panel opens with run button', true);
+
+  // empty notebook → OCR runs on the blank page, then a friendly error (no model load)
+  await page.getByRole('button', { name: 'Summarize', exact: true }).click();
+  await page.getByText('Nothing to summarize yet').waitFor({ timeout: 30000 });
+  check('notes summary: empty note → friendly error', true);
+
+  await page.getByRole('button', { name: 'Close summary' }).click();
+  const closed = await page
+    .getByRole('button', { name: 'Summarize', exact: true })
+    .waitFor({ state: 'detached', timeout: 5000 })
+    .then(() => true)
+    .catch(() => false);
+  check('notes summary: panel closes', closed);
+  await page.close();
+}
+
+// --- Test 22b2-summary-model: notes — AI summary end-to-end (SUMMARIZER_E2E=1; ~287 MB model) ---
+if (process.env.SUMMARIZER_E2E) {
+  const page = await newPage();
+  await page.goto(`${BASE}/notes/`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'New note' }).first().click();
+  await page.locator('canvas').first().waitFor({ timeout: 15000 });
+  await page.waitForTimeout(600);
+  const box = await canvasBox(page);
+
+  // type deterministic source text
+  await page.getByRole('button', { name: 'Text', exact: true }).click();
+  await page.mouse.click(box.x + box.width * 0.15, box.y + 150);
+  const textarea = page.locator('textarea');
+  await textarea.waitFor({ timeout: 5000 });
+  await textarea.fill('The quarterly review covered budget growth. Marketing spend rose twelve percent. The office move is delayed until Q3.');
+  await page.getByLabel('Note name').click(); // blur commits
+  await page.waitForTimeout(400);
+
+  await page.getByRole('button', { name: 'Summarize note' }).click();
+  await page.getByRole('button', { name: 'Summarize', exact: true }).click();
+  // result actions only render once a summary exists; first run downloads the model + wasm inference
+  await page.getByRole('button', { name: 'Copy summary' }).waitFor({ timeout: 600000 });
+  check('notes summary: model produces a summary', true);
+
+  await page.getByRole('button', { name: 'Add summary as new page' }).click();
+  await page.waitForTimeout(1500);
+  const texts = await page.evaluate(() => window.__notesDebug.texts());
+  check('notes summary: insert lands on the new page', texts.length === 1 && texts[0].length > 10, JSON.stringify(texts).slice(0, 80));
+  await page.close();
+}
+
 // --- Test 22b3: notes — export PDF, backup ZIP round-trip ---
 {
   const page = await newPage();
