@@ -1,6 +1,6 @@
 {
   "name": "@winlinaung/ink-engine",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Core note-taking engine: pressure-tapered ink model, pixel eraser, ruler straightedge, persistence interface, React editor surface, PDF export and underlay import. DOM-free core — React Native-friendly.",
   "license": "Apache-2.0",
   "type": "module",
