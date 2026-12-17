@@ -189,3 +189,90 @@ Both run **entirely inside your browser** — nothing is ever uploaded, and both
 - **Best performing asset you can add**: a 15-second screen recording (drop a scanned PDF into OCR → Ctrl+F finds text). Post it with spotlight #3.
 - **For the speech pair (7/8/9)**: a 10-second clip is gold — play a PDF with the AI voice, then speak a sentence and show the transcript appearing. Post it with spotlight #7 or #9; the "wait, that runs in the browser?" reaction is the hook.
 - **Privacy framing works best as contrast**: "most apps upload your files — this one can't, there's no server" lands harder than "private" alone.
+
+## 11. Feature spotlight — Notes (Burmese မြန်မာလို)
+
+**မှတ်စုရေးပြီးရင် AI က အနှစ်ချုပ်ပေးလိုက်ပါ — အားလုံး သင့်စက်ထဲမှာပဲ ✍️🎧**
+
+pdfeditor.asia မှာ **Notes** ဆိုတဲ့ အခမဲ့ မှတ်စုစာအုပ် ရှိပါပြီ။ လက်ရေးနဲ့ရေတာ၊ ကီးဘုတ်နဲ့ရိုက်တာ နှစ်မျိုးလုံး ရပါတယ်။ အဓိကအားလုံးက — **ဖိုင်တွေ၊ အသံတွေ ဘယ်တော့မှ server ဆီ မရောက်ပါဘူး**။
+
+✅ လက်ရေး (stylus / လက်နဲ့) + စာရိုက် — ရောပြီး ရေးလို့ရတယ်
+✅ Palm rejection — iPad ပေါ်မှာ လက်တင်ပြီး stylus နဲ့ ရေးလို့ရတယ်
+✅ **အသံနဲ့ ချိတ်ထားတဲ့ မှတ်စု** — ရေးထားတဲ့ အချိန်မှာ အသံ ဖမ်းထားလို့ရတယ်။ စာလိုက်ကို နှိပ်လိုက်ရင် အဲဒီစာ ရေးခဲ့တဲ့ အချိန်က အသံ ပြန်ကြားပေးတယ် (lecture / meeting အတွက် အကောင်းဆုံး)
+✅ **လက်ရေးကိုပါ ရှာနိုင်တယ်** — လက်ရေးကို OCR နဲ့ ဖတ်ပြီး ရှာဖွေပေးတယ် (Ctrl+F လိုပဲ)
+✅ **AI အနှစ်ချုပ်** — စာအုပ်တစ်အုပ်လုံးကို သင့်စက်ထဲမှာပဲ ချုပ်ပေးတယ်။ English ရှည်ရှည်ကို AI model နဲ့၊ မြန်မာစာနဲ့ တခြားဘာသာတွေအတွက် အဓိက စာပိုဒ်တွေ (Key lines) ချက်ချင်း ရတယ်။ ရလာတဲ့ အနှစ်ချုပ်ကို Copy / TXT / PDF / မှတ်စု စာမျက်နှာအသစ် အနေနဲ့ ထုတ်လို့ရတယ်
+✅ စောင်းတန်း (ruler) — ဖြောင့်ဖြောင့် လိုင်းတွေ ဆွဲလို့ရတယ်
+✅ **PDF ကို အောက်ခံထားပြီး အပေါ်ကနေ ရေး/မှတ်လို့ရတယ်** (slide / handout / textbook အတွက်)
+✅ PDF အနေနဲ့ export — သူငယ်ချင်းတွေဆီ မျှဝေလို့ရတယ်
+✅ Offline ရ — internet မရှိလည်း ရေးလို့ရတယ် (AI model ကို တစ်ခါ download ပြီးရင် AI အနှစ်ချုပ်ပါ offline ရတယ်)
+
+မှတ်စုတွေ၊ lecture အသံတွေ အားလုံး သင့်စက်ထဲမှာပဲ နေပါတယ် — account မလို၊ အခမဲ့။
+
+👉 https://pdfeditor.asia/notes/
+
+#မှတ်စု #မြန်မာ #အခမဲ့ #နည်းပညာ #PDF
+
+---
+
+## 12. Short post — Notes (မြန်မာလို)
+
+မှတ်စု app အသစ် — အခမဲ့၊ upload မလုပ်တဲ့ 📝✨
+လက်ရေး · အသံချိတ် မှတ်စု (စာနှိပ်ရင် အသံ ပြန်ကြား) · လက်ရေး ရှာဖွေရေး · AI အနှစ်ချုပ် · PDF အပေါ် ရေးမှတ် · PDF export — အားလုံး browser ထဲမှာပဲ။
+iPad / ဖုန်း / desktop လုံးနဲ့ ရတယ်။ Account မလို။ အခမဲ့။
+👉 https://pdfeditor.asia/notes/
+
+---
+
+## 13. iPad မှာ app လို သုံးနည်း — install မလိုပါ (မြန်မာလို + English)
+
+**App Store မသွားဘဲ iPad / iPhone မှာ app လို သုံးနိုင်ပါတယ် 📱**
+
+pdfeditor.asia က **PWA (Progressive Web App)** ပါ — Safari နဲ့ ဖွင့်ပြီး Home Screen မှာ icon ထည့်လိုက်ရုံနဲ့ app လို ဖြစ်သွားပါတယ်။
+
+**လုပ်နည်း (iPad / iPhone — Safari နဲ့):**
+၁။ Safari ဖွင့်ပြီး **https://pdfeditor.asia** ကို ဝင်ပါ (မှတ်စုအတွက် **https://pdfeditor.asia/notes/**)
+၂။ **Share button** (စတုရန်းနဲ့ အပေါ်မြှားပုံ) ကို နှိပ်ပါ
+၃။ စာရင်းထဲက **"Add to Home Screen"** ကို ရွေးပါ
+၄။ **Add** ကို နှိပ်ပါ — ပြီးပါပြီ၊ Home Screen မှာ icon ရပါပြီ
+
+Icon ကို နှိပ်ရင် Safari bar မပါဘဲ မျက်နှာပြင်အပြည့် app လို ဖွင့်ပါတယ်။ ပထမအကြိမ် ဖွင့်တဲ့အခါ page တွေ cache လုပ်သွားလို့ **နောက်ပိုင်း offline တောင် ရပါတယ်** — AI model တွေကို ကြို download ထားရင် OCR / summary / PDF → Speech တွေပါ offline ရပါတယ်။ App Store မလို၊ update မလုပ်ရ — ဖွင့်တိုင်း နောက်ဆုံး version ဖြစ်နေပါတယ်။
+
+**English version — use pdfeditor.asia like an app on iPad, no App Store needed:**
+1. Open **https://pdfeditor.asia** in Safari
+2. Tap the **Share** button (square with an arrow)
+3. Scroll down and tap **Add to Home Screen**
+4. Tap **Add** — the app icon appears on your Home Screen
+
+It opens full-screen like a native app and works offline after the first visit. Free, no signup, and your files never leave your device.
+👉 https://pdfeditor.asia/notes/
+
+#PWA #iPad #မြန်မာ #အခမဲ့ #နည်းပညာ
+
+---
+
+## 14. Open-source package — ink-engine (npm + pub.dev)
+
+**@winlinaung/ink-engine (npm, TypeScript) — the engine behind pdfeditor.asia's notes ✍️**
+
+Pressure-tapered ink strokes, pixel-perfect eraser, ruler straightedge, hit-testing, a note document model with persistence, a React editor hook, PDF export & underlay import. DOM-free core — works in React Native too.
+
+```sh
+npm install @winlinaung/ink-engine
+```
+
+Apache-2.0 · https://www.npmjs.com/package/@winlinaung/ink-engine
+
+**ink_engine (pub.dev, Dart) — the same engine, pure Dart 🎯**
+
+Strokes, smoothing, eraser, ruler, hit-testing, and the note document model — zero dependencies, DOM-free, ready for Flutter apps.
+
+```yaml
+dependencies:
+  ink_engine: ^0.1.3
+```
+
+Apache-2.0 · https://pub.dev/packages/ink_engine
+
+One engine, two ecosystems — it powers the free notes app at https://pdfeditor.asia/notes/, and you can build your own note app on it. Feedback and PRs welcome!
+
+#opensource #flutter #reactjs #notetaking
