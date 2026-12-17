@@ -167,6 +167,13 @@ async function api(url: string, init?: RequestInit): Promise<Response> {
   });
   if (res.status === 401) {
     accessToken = null;
+    // Google tokens live ~1 h — let the UI re-arm its first-click
+    // reconnect instead of leaving background backups silently dead
+    try {
+      window.dispatchEvent(new CustomEvent('notes-drive-expired'));
+    } catch {
+      // no window — nothing to announce to
+    }
     throw new Error('Drive session expired — connect again.');
   }
   if (!res.ok) throw new Error(`Drive request failed (${res.status}): ${await describeDriveError(res)}`);

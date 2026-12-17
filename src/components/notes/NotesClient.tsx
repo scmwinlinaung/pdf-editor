@@ -30,44 +30,62 @@ export function NotesClient() {
 
   // Drive lifecycle for this visit: resume the session silently when the
   // user connected before, then keep every note backed up in the background.
-  // The token is memory-only, so a refresh ALWAYS needs a fresh token — but
-  // GIS's popup needs a user gesture, which page load doesn't have. So:
-  // try the gesture-less flow first (works in some browser states), and
-  // when the popup is blocked, finish the reconnect on the FIRST click —
-  // inside a click handler the popup is allowed and, with the grant
-  // already remembered, flashes open and closed with no consent screen.
+  // The token is memory-only and Google expires it after ~1 h, so a session
+  // may need a fresh token at page load OR mid-visit (the sweep's 401
+  // fires 'notes-drive-expired'). GIS's popup needs a user gesture, which
+  // neither page load nor a timer has: try the gesture-less flow first
+  // (works in some browser states), and when the popup is blocked, finish
+  // the reconnect on the FIRST click — inside a click handler the popup is
+  // allowed and, with the grant already remembered, flashes open and
+  // closed with no consent screen.
   useEffect(() => {
     let cancelled = false;
+    let busy = false;
     const onReconnected = () => {
       if (cancelled) return;
-      startAutoSync(); // kicks an immediate sweep
+      startAutoSync(); // kicks an immediate sweep (no-op if already sweeping)
       announceAutoSync('Reconnected to Google Drive — backing up your notes…', true);
+    };
+    const attempt = async () => {
+      if (busy || cancelled) return;
+      busy = true;
+      try {
+        const ok = await driveTrySilentConnect();
+        if (ok && !cancelled) onReconnected();
+        return ok;
+      } finally {
+        busy = false;
+      }
     };
     const kick = () => {
       window.removeEventListener('pointerdown', kick);
       window.removeEventListener('keydown', kick);
-      void driveTrySilentConnect().then((ok) => {
-        if (ok) onReconnected();
-      });
+      void attempt();
     };
     const armGestureFallback = () => {
       window.addEventListener('pointerdown', kick);
       window.addEventListener('keydown', kick);
+    };
+    const onExpired = () => {
+      void attempt().then((ok) => {
+        if (!ok) armGestureFallback();
+      });
     };
     void (async () => {
       if (driveIsConnected()) {
         startAutoSync();
         return;
       }
-      const ok = await driveTrySilentConnect();
+      const ok = await attempt();
       if (cancelled) return;
-      if (ok) onReconnected();
-      else armGestureFallback();
+      if (!ok) armGestureFallback();
     })();
+    window.addEventListener('notes-drive-expired', onExpired);
     return () => {
       cancelled = true;
       window.removeEventListener('pointerdown', kick);
       window.removeEventListener('keydown', kick);
+      window.removeEventListener('notes-drive-expired', onExpired);
       stopAutoSync();
     };
   }, []);
