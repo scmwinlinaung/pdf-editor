@@ -1,9 +1,11 @@
 name: Publish @winlinaung/ink-engine
 
 # Keep the npm package in lockstep with the website: any push to main that
-# touches the ink engine (or this workflow) auto-bumps the patch version,
-# runs the smoke suite, builds, and publishes. Manual dispatch available for
-# republishing without an engine change.
+# touches the ink engine (or this workflow) runs the smoke suite, builds, and
+# publishes. The target version is patch(max(registry latest, package.json))
+# so registry/repo drift can never collide with a taken version (E403), and
+# `release:` sync commits — which only realign package.json — skip publish.
+# Manual dispatch available for republishing without an engine change.
 on:
   push:
     branches: [main]
@@ -30,19 +32,34 @@ jobs:
         with:
           node-version: 22
           registry-url: 'https://registry.npmjs.org/'
-      - name: Notice when the NPM_TOKEN secret is not set yet
-        if: env.NPM_TOKEN == ''
-        run: echo "Repo secret NPM_TOKEN is not set — skipping publish. Add it under Settings → Secrets and variables → Actions, then re-run this workflow (Actions tab → Publish @winlinaung/ink-engine → Run workflow)."
+      - id: gate
+        name: Decide whether this push should publish
+        run: |
+          if [ -z "$NPM_TOKEN" ]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "Repo secret NPM_TOKEN is not set — skipping publish. Add it under Settings → Secrets and variables → Actions, then re-run this workflow (Actions tab → Publish @winlinaung/ink-engine → Run workflow)."
+          elif [[ "$(git log -1 --pretty=%s)" == release:* ]]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "HEAD is a release-sync commit — the version it names is already on the registry; skipping."
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
       - run: npm install
-        if: env.NPM_TOKEN != ''
+        if: steps.gate.outputs.publish == 'true'
       - run: npm test
-        if: env.NPM_TOKEN != ''
+        if: steps.gate.outputs.publish == 'true'
       - name: Bump patch version (registry is the source of truth)
-        if: env.NPM_TOKEN != ''
-        run: npm version patch --no-git-tag-version
+        if: steps.gate.outputs.publish == 'true'
         working-directory: packages/ink-engine
+        run: |
+          LATEST=$(npm view "@winlinaung/ink-engine" version)
+          LOCAL=$(node -p "require('./package.json').version")
+          BASE=$(node -e "const a=process.argv[1].split('.').map(Number),b=process.argv[2].split('.').map(Number);let hi=process.argv[1];for(let i=0;i<3;i++){if(a[i]!==b[i]){hi=a[i]>b[i]?process.argv[1]:process.argv[2];break}}console.log(hi)" "$LATEST" "$LOCAL")
+          echo "registry=$LATEST local=$LOCAL -> base=$BASE"
+          npm version "$BASE" --no-git-tag-version --allow-same-version
+          npm version patch --no-git-tag-version
       - run: npm publish --access public
-        if: env.NPM_TOKEN != ''
+        if: steps.gate.outputs.publish == 'true'
         working-directory: packages/ink-engine
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
