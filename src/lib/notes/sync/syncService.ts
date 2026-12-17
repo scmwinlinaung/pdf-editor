@@ -7,22 +7,24 @@ import { listPages, getSyncMeta, putSyncMeta } from '@winlinaung/ink-engine/web'
 import type { PageSaver } from '@winlinaung/ink-engine/core';
 import type { NoteNotebook } from '@winlinaung/ink-engine/core';
 import { resolveSync, type SyncAction } from './conflict';
-import { driveListBackups, drivePull, drivePush } from './googleDrive';
+import { driveListBackups, drivePull, drivePush, type DriveBackupInfo } from './googleDrive';
 
 export interface SyncResult {
   action: SyncAction;
   message: string;
 }
 
-/** Sync one notebook with its Drive backup. */
+/** Sync one notebook with its Drive backup. Callers that sync several
+ * notebooks in a row should fetch the backup list once and pass it as
+ * `backups` — each entry here otherwise costs a Drive query. */
 export async function syncNotebookToDrive(
   nb: NoteNotebook,
   flush?: PageSaver['flush'],
+  backups?: DriveBackupInfo[],
 ): Promise<SyncResult> {
   const pages = await listPages(nb.id);
   const meta = await getSyncMeta(nb.id);
-  const backups = await driveListBackups();
-  const remote = backups.find((b) => b.notebookId === nb.id) ?? null;
+  const remote = (backups ?? (await driveListBackups())).find((b) => b.notebookId === nb.id) ?? null;
 
   const action = resolveSync(
     { updatedAt: nb.updatedAt, dirty: true },

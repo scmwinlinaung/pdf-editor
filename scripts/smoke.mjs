@@ -1476,5 +1476,30 @@ check('drive connect with GIS → connected', driveIsConnected());
 driveDisconnect();
 check('drive disconnect clears token', !driveIsConnected());
 
+// 43. auto-backup sweep decision — autoSync's pickAutoPushes must be
+// idempotent: equal timestamps = already backed up (re-pushing every
+// unchanged note every sweep would burn quota), remote-newer = conflict
+// that stays user-driven, only "no backup yet" and "local newer" push.
+{
+  const { pickAutoPushes } = await import('../src/lib/notes/sync/autoSync.ts');
+  const backups = [
+    { fileId: 'f1', name: 'a.notes.zip', updatedAt: 100, notebookId: 'n1' },
+    { fileId: 'f2', name: 'b.notes.zip', updatedAt: 50, notebookId: 'n2' },
+    { fileId: 'f3', name: 'c.notes.zip', updatedAt: 99, notebookId: 'n4' },
+    { fileId: 'f4', name: 'e.notes.zip', updatedAt: 99, notebookId: 'n5' },
+  ];
+  const notebooks = [
+    { id: 'n1', updatedAt: 100 }, // equal → backup current, skip
+    { id: 'n2', updatedAt: 200 }, // local newer → push
+    { id: 'n3', updatedAt: 10 }, // no backup yet → push
+    { id: 'n4', updatedAt: 5 }, // remote newer → conflict, never auto
+    { id: 'n5', updatedAt: 99 }, // equal → skip
+  ];
+  const picks = pickAutoPushes(notebooks, backups);
+  check('autoSync pushes only unbacked/local-newer notes', JSON.stringify(picks) === JSON.stringify(['n2', 'n3']), picks);
+  check('autoSync empty library → nothing to push', pickAutoPushes([], backups).length === 0);
+  check('autoSync no backups → push everything', JSON.stringify(pickAutoPushes(notebooks, [])) === JSON.stringify(['n1', 'n2', 'n3', 'n4', 'n5']));
+}
+
 console.log(out.join('\n'));
 console.log(`\n${out.filter((l) => l.startsWith('PASS')).length}/${out.length} passed`);

@@ -23,6 +23,7 @@ import { renderPageThumb } from '@winlinaung/ink-engine/web';
 import { importPdfAsNotebook } from '@/lib/notes/importPdf';
 import { parseBackupZip, restoreBackup } from '@/lib/notes/backup';
 import { driveConnect, driveDisconnect, driveIsConnected, driveListBackups, drivePull, hasDriveClientId, type DriveBackupInfo } from '@/lib/notes/sync/googleDrive';
+import { startAutoSync, stopAutoSync } from '@/lib/notes/sync/autoSync';
 import { syncNotebookToDrive } from '@/lib/notes/sync/syncService';
 
 function timeAgo(ts: number): string {
@@ -105,6 +106,17 @@ export function LibraryView({ onOpen }: { onOpen(id: string): void }) {
   useEffect(() => {
     if (driveIsConnected()) setDriveConnected(true);
   }, []);
+  // surface background auto-backup sweeps in the panel — the silent reconnect
+  // can land after this component mounted, so refresh the connected state too
+  useEffect(() => {
+    const onAuto = (e: Event) => {
+      const detail = (e as CustomEvent<{ summary: string }>).detail;
+      setDriveConnected(driveIsConnected());
+      if (detail?.summary) setDriveMsg(detail.summary);
+    };
+    window.addEventListener('notes-autosync', onAuto);
+    return () => window.removeEventListener('notes-autosync', onAuto);
+  }, []);
 
   /** Back up every notebook (sequential, one Drive query per note).
    * Connecting counts as consent — driveToggle runs this right after OAuth. */
@@ -147,6 +159,7 @@ export function LibraryView({ onOpen }: { onOpen(id: string): void }) {
     setDriveMsg('');
     if (driveConnected) {
       driveDisconnect();
+      stopAutoSync(); // explicit off — no more background sweeps
       setDriveConnected(false);
       setDriveBackups([]);
       return;
@@ -161,6 +174,7 @@ export function LibraryView({ onOpen }: { onOpen(id: string): void }) {
       setDriveConnected(driveIsConnected());
       setDriveBackups(await driveListBackups());
       await syncAllNotes(); // connecting counts as consent to back up
+      startAutoSync(); // then keep backing up every minute
     } catch (err) {
       setDriveMsg(err instanceof Error ? err.message : 'Drive connect failed.');
     } finally {
@@ -358,7 +372,8 @@ export function LibraryView({ onOpen }: { onOpen(id: string): void }) {
                 {driveMsg && <p className="mt-2 text-xs text-slate-500">{driveMsg}</p>}
                 {driveConnected && (
                   <p className="mt-2 text-xs text-emerald-700">
-                    Backups go to the “pdfeditor-notes” folder in your Drive. Use a note's menu → “Sync to Drive”.
+                    Backups go to the “pdfeditor-notes” folder in your Drive and run automatically every minute while
+                    connected. Disconnect stops them.
                   </p>
                 )}
                 {driveConnected && driveBackups.length > 0 && (

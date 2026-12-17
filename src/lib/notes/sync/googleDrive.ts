@@ -44,6 +44,31 @@ let gisPromise: Promise<GoogleGlobal> | null = null;
 let tokenClient: GoogleTokenClient | null = null;
 let accessToken: string | null = null;
 
+// The token itself is memory-only (never stored), but the FACT that the user
+// connected is a localStorage preference: it lets the next visit attempt a
+// SILENT Google reconnect (no popup — GIS remembers the grant). Explicit
+// Disconnect clears it. Nothing Google-side happens on a visit unless the
+// user deliberately connected before.
+const PREF_KEY = 'pdfeditor-drive-enabled';
+
+function setEnabledPref(on: boolean): void {
+  try {
+    if (on) localStorage.setItem(PREF_KEY, '1');
+    else localStorage.removeItem(PREF_KEY);
+  } catch {
+    // storage unavailable — connection still works for this visit
+  }
+}
+
+/** did the user connect on a previous visit (and not disconnect)? */
+export function driveWasEnabled(): boolean {
+  try {
+    return localStorage.getItem(PREF_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 function loadGis(): Promise<GoogleGlobal> {
   gisPromise ??= new Promise((resolve, reject) => {
     const w = window as unknown as GoogleGlobal;
@@ -76,6 +101,7 @@ export async function driveConnect(): Promise<void> {
     tokenClient!.callback = (response) => {
       if (response.access_token) {
         accessToken = response.access_token;
+        setEnabledPref(true);
         resolve();
       } else {
         reject(new Error(response.error ?? 'Google sign-in failed.'));
@@ -85,12 +111,48 @@ export async function driveConnect(): Promise<void> {
   });
 }
 
+/**
+ * Silent reconnect for returning visitors: same flow as driveConnect but
+ * safe to call from page load — with `prompt: ''` and an existing grant GIS
+ * returns a token without any popup; if interaction would be needed (revoked
+ * grant, signed-out Google) the popup is blocked/fails and we resolve false,
+ * leaving the normal Connect button as the fallback. No gesture, no popup.
+ */
+export async function driveTrySilentConnect(): Promise<boolean> {
+  if (!hasDriveClientId() || !driveWasEnabled()) return false;
+  try {
+    const gapi = await loadGis();
+    const oauth2 = gapi.google?.accounts?.oauth2;
+    if (!oauth2) return false;
+    tokenClient = oauth2.initTokenClient({
+      client_id: CLIENT_ID as string,
+      scope: SCOPE,
+      callback: () => {},
+    });
+    await new Promise<void>((resolve, reject) => {
+      tokenClient!.callback = (response) => {
+        if (response.access_token) {
+          accessToken = response.access_token;
+          resolve();
+        } else {
+          reject(new Error(response.error ?? 'silent connect failed'));
+        }
+      };
+      tokenClient!.requestAccessToken({ prompt: '' });
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function driveIsConnected(): boolean {
   return accessToken !== null;
 }
 
 export function driveDisconnect(): void {
   accessToken = null;
+  setEnabledPref(false); // explicit off — no silent reconnect next visit
 }
 
 async function api(url: string, init?: RequestInit): Promise<Response> {
