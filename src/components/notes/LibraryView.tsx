@@ -100,6 +100,43 @@ export function LibraryView({ onOpen }: { onOpen(id: string): void }) {
   const [driveMsg, setDriveMsg] = useState('');
   const [driveBackups, setDriveBackups] = useState<DriveBackupInfo[]>([]);
 
+  /** Back up every notebook (sequential, one Drive query per note).
+   * Connecting counts as consent — driveToggle runs this right after OAuth. */
+  const syncAllNotes = useCallback(async () => {
+    setDriveBusy(true);
+    try {
+      let pushed = 0;
+      let current = 0;
+      let restored = 0;
+      let conflicts = 0;
+      const failures: string[] = [];
+      for (let i = 0; i < notebooks.length; i += 1) {
+        const nb = notebooks[i];
+        setDriveMsg(`Backing up “${nb.name}” (${i + 1}/${notebooks.length})…`);
+        try {
+          const res = await syncNotebookToDrive(nb);
+          if (res.action === 'push') pushed += 1;
+          else if (res.action === 'none') current += 1;
+          else if (res.action === 'pull') restored += 1;
+          else conflicts += 1;
+        } catch (err) {
+          failures.push(`“${nb.name}”: ${err instanceof Error ? err.message : 'sync failed'}`);
+        }
+      }
+      if (restored + conflicts > 0) await reload();
+      const parts: string[] = [];
+      if (pushed) parts.push(`${pushed} note${pushed === 1 ? '' : 's'} backed up`);
+      if (current) parts.push(`${current} already up to date`);
+      if (restored) parts.push(`${restored} restored from Drive`);
+      if (conflicts) parts.push(`${conflicts} conflict${conflicts === 1 ? '' : 's'} — both versions kept`);
+      if (failures.length) parts.push(`Failed: ${failures.join('; ')}`);
+      setDriveMsg(parts.join(' · ') || 'No notes to back up yet.');
+      setDriveBackups(await driveListBackups());
+    } finally {
+      setDriveBusy(false);
+    }
+  }, [notebooks, reload]);
+
   const driveToggle = useCallback(async () => {
     setDriveMsg('');
     if (driveConnected) {
@@ -117,12 +154,13 @@ export function LibraryView({ onOpen }: { onOpen(id: string): void }) {
       await driveConnect();
       setDriveConnected(driveIsConnected());
       setDriveBackups(await driveListBackups());
+      await syncAllNotes(); // connecting counts as consent to back up
     } catch (err) {
       setDriveMsg(err instanceof Error ? err.message : 'Drive connect failed.');
     } finally {
       setDriveBusy(false);
     }
-  }, [driveConnected]);
+  }, [driveConnected, syncAllNotes]);
 
   const syncNotebook = useCallback(
     async (nb: NoteNotebook) => {
@@ -301,6 +339,16 @@ export function LibraryView({ onOpen }: { onOpen(id: string): void }) {
                 >
                   {driveBusy ? 'Working…' : driveConnected ? 'Disconnect Drive' : 'Connect Google Drive'}
                 </button>
+                {driveConnected && notebooks.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void syncAllNotes()}
+                    disabled={driveBusy}
+                    className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                  >
+                    Sync all notes
+                  </button>
+                )}
                 {driveMsg && <p className="mt-2 text-xs text-slate-500">{driveMsg}</p>}
                 {driveConnected && (
                   <p className="mt-2 text-xs text-emerald-700">

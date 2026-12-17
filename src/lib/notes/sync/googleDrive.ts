@@ -146,10 +146,19 @@ export async function driveListBackups(): Promise<DriveBackupInfo[]> {
   }));
 }
 
-/** Upload a backup bundle for a notebook (multipart). Returns the fileId. */
-export async function drivePush(bundle: Blob, notebookId: string, updatedAt: number, existingFileId?: string): Promise<string> {
+/** Upload a backup bundle for a notebook (multipart). Returns the fileId.
+ * Files are named after the NOTE (matching is by appProperties.notebookId,
+ * so friendly names never break sync). */
+export async function drivePush(
+  bundle: Blob,
+  notebookId: string,
+  notebookName: string,
+  updatedAt: number,
+  existingFileId?: string,
+): Promise<string> {
   const folderId = await ensureFolder();
-  const name = `${notebookId}.notes.zip`;
+  const safeName = notebookName.replace(/[\\/:*?"<>|]+/g, '-').trim() || 'note';
+  const name = `${safeName}.notes.zip`;
   const boundary = `notes${Date.now()}`;
   const meta = JSON.stringify({
     name,

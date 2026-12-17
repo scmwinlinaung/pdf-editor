@@ -65,7 +65,7 @@ export async function syncNotebookToDrive(
   async function pushBundle(nbInner: NoteNotebook, pagesInner: Awaited<ReturnType<typeof listPages>>, existingFileId?: string, _lastSyncedAt?: number): Promise<string> {
     const assets = await collectNotebookAssets(nbInner, pagesInner);
     const bundle = await buildBackupZip(nbInner, pagesInner, assets);
-    const fileId = await drivePush(bundle, nbInner.id, nbInner.updatedAt, existingFileId);
+    const fileId = await drivePush(bundle, nbInner.id, nbInner.name, nbInner.updatedAt, existingFileId);
     await putSyncMeta({
       notebookId: nbInner.id,
       lastSyncedRev: 0,
