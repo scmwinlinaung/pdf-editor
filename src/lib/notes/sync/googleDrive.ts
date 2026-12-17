@@ -259,13 +259,16 @@ export async function drivePush(
   existingFileId?: string,
   fingerprint?: string,
 ): Promise<string> {
-  const folderId = await ensureFolder();
+  // `parents` is only writable at CREATION — including it on an update is a
+  // 403 ("The parents field is not directly writable"). Updates keep the
+  // file's folder as-is, so skip both the field and the folder lookup.
+  const folderId = existingFileId ? null : await ensureFolder();
   const safeName = notebookName.replace(/[\\/:*?"<>|]+/g, '-').trim() || 'note';
   const name = `${safeName}.notes.zip`;
   const boundary = `notes${Date.now()}`;
   const meta = JSON.stringify({
     name,
-    parents: [folderId],
+    ...(existingFileId ? {} : { parents: [folderId] }),
     appProperties: { notebookId, updatedAt: String(updatedAt), ...(fingerprint ? { fingerprint } : {}) },
   });
   const metaBytes = new TextEncoder().encode(

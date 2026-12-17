@@ -1476,6 +1476,32 @@ check('drive connect with GIS → connected', driveIsConnected());
 driveDisconnect();
 check('drive disconnect clears token', !driveIsConnected());
 
+// 43b. drivePush create vs update contract — `parents` is only writable at
+// creation; sending it on a PATCH is Drive 403 "The parents field is not
+// directly writable" (surfaced live by sync-all on an already-backed-up note)
+{
+  const gd = await import('../src/lib/notes/sync/googleDrive.ts');
+  await driveConnect(); // reuse the GIS mock above for a fresh token
+  const calls = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), method: init?.method ?? 'GET', body: Buffer.from(init?.body ?? []).toString('latin1') });
+    if (calls.length === 1) return { ok: true, status: 200, json: async () => ({ files: [] }) }; // folder search
+    if (calls.length === 2) return { ok: true, status: 200, json: async () => ({ id: 'fold1' }) }; // folder create
+    return { ok: true, status: 200, json: async () => ({ id: `file${calls.length}` }) }; // uploads
+  };
+  const blob = new Blob(['bundle-bytes']);
+  await gd.drivePush(blob, 'nb1', 'My note', 100, undefined, 'fp1');
+  await gd.drivePush(blob, 'nb1', 'My note', 200, 'file-9', 'fp2');
+  globalThis.fetch = realFetch;
+  driveDisconnect();
+
+  check('drivePush create: POST to uploads endpoint', calls[2].method === 'POST' && calls[2].url.includes('upload/drive/v3/files?uploadType=multipart'), calls[2].url);
+  check('drivePush create: metadata has parents + fingerprint', calls[2].body.includes('"parents":["fold1"]') && calls[2].body.includes('"fingerprint":"fp1"'));
+  check('drivePush update: PATCH to the existing file, folder lookup SKIPPED', calls[3].method === 'PATCH' && calls[3].url.includes('/files/file-9?') && calls.length === 4, calls[3].url);
+  check('drivePush update: metadata has NO parents, keeps appProperties', !calls[3].body.includes('"parents"') && calls[3].body.includes('"fingerprint":"fp2"') && calls[3].body.includes('"notebookId":"nb1"'));
+}
+
 // 43. auto-backup sweep decision — autoSync's pickAutoPushes must be
 // idempotent: equal timestamps = already backed up (re-pushing every
 // unchanged note every sweep would burn quota), remote-newer = conflict
