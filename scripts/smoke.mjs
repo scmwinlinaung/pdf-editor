@@ -1451,6 +1451,7 @@ const voice = await import('../src/lib/voice/commands.ts');
 // (no popup, no gesture), so revisits never need a Connect click. The
 // stored refresh token doubles as the "connected before" preference.
 process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID = 'smoke-test-client-id';
+process.env.NEXT_PUBLIC_GOOGLE_CLIENT_SECRET = 'smoke-secret';
 const gd = await import('../src/lib/notes/sync/googleDrive.ts');
 const { driveConnect, driveTrySilentConnect, driveIsConnected, driveDisconnect, driveWasEnabled } = gd;
 // minimal browser shims — Node 22 provides global crypto/btoa/URL
@@ -1472,8 +1473,40 @@ check('no stored refresh → disconnected + not "was enabled"', !driveIsConnecte
   const err = await driveConnect().catch((e) => e);
   check('drive connect with popup blocked → friendly error', err instanceof Error && err.message.includes('Popup blocked'), err?.message);
 }
+// full connect flow: a fake popup "redirects back" and hands the code over
+// via postMessage — the exchange must carry the PKCE verifier + client_secret
+// (Google requires the secret for Web-application clients even with PKCE)
+{
+  let lastTokenBody = '';
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.includes('oauth2.googleapis.com/token')) {
+      lastTokenBody = String(init?.body ?? '');
+      return { ok: true, status: 200, json: async () => ({ access_token: 'conn-tok', refresh_token: 'refresh-conn' }) };
+    }
+    return realFetch(url, init);
+  };
+  let openedUrl = '';
+  const listeners = {};
+  globalThis.window = {
+    location: { origin: 'https://pdfeditor.asia' },
+    open: (url) => { openedUrl = String(url); return { closed: false }; },
+    addEventListener: (type, fn) => { listeners[type] = fn; },
+    removeEventListener: (type) => { delete listeners[type]; },
+  };
+  const connecting = driveConnect();
+  // driveConnect awaits the PKCE digest before opening the popup — poll for it
+  for (let i = 0; i < 200 && !openedUrl; i++) await new Promise((r) => setTimeout(r, 5));
+  const auth = new URL(openedUrl);
+  check('connect popup → Google auth: code + PKCE + offline + redirect URI', auth.searchParams.get('response_type') === 'code' && auth.searchParams.get('access_type') === 'offline' && auth.searchParams.get('redirect_uri') === 'https://pdfeditor.asia/notes/' && auth.searchParams.get('code_challenge_method') === 'S256', openedUrl);
+  listeners.message({ origin: 'https://pdfeditor.asia', data: { source: 'pdfeditor-drive-auth', code: 'auth-code-1', state: auth.searchParams.get('state') } });
+  await connecting;
+  check('code exchange sends client_secret + verifier + redirect', lastTokenBody.includes('grant_type=authorization_code') && lastTokenBody.includes('client_secret=smoke-secret') && lastTokenBody.includes('code_verifier=') && lastTokenBody.includes('redirect_uri=https%3A%2F%2Fpdfeditor.asia%2Fnotes%2F'), lastTokenBody);
+  check('connect stores refresh token → future visits reconnect silently', driveIsConnected() && mem.get('pdfeditor-drive-refresh') === 'refresh-conn');
+}
 const realFetch = globalThis.fetch;
 let tokenCalls = 0;
+let refreshGrantBody = '';
 const stubTokenOk = () => {
   tokenCalls++;
   return { ok: true, status: 200, json: async () => ({ access_token: `silent-tok-${tokenCalls}` }) };
@@ -1483,6 +1516,7 @@ globalThis.fetch = async (url, init) => {
   if (u.includes('oauth2.googleapis.com/token')) {
     const body = String(init?.body ?? '');
     if (!body.includes('grant_type=refresh_token')) return { ok: false, status: 400, json: async () => ({ error: 'unsupported_grant_type' }) };
+    refreshGrantBody = body;
     return stubTokenOk();
   }
   return realFetch(url, init);
@@ -1490,6 +1524,7 @@ globalThis.fetch = async (url, init) => {
 mem.set('pdfeditor-drive-refresh', 'refresh-1');
 check('silent connect with stored refresh → true', await driveTrySilentConnect());
 check('silent connect → connected', driveIsConnected());
+check('refresh grant also sends client_secret', refreshGrantBody.includes('grant_type=refresh_token') && refreshGrantBody.includes('client_secret=smoke-secret'), refreshGrantBody);
 // revoked grant (invalid_grant) clears the stored token — next visit is a
 // normal connect, not an endless silent failure
 globalThis.fetch = async () => ({ ok: false, status: 400, json: async () => ({ error: 'invalid_grant' }) });
