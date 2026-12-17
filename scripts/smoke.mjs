@@ -1396,6 +1396,57 @@ const voice = await import('../src/lib/voice/commands.ts');
 }
 
 
+// 41. handwriting OCR plumbing — pure line segmentation + escalation rules
+{
+  const hw = await import('../src/lib/notes/handwriting.ts');
+
+  const raster = (w, h) => ({ data: new Uint8ClampedArray(w * h * 4).fill(255), width: w, height: h });
+  const inkRect = (r, x0, y0, x1, y1) => {
+    for (let y = y0; y <= y1; y += 1) {
+      for (let x = x0; x <= x1; x += 1) {
+        const i = (y * r.width + x) * 4;
+        r.data[i] = 0; r.data[i + 1] = 0; r.data[i + 2] = 0; r.data[i + 3] = 255;
+      }
+    }
+  };
+
+  check('findLineBoxes blank → []', hw.findLineBoxes(raster(100, 60)).length === 0);
+
+  const one = raster(120, 60);
+  inkRect(one, 20, 10, 90, 30);
+  const oneBoxes = hw.findLineBoxes(one);
+  check('findLineBoxes single line → 1 box', oneBoxes.length === 1, oneBoxes);
+  check('findLineBoxes trims to ink columns (+pad)', oneBoxes[0].x <= 20 && oneBoxes[0].x + oneBoxes[0].width >= 91, oneBoxes[0]);
+  check('findLineBoxes covers ink rows (+pad)', oneBoxes[0].y <= 10 && oneBoxes[0].y + oneBoxes[0].height >= 31, oneBoxes[0]);
+
+  const two = raster(120, 100);
+  inkRect(two, 10, 10, 100, 25);
+  inkRect(two, 10, 50, 100, 65);
+  const twoBoxes = hw.findLineBoxes(two);
+  check('findLineBoxes two lines → 2 boxes', twoBoxes.length === 2, twoBoxes);
+  check('findLineBoxes reading order (top first)', twoBoxes[0].y < twoBoxes[1].y);
+
+  const dot = raster(120, 60);
+  inkRect(dot, 30, 30, 80, 45); // letter body
+  inkRect(dot, 50, 25, 55, 27); // i-dot, 2 blank rows above the body
+  check('findLineBoxes merges i-dot (2px gap)', hw.findLineBoxes(dot).length === 1, hw.findLineBoxes(dot));
+
+  const speck = raster(120, 60);
+  inkRect(speck, 40, 20, 45, 24); // 5 px tall — below the noise floor
+  check('findLineBoxes drops specks', hw.findLineBoxes(speck).length === 0, hw.findLineBoxes(speck));
+
+  const queue = await import('../src/lib/notes/ocrQueue.ts');
+  check('validHandwriting ≥2 latin tokens', queue.validHandwriting('Hello world today'));
+  check('validHandwriting single token → false', !queue.validHandwriting('Hello'));
+  check('validHandwriting myanmar-only → false', !queue.validHandwriting('မင်္ဂလာပါ ကဗျာစာအုပ်'));
+  check('escalate: typed-only page never', !queue.shouldEscalateToHandwriting({ text: '', confidence: 10, weak: true }, false));
+  check('escalate: successful burmese read never', !queue.shouldEscalateToHandwriting({ text: 'မင်္ဂလာပါ ကဗျာစာအုပ် တစ်အုပ်', confidence: 55, weak: false }, true));
+  check('escalate: weak read + strokes', queue.shouldEscalateToHandwriting({ text: '', confidence: 20, weak: true }, true));
+  check('escalate: marginal handwriting conf < 70', queue.shouldEscalateToHandwriting({ text: 'some words here', confidence: 61, weak: false }, true));
+  check('escalate: strong print read no', !queue.shouldEscalateToHandwriting({ text: 'Printed heading text', confidence: 88, weak: false }, true));
+}
+
+
 // 10. Drive connect — GIS lives at window.google.accounts.oauth2 (regression:
 // the code once read window.accounts and crashed with "reading 'oauth2'")
 process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID = 'smoke-test-client-id';

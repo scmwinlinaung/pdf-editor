@@ -173,7 +173,8 @@ export function SummaryPanel({ summarizer, notebookName, onInsertPage, onClose }
       ) : (
         <p className="mt-2 px-3 text-[11px] text-slate-400">
           Summarizes typed text and handwriting from every page — nothing is uploaded. Long English notes use a
-          ~287 MB AI model (downloaded once); short notes and non-English notes get key lines instantly.
+          ~287 MB AI model (downloaded once); handwriting pages may also load a ~64 MB handwriting reader. Short
+          notes and non-English notes get key lines instantly.
         </p>
       )}
 

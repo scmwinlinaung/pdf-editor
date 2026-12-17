@@ -6,7 +6,7 @@
     "packages/*"
   ],
   "scripts": {
-    "assets": "node scripts/copy-pdf-worker.mjs && node scripts/copy-tesseract-assets.mjs && node scripts/copy-kokoro-assets.mjs && node scripts/copy-summarizer-assets.mjs",
+    "assets": "node scripts/copy-pdf-worker.mjs && node scripts/copy-tesseract-assets.mjs && node scripts/copy-kokoro-assets.mjs && node scripts/copy-summarizer-assets.mjs && node scripts/copy-trocr-assets.mjs",
     "predev": "npm run assets",
     "dev": "next dev",
     "prebuild": "npm run assets",

@@ -3,12 +3,20 @@
 // useNoteSummarizer — on-device AI summary of the whole notebook: OCR any
 // rev-stale pages first (same loop/cache discipline as useOcrSearch), collect
 // typed + recognized text, then run the self-hosted distilbart pipeline.
-// The transformers module is imported lazily so the notes page never loads it
-// until the user actually summarizes.
+// Pages whose tesseract read is weak/marginal (cursive English) escalate to
+// the self-hosted TrOCR handwriting model during the OCR pass — the download
+// progress reuses the 'model' status UI. The transformers module is imported
+// lazily so the notes page never loads it until the user actually summarizes.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { NotePage } from '@winlinaung/ink-engine/core';
-import { recognizeCanvas, disposeOcrWorker } from '@/lib/notes/ocrQueue';
+import {
+  disposeOcrWorker,
+  recognizeCanvasHandwriting,
+  recognizeCanvasRead,
+  shouldEscalateToHandwriting,
+  validHandwriting,
+} from '@/lib/notes/ocrQueue';
 import { renderPageToRasterCanvas, putPage } from '@winlinaung/ink-engine/web';
 import { SUMMARY_AI_MIN_CHARS, collectNoteText, extractiveSummary, latinShare } from '@/lib/notes/summarizeText';
 import type { ModelLoadProgress } from '@/lib/notes/summarizeModel';
@@ -66,7 +74,26 @@ export function useNoteSummarizer(pages: NotePage[]): UseNoteSummarizer {
         for (const page of stale) {
           try {
             const canvas = renderPageToRasterCanvas(page, 1000);
-            const text = (await recognizeCanvas(canvas)).trim();
+            let read = await recognizeCanvasRead(canvas);
+            if (shouldEscalateToHandwriting(read, page.strokes.length > 0)) {
+              // tesseract couldn't read the handwriting — escalate to the
+              // self-hosted TrOCR model (first use downloads ~64 MB; the
+              // progress bar reuses the 'model' status UI)
+              setStatus('model');
+              try {
+                const hw = (await recognizeCanvasHandwriting(canvas, (p) => {
+                  if (alive()) setModelProgress(p);
+                })).trim();
+                if (validHandwriting(hw)) read = { ...read, text: hw };
+              } catch {
+                // handwriting model unavailable — the tesseract read stands
+              }
+              if (alive()) {
+                setStatus('ocr');
+                setModelProgress(null);
+              }
+            }
+            const text = read.text.trim();
             ocrTextsRef.current[page.id] = { text, rev: page.rev };
             // cache back without rev bump (avoid self-retrigger)
             await putPage({ ...page, ocr: { text, rev: page.rev, doneAt: Date.now() } });

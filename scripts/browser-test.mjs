@@ -1120,6 +1120,58 @@ if (process.env.SUMMARIZER_E2E) {
   await page.close();
 }
 
+// --- Test 22b2b-handwriting: notes — TrOCR escalation end-to-end (HANDWRITING_E2E=1; ~64 MB model) ---
+// Drawn block strokes read weak/marginal by tesseract → the summarizer's OCR
+// pass escalates to the self-hosted handwriting model. Asserts the plumbing
+// (model downloads from this origin, line crops read, run completes) —
+// recognition quality itself is probe-validated, not asserted here.
+if (process.env.HANDWRITING_E2E) {
+  const page = await newPage();
+  // the decoder onnx is only fetched when the escalation actually instantiates
+  // the handwriting pipeline — its presence in the request log proves the
+  // browser-side model ran (a swallowed failure would leave no request)
+  const trocrRequests = [];
+  page.on('request', (r) => {
+    if (r.url().includes('/trocr/')) trocrRequests.push(r.url());
+  });
+  await page.goto(`${BASE}/notes/`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'New note' }).first().click();
+  await page.locator('canvas').first().waitFor({ timeout: 15000 });
+  await page.waitForTimeout(600);
+  const box = await canvasBox(page);
+
+  // block letters "HI" — tesseract reads 2 letters as <8 chars → weak → escalate
+  const draw = async (x0, y0, x1, y1) => {
+    await page.mouse.move(box.x + x0, box.y + y0);
+    await page.mouse.down();
+    await page.mouse.move(box.x + x1, box.y + y1, { steps: 12 });
+    await page.mouse.up();
+    await page.waitForTimeout(200);
+  };
+  const top = 150;
+  const bot = 270;
+  await draw(120, top, 120, bot); // H left
+  await draw(160, top, 160, bot); // H right
+  await draw(120, (top + bot) / 2, 160, (top + bot) / 2); // H bar
+  await draw(220, top, 220, bot); // I
+  await page.getByLabel('Note name').click();
+  await page.waitForTimeout(800);
+
+  await page.getByRole('button', { name: 'Summarize note' }).click();
+  await page.getByRole('button', { name: 'Summarize', exact: true }).click();
+  // first run downloads the ~64 MB handwriting model from this origin, then
+  // wasm inference; short note → extractive path (no distilbart) after OCR
+  await page.getByRole('button', { name: 'Copy summary' }).waitFor({ timeout: 600000 });
+  const keyText = await page.locator('p.whitespace-pre-wrap').innerText();
+  check('notes handwriting: escalation run completes with output', keyText.trim().length > 0, JSON.stringify(keyText).slice(0, 80));
+  check(
+    'notes handwriting: model fetched from this origin',
+    trocrRequests.some((u) => u.includes('decoder_model_merged_quantized.onnx')),
+    `${trocrRequests.length} trocr requests`,
+  );
+  await page.close();
+}
+
 // --- Test 22b3: notes — export PDF, backup ZIP round-trip ---
 {
   const page = await newPage();

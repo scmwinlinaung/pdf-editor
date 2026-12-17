@@ -99,6 +99,12 @@ export function LibraryView({ onOpen }: { onOpen(id: string): void }) {
   const [driveBusy, setDriveBusy] = useState(false);
   const [driveMsg, setDriveMsg] = useState('');
   const [driveBackups, setDriveBackups] = useState<DriveBackupInfo[]>([]);
+  // the access token lives in module memory, so it survives in-site
+  // navigation (notes → tools → notes) even though this component remounts —
+  // reflect that instead of showing a stale "Connect" state
+  useEffect(() => {
+    if (driveIsConnected()) setDriveConnected(true);
+  }, []);
 
   /** Back up every notebook (sequential, one Drive query per note).
    * Connecting counts as consent — driveToggle runs this right after OAuth. */
