@@ -20,7 +20,10 @@ export interface RulerOverlayProps {
 
 export function RulerOverlay({ ruler, cssW, cssH, rectRef, transformRef, onRulerChange }: RulerOverlayProps) {
   const dragRef = useRef<{ kind: 'move' | 'rotate'; startX: number; startY: number; ruler: RulerState } | null>(null);
-  const ticks = useMemo(() => rulerTicks(ruler.lenFrac * cssW), [ruler.lenFrac, cssW]);
+  // thickness is ambient — carried on RulerState so overlay + snap math agree
+  const barH = ruler.barHPx ?? RULER_BAR_H_PX;
+  const k = barH / RULER_BAR_H_PX;
+  const ticks = useMemo(() => rulerTicks(ruler.lenFrac * cssW, barH), [ruler.lenFrac, cssW, barH]);
 
   return (
     <div
@@ -30,7 +33,7 @@ export function RulerOverlay({ ruler, cssW, cssH, rectRef, transformRef, onRuler
         left: `${ruler.xF * 100}%`,
         top: `${ruler.yF * 100}%`,
         width: `${ruler.lenFrac * 100}%`,
-        height: RULER_BAR_H_PX,
+        height: barH,
         transform: `translate(-50%, -50%) rotate(${ruler.angle}rad)`,
         background: 'rgba(255,255,255,0.94)',
         border: '1px solid #cbd5e1',
@@ -69,7 +72,7 @@ export function RulerOverlay({ ruler, cssW, cssH, rectRef, transformRef, onRuler
         <svg
           width="100%"
           height="100%"
-          viewBox={`0 0 ${Math.max(ruler.lenFrac * cssW, 1)} ${RULER_BAR_H_PX}`}
+          viewBox={`0 0 ${Math.max(ruler.lenFrac * cssW, 1)} ${barH}`}
           preserveAspectRatio="none"
           aria-hidden="true"
         >
@@ -91,8 +94,8 @@ export function RulerOverlay({ ruler, cssW, cssH, rectRef, transformRef, onRuler
                 <text
                   key={`tick-label-${i}`}
                   x={t.x + 3}
-                  y={24}
-                  fontSize={9.5}
+                  y={Math.round(24 * k)}
+                  fontSize={9.5 * k}
                   fill="#334155"
                   fontFamily="ui-sans-serif, system-ui, sans-serif"
                 >

@@ -6,7 +6,7 @@
 // features — audio record/playback, OCR search, exports/backups, underlay
 // loading — are injected through slots/props; see NoteEditorProps.
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ArrowLeft, ChevronUp, Pen, Redo2, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
 import type {
   EraseUpdate,
@@ -19,12 +19,13 @@ import type {
   RulerState,
   ShapeKind,
 } from '../core';
-import { DEFAULT_RULER } from '../core/ruler';
+import { DEFAULT_RULER, defaultLenFrac, rulerBarH } from '../core/ruler';
 import { inkCounters } from '../web/engine';
 import type { UnderlayDoc } from '../web/underlayDoc';
 import { CanvasStage } from './CanvasStage';
 import { ToolDock } from './ToolDock';
 import { PageRail } from './PageRail';
+import { useViewportSize } from './useViewportSize';
 import type { UseNoteDoc } from './useNoteDoc';
 
 const ZOOM_MIN = 0.5;
@@ -71,7 +72,19 @@ export function NoteEditor({
   const [ruler, setRuler] = useState<RulerState | null>(null);
   const [rulerOn, setRulerOn] = useState(false);
   const [dockHidden, setDockHidden] = useState(false);
-  const activeRuler = rulerOn ? ruler ?? DEFAULT_RULER : null;
+  // ruler thickness is ambient (viewport-scaled, clamped — see rulerBarH), so a
+  // mid-session window resize resizes even a moved ruler; length stays
+  // user-owned — the screen-aware default applies only until the first drag.
+  const { w: vw, h: vh } = useViewportSize();
+  const barHPx = rulerBarH(vw, vh);
+  const defaultRuler = useMemo(
+    () => ({ ...DEFAULT_RULER, lenFrac: defaultLenFrac(vw), barHPx }),
+    [vw, barHPx],
+  );
+  const activeRuler = useMemo(
+    () => (rulerOn ? (ruler ? { ...ruler, barHPx } : defaultRuler) : null),
+    [rulerOn, ruler, defaultRuler, barHPx],
+  );
 
   // PDF-backed thumbnail for the page rail (falls back to stroke raster)
   const renderThumb = useCallback(

@@ -6,3 +6,4 @@ export { ToolDock, type ToolDockProps } from './ToolDock';
 export { PageRail, type PageRailProps } from './PageRail';
 export { RulerOverlay, type RulerOverlayProps } from './RulerOverlay';
 export { useNoteDoc, type UseNoteDoc } from './useNoteDoc';
+export { useViewportSize, type ViewportSize } from './useViewportSize';

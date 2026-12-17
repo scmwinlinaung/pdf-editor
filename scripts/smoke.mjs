@@ -750,6 +750,47 @@ const voice = await import('../src/lib/voice/commands.ts');
   );
   const shortTicks = ruler.rulerTicks(25);
   check('rulerTicks: short bar → single major, no ticks past the end', shortTicks.length === 1 && shortTicks[0].label === '0', JSON.stringify(shortTicks));
+
+  // screen-aware thickness: thresholds, monotonic mid-range, SSR fallback
+  check('rulerBarH: below-min viewport clamps to min', ruler.rulerBarH(375, 667) === ruler.RULER_BAR_H_MIN_PX);
+  check('rulerBarH: huge viewport clamps to max', ruler.rulerBarH(1920, 1080) === ruler.RULER_BAR_H_MAX_PX);
+  check(
+    'rulerBarH: phone floor / iPad mid / monotonic mid-range',
+    ruler.rulerBarH(430, 932) === 40 && ruler.rulerBarH(820, 1180) === 62 && ruler.rulerBarH(500, 800) < ruler.rulerBarH(700, 800) && ruler.rulerBarH(700, 800) < ruler.rulerBarH(900, 900),
+    `${ruler.rulerBarH(500, 800)} ${ruler.rulerBarH(700, 800)} ${ruler.rulerBarH(900, 900)}`,
+  );
+  check('rulerBarH: unmeasured/SSR falls back to legacy 34', ruler.rulerBarH(0, 0) === 34 && ruler.rulerBarH(-1, 500) === 34);
+
+  // ticks scale with thickness; spacing stays fixed
+  const t40 = ruler.rulerTicks(200, 40);
+  const t64 = ruler.rulerTicks(200, 64);
+  check(
+    'rulerTicks: lengths scale with barH (40 → 15/9, 64 → 24/15/9)',
+    t40.some((t) => t.len === 15) && t40.some((t) => t.len === 9) && t64.some((t) => t.len === 24) && t64.some((t) => t.len === 15) && t64.some((t) => t.len === 9),
+    JSON.stringify({ t40: t40.slice(0, 3), t64: t64.slice(0, 3) }),
+  );
+  check(
+    'rulerTicks: spacing fixed regardless of thickness',
+    t64.filter((t) => t.label).map((t) => t.label).join(',') === '0,1,2,3,4,5' && t64.every((t) => t.x <= 200),
+  );
+
+  // edge honors barHPx carried in state (stays in sync with the overlay)
+  const e34 = ruler.rulerEdgeLine({ xF: 0.5, yF: 0.5, angle: 0, lenFrac: 0.5 }, 1000, 1294);
+  const e64 = ruler.rulerEdgeLine({ xF: 0.5, yF: 0.5, angle: 0, lenFrac: 0.5, barHPx: 64 }, 1000, 1294);
+  check(
+    'rulerEdgeLine: barHPx moves the ticked edge by half the thickness',
+    Math.abs(e34.y0 - (0.5 - 17 / 1294)) < 1e-9 && Math.abs(e64.y0 - (0.5 - 32 / 1294)) < 1e-9,
+    JSON.stringify({ e34: e34.y0, e64: e64.y0 }),
+  );
+
+  // screen-aware default length: floor on phones, cap on desktop
+  check('defaultLenFrac: desktop caps at 0.5', ruler.defaultLenFrac(1440) === 0.5);
+  check('defaultLenFrac: phone floors at 0.6 (left end exactly on-page at xF=0.3)', ruler.defaultLenFrac(375) === 0.6);
+  check(
+    'defaultLenFrac: monotonic mid-range, inside (0.5, 0.6)',
+    ruler.defaultLenFrac(600) > ruler.defaultLenFrac(900) && ruler.defaultLenFrac(600) > 0.5 && ruler.defaultLenFrac(600) < 0.6,
+    `${ruler.defaultLenFrac(600)} vs ${ruler.defaultLenFrac(900)}`,
+  );
 }
 
 // 32c. intelligent-redaction scanner (pure)

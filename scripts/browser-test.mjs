@@ -1002,6 +1002,30 @@ if (!process.env.SKIP_TTS_E2E) {
   await page.close();
 }
 
+// --- Test 22b2-ruler: notes — ruler scales with the viewport (no user resize UI) ---
+{
+  const page = await newPage();
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(`${BASE}/notes/`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'New note' }).first().click();
+  await page.locator('canvas').first().waitFor({ timeout: 15000 });
+  await page.waitForTimeout(600); // ResizeObserver + rect cache settle
+  await page.getByRole('button', { name: 'Ruler' }).click(); // ToolDock toggle
+  const bar = page.locator('div[aria-label="Ruler"]'); // overlay bar (the toggle button shares the label)
+  await bar.waitFor({ timeout: 5000 });
+  const h1 = await bar.evaluate((el) => el.offsetHeight);
+  check('notes ruler: desktop 1280x720 → 54px bar', h1 === 54, `${h1}px`); // 0.075 * 720
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(300);
+  const h2 = await bar.evaluate((el) => el.offsetHeight);
+  check('notes ruler: phone 390x844 → 40px min bar', h2 === 40, `${h2}px`);
+  const w = await bar.evaluate((el) => el.offsetWidth);
+  const cssW = await page.evaluate(() => Math.min(window.innerWidth - 24, 1200));
+  check('notes ruler: phone default length ≈ 0.6 of page width', Math.abs(w / cssW - 0.6) < 0.05, `${w}/${cssW}`);
+  await page.setViewportSize({ width: 1280, height: 720 }); // reset for later tests
+  await page.close();
+}
+
 // --- Test 22b3: notes — export PDF, backup ZIP round-trip ---
 {
   const page = await newPage();

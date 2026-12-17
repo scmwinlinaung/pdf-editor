@@ -62,9 +62,12 @@ The package ships no react-native dependency. A native adapter implements:
    `buildStrokeFromDraft({ points: InkSample[], style, t0Ms, t1Ms }, { cssW, dpr, aspect })`
    returns the persisted `NoteStroke`. The pixel eraser (`eraseAtPoint`, `findShapeAt`)
    and hit-testing (`findStrokeAt`) are pure functions — call them per move sample.
-4. **Ruler** — `rulerEdgeLine` / `straightenStroke` / `rulerTicks` / `snapAngle` are pure.
-   Rotate/translate the overlay with Reanimated transforms; the drawing edge is the ticked
-   top edge (`barH/2` above the center).
+4. **Ruler** — `rulerEdgeLine` / `straightenStroke` / `rulerTicks` / `snapAngle` /
+   `rulerBarH` / `defaultLenFrac` are pure. Rotate/translate the overlay with Reanimated
+   transforms; the drawing edge is the ticked top edge (`barH/2` above the center). Bar
+   thickness and default length scale with the viewport, clamped to [40, 64] px and
+   [0.5, 0.6] of page width — carry the computed `barHPx` on `RulerState` so overlay
+   rendering and stroke snapping stay in sync.
 5. **PDF** — the `/pdf` entry works under RN (pure-JS pdf-lib fork); pass your `NoteStore`
    so underlay bytes resolve.
 
