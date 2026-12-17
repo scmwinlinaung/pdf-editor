@@ -37,3 +37,9 @@ void resetPenActivity() {
 bool palmRejectsTouch(int nowMs, {int windowMs = palmRejectWindowMs}) {
   return _penSeen && nowMs - _lastPenAt < windowMs;
 }
+
+/// Has a pencil been seen at all this session? For "pencil only" hosts:
+/// on devices whose pencil does not emit hover events a window heuristic
+/// cannot tell a resting palm from a deliberate finger, so pencil-first
+/// writers opt into rejecting every touch once this turns true.
+bool penSeenThisSession() => _penSeen;

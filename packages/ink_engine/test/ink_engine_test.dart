@@ -616,5 +616,27 @@ void main() {
       resetPenActivity();
       expect(palmRejectsTouch(1000), isFalse);
     });
+
+    test('penSeenThisSession backs the pencil-only rule', () {
+      expect(penSeenThisSession(), isFalse);
+      notePenActivity(1000);
+      expect(penSeenThisSession(), isTrue); // reject touch long after the window
+      expect(palmRejectsTouch(1000 + palmRejectWindowMs * 100), isFalse);
+    });
+  });
+
+  group('InkTheme', () {
+    test('defaults mirror the web editor', () {
+      const theme = InkTheme();
+      expect(theme.accent, 0xFF2563EB); // tailwind brand-600 blue
+      expect(theme.penColors.length, 11);
+      expect(theme.penColors.first, 0xFF1F2937); // near-black
+    });
+
+    test('withAccent copies, keeping the palette', () {
+      final theme = const InkTheme().withAccent(0xFFDC2626);
+      expect(theme.accent, 0xFFDC2626);
+      expect(theme.penColors, InkTheme.defaultPenColors);
+    });
   });
 }

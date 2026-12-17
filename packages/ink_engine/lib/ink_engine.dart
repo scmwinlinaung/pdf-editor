@@ -20,5 +20,6 @@ export 'src/ruler.dart';
 export 'src/shapes.dart';
 export 'src/smoothing.dart';
 export 'src/store.dart';
+export 'src/theme.dart';
 export 'src/types.dart';
 export 'src/width.dart';

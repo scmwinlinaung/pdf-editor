@@ -34,6 +34,9 @@ interop, server).
 - **Storage** (`store`, `memory_store`): the platform-neutral `NoteStore`
   interface plus a debounced `PageSaver`, and a batteries-included
   `MemoryNoteStore` reference implementation.
+- **Theming** (`theme`): `InkTheme` accent + pen palette for hosts building
+  their own editor chrome; `withAccent` for a one-line retheme. Defaults
+  mirror the web editor.
 
 ## Not included (by design)
 

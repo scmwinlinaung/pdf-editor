@@ -1,3 +1,13 @@
+## 0.1.6
+
+- `InkTheme` — accent + pen palette for hosts building their own editor
+  chrome (the package ships no widgets). `withAccent` for the one-line
+  retheme; defaults mirror the web editor. Colors are 0xAARRGGBB ints, so
+  the package stays Flutter-free — wrap in `Color(...)` at the boundary.
+- `penSeenThisSession()` — the basis for a "pencil only" input rule: once
+  a stylus has been seen, hosts can reject every touch regardless of the
+  auto window (for styluses that don't emit hover events).
+
 ## 0.1.5
 
 - Palm rejection decision helpers — `notePenActivity`, `palmRejectsTouch`,
