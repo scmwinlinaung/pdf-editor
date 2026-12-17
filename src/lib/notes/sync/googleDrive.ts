@@ -103,8 +103,31 @@ async function api(url: string, init?: RequestInit): Promise<Response> {
     accessToken = null;
     throw new Error('Drive session expired — connect again.');
   }
-  if (!res.ok) throw new Error(`Drive request failed (${res.status}).`);
+  if (!res.ok) throw new Error(`Drive request failed (${res.status}): ${await describeDriveError(res)}`);
   return res;
+}
+
+/** Drive error bodies carry a machine reason + human message — surface those
+ * (quota / rate limit / permissions) instead of a bare status code. */
+async function describeDriveError(res: Response): Promise<string> {
+  try {
+    const body = (await res.json()) as { error?: { message?: string; errors?: Array<{ reason?: string }> } };
+    const reason = body.error?.errors?.[0]?.reason ?? '';
+    const message = body.error?.message ?? '';
+    const friendly: Record<string, string> = {
+      storageQuotaExceeded: 'your Google Drive is out of storage — free up space (this account shares 15 GB with Gmail/Photos) and sync again',
+      rateLimitExceeded: 'Drive is busy right now — try again in a minute',
+      userRateLimitExceeded: 'Drive is busy right now — try again in a minute',
+      sharedLinkDrivesQuotaExceeded: 'your Google Drive is out of storage — free up space and sync again',
+      insufficientPermissions: 'Drive denied the request — disconnect, reconnect, and try again',
+      appNotAuthorizedToFile: 'that backup belongs to a different app or account — disconnect, reconnect, and try again',
+      teamDrivesFolderLimitExceeded: 'the Drive folder hit its item limit',
+      invalid: 'Drive rejected the request as malformed',
+    };
+    return friendly[reason] ?? message ?? reason ?? 'unknown error';
+  } catch {
+    return 'unknown error';
+  }
 }
 
 // --- Drive REST -------------------------------------------------------------
