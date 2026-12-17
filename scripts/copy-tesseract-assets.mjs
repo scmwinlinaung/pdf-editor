@@ -38,9 +38,15 @@ const results = await Promise.all([
   }),
   safe('lang data', async () => {
     await mkdir(langDir, { recursive: true });
+    // eng for handwriting/Latin, mya so notes OCR can read printed Burmese
+    // (the notes ocrQueue retries mya when the eng read looks weak)
     await copyFile(
       join(root, 'node_modules', '@tesseract.js-data', 'eng', '4.0.0_best_int', 'eng.traineddata.gz'),
       join(langDir, 'eng.traineddata.gz'),
+    );
+    await copyFile(
+      join(root, 'node_modules', '@tesseract.js-data', 'mya', '4.0.0_best_int', 'mya.traineddata.gz'),
+      join(langDir, 'mya.traineddata.gz'),
     );
   }),
 ]);
