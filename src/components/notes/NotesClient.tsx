@@ -30,8 +30,30 @@ export function NotesClient() {
 
   // Drive lifecycle for this visit: resume the session silently when the
   // user connected before, then keep every note backed up in the background.
+  // The token is memory-only, so a refresh ALWAYS needs a fresh token — but
+  // GIS's popup needs a user gesture, which page load doesn't have. So:
+  // try the gesture-less flow first (works in some browser states), and
+  // when the popup is blocked, finish the reconnect on the FIRST click —
+  // inside a click handler the popup is allowed and, with the grant
+  // already remembered, flashes open and closed with no consent screen.
   useEffect(() => {
     let cancelled = false;
+    const onReconnected = () => {
+      if (cancelled) return;
+      startAutoSync(); // kicks an immediate sweep
+      announceAutoSync('Reconnected to Google Drive — backing up your notes…', true);
+    };
+    const kick = () => {
+      window.removeEventListener('pointerdown', kick);
+      window.removeEventListener('keydown', kick);
+      void driveTrySilentConnect().then((ok) => {
+        if (ok) onReconnected();
+      });
+    };
+    const armGestureFallback = () => {
+      window.addEventListener('pointerdown', kick);
+      window.addEventListener('keydown', kick);
+    };
     void (async () => {
       if (driveIsConnected()) {
         startAutoSync();
@@ -39,13 +61,13 @@ export function NotesClient() {
       }
       const ok = await driveTrySilentConnect();
       if (cancelled) return;
-      if (ok) {
-        startAutoSync(); // kicks an immediate sweep
-        announceAutoSync('Reconnected to Google Drive — backing up your notes…', true);
-      }
+      if (ok) onReconnected();
+      else armGestureFallback();
     })();
     return () => {
       cancelled = true;
+      window.removeEventListener('pointerdown', kick);
+      window.removeEventListener('keydown', kick);
       stopAutoSync();
     };
   }, []);

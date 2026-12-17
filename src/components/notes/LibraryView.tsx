@@ -22,7 +22,7 @@ import {
 import { renderPageThumb } from '@winlinaung/ink-engine/web';
 import { importPdfAsNotebook } from '@/lib/notes/importPdf';
 import { parseBackupZip, restoreBackup } from '@/lib/notes/backup';
-import { driveConnect, driveDisconnect, driveIsConnected, driveListBackups, drivePull, hasDriveClientId, type DriveBackupInfo } from '@/lib/notes/sync/googleDrive';
+import { driveConnect, driveDisconnect, driveIsConnected, driveListBackups, drivePull, hasDriveClientId, removeDuplicateBackups, type DriveBackupInfo } from '@/lib/notes/sync/googleDrive';
 import { startAutoSync, stopAutoSync } from '@/lib/notes/sync/autoSync';
 import { syncNotebookToDrive } from '@/lib/notes/sync/syncService';
 
@@ -149,7 +149,7 @@ export function LibraryView({ onOpen }: { onOpen(id: string): void }) {
       if (conflicts) parts.push(`${conflicts} conflict${conflicts === 1 ? '' : 's'} — both versions kept`);
       if (failures.length) parts.push(`Failed: ${failures.join('; ')}`);
       setDriveMsg(parts.join(' · ') || 'No notes to back up yet.');
-      setDriveBackups(await driveListBackups());
+      setDriveBackups(await removeDuplicateBackups(await driveListBackups()));
     } finally {
       setDriveBusy(false);
     }
@@ -172,7 +172,7 @@ export function LibraryView({ onOpen }: { onOpen(id: string): void }) {
     try {
       await driveConnect();
       setDriveConnected(driveIsConnected());
-      setDriveBackups(await driveListBackups());
+      setDriveBackups(await removeDuplicateBackups(await driveListBackups()));
       await syncAllNotes(); // connecting counts as consent to back up
       startAutoSync(); // then keep backing up every minute
     } catch (err) {
@@ -195,7 +195,7 @@ export function LibraryView({ onOpen }: { onOpen(id: string): void }) {
       try {
         const res = await syncNotebookToDrive(nb);
         setDriveMsg(res.message);
-        setDriveBackups(await driveListBackups());
+        setDriveBackups(await removeDuplicateBackups(await driveListBackups()));
       } catch (err) {
         setDriveMsg(err instanceof Error ? err.message : 'Sync failed.');
       } finally {

@@ -6,8 +6,7 @@
 // mounted view (library panel, editor) can surface progress.
 
 import { listNotebooks } from '@winlinaung/ink-engine/web';
-import { driveIsConnected, driveListBackups, type DriveBackupInfo } from './googleDrive';
-import { resolveSync } from './conflict';
+import { driveIsConnected, driveListBackups, removeDuplicateBackups, type DriveBackupInfo } from './googleDrive';
 import { syncNotebookToDrive } from './syncService';
 
 const INTERVAL_MS = 60_000;
@@ -70,7 +69,8 @@ async function sweep(): Promise<void> {
   if (!driveIsConnected()) return;
   try {
     const notebooks = await listNotebooks();
-    const backups = await driveListBackups(); // ONE query for the whole sweep
+    let backups = await driveListBackups(); // ONE query for the whole sweep
+    backups = await removeDuplicateBackups(backups); // self-heal same-id / same-content dupes
     const ids = pickAutoPushes(notebooks, backups);
     let pushed = 0;
     let failed = 0;

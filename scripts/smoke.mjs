@@ -1501,5 +1501,51 @@ check('drive disconnect clears token', !driveIsConnected());
   check('autoSync no backups → push everything', JSON.stringify(pickAutoPushes(notebooks, [])) === JSON.stringify(['n1', 'n2', 'n3', 'n4', 'n5']));
 }
 
+// 44. Drive duplicate defense — contentFingerprint must be blind to exactly
+// what restoreBackup changes (ids, revs, timestamps, asset-id remaps) and
+// sensitive to real content (name, strokes, asset bytes) — that makes
+// "same name + same content ⇒ one file, different name/content ⇒ separate
+// files" fall out automatically, since the name rides inside the hash.
+{
+  const { canonicalJson, contentFingerprint } = await import('../src/lib/notes/fingerprint.ts');
+  const { pickDuplicateExtras } = await import('../src/lib/notes/sync/googleDrive.ts');
+
+  check('canonicalJson is key-order independent', canonicalJson({ b: 1, a: [2, { d: 3, c: 4 }] }) === canonicalJson({ a: [2, { c: 4, d: 3 }], b: 1 }));
+
+  const mkAsset = (id, bytes) => ({ id, notebookId: 'nb1', kind: 'pdf', mime: 'image/png', blob: new Blob([bytes]), createdAt: 1 });
+  const stroke = (over = {}) => ({ id: 's1', kind: 'pen', color: '#111827', widthFrac: 0.008, points: [{ x: 0.1, y: 0.2, p: 0.5 }], widths: [2], t0: 0, t1: 5, ...over });
+  const page = (over = {}) => ({ id: 'p1', notebookId: 'n1', order: 0, aspect: 0.75, strokes: [stroke()], texts: [], shapes: [], rev: 3, updatedAt: 100, underlay: { assetId: 'a1', pageIndex: 0 }, ...over });
+  const nb = (over = {}) => ({ id: 'n1', name: 'Groceries', paper: 'blank', ruled: false, ...over });
+  const assets = [mkAsset('a1', new Uint8Array([1, 2, 3]))];
+
+  const original = await contentFingerprint(nb(), [page()], assets);
+  // restore-shaped clone: fresh ids, rev 1, fresh timestamps, remapped asset id
+  const restored = await contentFingerprint(
+    nb({ id: 'n9', createdAt: 1, updatedAt: 2, thumbAssetId: 'a2', audioIds: [] }),
+    [page({ id: 'p9', notebookId: 'n9', rev: 1, updatedAt: 999, underlay: { assetId: 'a2', pageIndex: 0 } })],
+    [mkAsset('a2', new Uint8Array([1, 2, 3]))],
+  );
+  check('fingerprint: restored copy (fresh ids/revs/times/asset ids) == original', original === restored);
+
+  const renamed = await contentFingerprint(nb({ name: 'Groceries (copy)' }), [page({ id: 'p9', notebookId: 'n9', rev: 1 })], [mkAsset('a2', new Uint8Array([1, 2, 3]))]);
+  check('fingerprint: renamed copy is a DIFFERENT file by the user rule', renamed !== original);
+  const edited = await contentFingerprint(nb(), [page({ strokes: [stroke({ points: [{ x: 0.1, y: 0.3, p: 0.5 }] })] })], assets);
+  check('fingerprint: edited stroke differs', edited !== original);
+  const otherBytes = await contentFingerprint(nb(), [page()], [mkAsset('a1', new Uint8Array([1, 2, 3, 4]))]);
+  check('fingerprint: changed asset bytes differ', otherBytes !== original);
+
+  const b = (fileId, notebookId, updatedAt, fingerprint) => ({ fileId, name: `${fileId}.zip`, updatedAt, notebookId, fingerprint });
+  const extras = pickDuplicateExtras([
+    b('f-old', 'n1', 100, 'fp1'), // same id AND same content, older → delete
+    b('f-new', 'n1', 200, 'fp1'), // newest → keep
+    b('f-twin', 'n2', 150, 'fp1'), // identical content under a second id → delete (older than f-new)
+    b('f-renamed', 'n3', 300, 'fp9'), // same content family but different name ⇒ different fingerprint ⇒ kept
+    b('f-x', 'n4', 100, undefined), // singleton → keep
+    b('f-u1', '', 100, undefined), // untracked → never touched
+    b('f-u2', '', 200, undefined),
+  ]);
+  check('dupes: same-id older + same-content twin deleted; renamed/untracked kept', JSON.stringify(extras.sort()) === JSON.stringify(['f-old', 'f-twin']), extras);
+}
+
 console.log(out.join('\n'));
 console.log(`\n${out.filter((l) => l.startsWith('PASS')).length}/${out.length} passed`);

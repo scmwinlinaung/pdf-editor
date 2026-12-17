@@ -113,10 +113,12 @@ export async function driveConnect(): Promise<void> {
 
 /**
  * Silent reconnect for returning visitors: same flow as driveConnect but
- * safe to call from page load — with `prompt: ''` and an existing grant GIS
- * returns a token without any popup; if interaction would be needed (revoked
- * grant, signed-out Google) the popup is blocked/fails and we resolve false,
- * leaving the normal Connect button as the fallback. No gesture, no popup.
+ * with `prompt: ''` and an existing grant GIS returns a token without any
+ * consent screen. Two realities shape the contract: (1) called from page
+ * load there is no user gesture, so the browser may block GIS's popup —
+ * that resolves false and the caller should retry on the first click (the
+ * gesture-fallback in NotesClient); (2) a hung GIS must not leave the
+ * caller waiting — hence the 10 s timeout. Never shows a consent UI.
  */
 export async function driveTrySilentConnect(): Promise<boolean> {
   if (!hasDriveClientId() || !driveWasEnabled()) return false;
@@ -130,7 +132,9 @@ export async function driveTrySilentConnect(): Promise<boolean> {
       callback: () => {},
     });
     await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('silent connect timed out')), 10_000);
       tokenClient!.callback = (response) => {
+        clearTimeout(timer);
         if (response.access_token) {
           accessToken = response.access_token;
           resolve();
@@ -199,6 +203,10 @@ export interface DriveBackupInfo {
   name: string;
   updatedAt: number;
   notebookId: string;
+  /** sha-256 of the note's semantic content (see notes/fingerprint.ts) —
+   * present on files pushed since it shipped; lets a RESTORED copy (fresh
+   * ids, same ink) be recognized as a duplicate of the original */
+  fingerprint?: string;
 }
 
 async function ensureFolder(): Promise<string> {
@@ -221,25 +229,28 @@ export async function driveListBackups(): Promise<DriveBackupInfo[]> {
   const q = encodeURIComponent(`'${folderId}' in parents and trashed = false`);
   const res = await api(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,modifiedTime,appProperties)&pageSize=100`);
   const data = (await res.json()) as {
-    files: Array<{ id: string; name: string; modifiedTime: string; appProperties?: { notebookId?: string; updatedAt?: string } }>;
+    files: Array<{ id: string; name: string; modifiedTime: string; appProperties?: { notebookId?: string; updatedAt?: string; fingerprint?: string } }>;
   };
   return data.files.map((f) => ({
     fileId: f.id,
     name: f.name,
     updatedAt: f.appProperties?.updatedAt ? Number(f.appProperties.updatedAt) : Date.parse(f.modifiedTime),
     notebookId: f.appProperties?.notebookId ?? '',
+    fingerprint: f.appProperties?.fingerprint,
   }));
 }
 
 /** Upload a backup bundle for a notebook (multipart). Returns the fileId.
  * Files are named after the NOTE (matching is by appProperties.notebookId,
- * so friendly names never break sync). */
+ * so friendly names never break sync); the content fingerprint rides along
+ * for duplicate detection across ids. */
 export async function drivePush(
   bundle: Blob,
   notebookId: string,
   notebookName: string,
   updatedAt: number,
   existingFileId?: string,
+  fingerprint?: string,
 ): Promise<string> {
   const folderId = await ensureFolder();
   const safeName = notebookName.replace(/[\\/:*?"<>|]+/g, '-').trim() || 'note';
@@ -248,7 +259,7 @@ export async function drivePush(
   const meta = JSON.stringify({
     name,
     parents: [folderId],
-    appProperties: { notebookId, updatedAt: String(updatedAt) },
+    appProperties: { notebookId, updatedAt: String(updatedAt), ...(fingerprint ? { fingerprint } : {}) },
   });
   const metaBytes = new TextEncoder().encode(
     `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${boundary}\r\nContent-Type: application/zip\r\n\r\n`,
@@ -276,6 +287,49 @@ export async function drivePush(
 export async function drivePull(fileId: string): Promise<Blob> {
   const res = await api(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`);
   return res.blob();
+}
+
+async function driveDeleteFile(fileId: string): Promise<void> {
+  await api(`https://www.googleapis.com/drive/v3/files/${fileId}`, { method: 'DELETE' });
+}
+
+/** Pure (smoke-tested): fileIds to delete so Drive holds at most one backup
+ * per notebookId and at most one per content fingerprint. Two duplicate
+ * classes: the same id created twice (list→create race, e.g. two tabs), and
+ * identical content under different ids (a restored copy mints a fresh
+ * notebookId). Newest updatedAt wins; files with neither key (untracked /
+ * pre-fingerprint legacy) are never touched. */
+export function pickDuplicateExtras(backups: DriveBackupInfo[]): string[] {
+  const extras = new Set<string>();
+  const keepNewest = (keyOf: (b: DriveBackupInfo) => string): void => {
+    const groups = new Map<string, DriveBackupInfo[]>();
+    for (const b of backups) {
+      const key = keyOf(b);
+      if (!key) continue;
+      const group = groups.get(key);
+      if (group) group.push(b);
+      else groups.set(key, [b]);
+    }
+    for (const group of groups.values()) {
+      if (group.length < 2) continue;
+      const newest = [...group].sort((a, z) => z.updatedAt - a.updatedAt);
+      for (const b of newest.slice(1)) extras.add(b.fileId);
+    }
+  };
+  keepNewest((b) => b.notebookId);
+  keepNewest((b) => b.fingerprint ?? '');
+  return [...extras];
+}
+
+/** Self-heal duplicates: delete the extras pickDuplicateExtras finds, then
+ * return the surviving list. Concurrent-tab deletes that 404 are ignored —
+ * the other tab already did the work. */
+export async function removeDuplicateBackups(backups: DriveBackupInfo[]): Promise<DriveBackupInfo[]> {
+  const extras = pickDuplicateExtras(backups);
+  if (extras.length === 0) return backups;
+  const extraSet = new Set(extras);
+  await Promise.all(extras.map((id) => driveDeleteFile(id).catch(() => {})));
+  return backups.filter((b) => !extraSet.has(b.fileId));
 }
 
 /** Manual-provider convenience: save a bundle via the download picker
