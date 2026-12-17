@@ -1495,10 +1495,31 @@ check('drive disconnect clears token', !driveIsConnected());
     { id: 'n4', updatedAt: 5 }, // remote newer → conflict, never auto
     { id: 'n5', updatedAt: 99 }, // equal → skip
   ];
-  const picks = pickAutoPushes(notebooks, backups);
+  const picks = pickAutoPushes(notebooks, backups, 1_000_000);
   check('autoSync pushes only unbacked/local-newer notes', JSON.stringify(picks) === JSON.stringify(['n2', 'n3']), picks);
-  check('autoSync empty library → nothing to push', pickAutoPushes([], backups).length === 0);
-  check('autoSync no backups → push everything', JSON.stringify(pickAutoPushes(notebooks, [])) === JSON.stringify(['n1', 'n2', 'n3', 'n4', 'n5']));
+  check('autoSync empty library → nothing to push', pickAutoPushes([], backups, 1_000_000).length === 0);
+  check('autoSync no backups → push everything', JSON.stringify(pickAutoPushes(notebooks, [], 1_000_000)) === JSON.stringify(['n1', 'n2', 'n3', 'n4', 'n5']));
+  // quiet window: a note edited moments ago is mid-write — never snapshot it
+  const quiet = pickAutoPushes([{ id: 'fresh', updatedAt: 1_000_000 - 5_000 }], [], 1_000_000);
+  check('autoSync skips notes edited < 15s ago (mid-write)', quiet.length === 0, quiet);
+  const settled = pickAutoPushes([{ id: 'fresh', updatedAt: 1_000_000 - 16_000 }], [], 1_000_000);
+  check('autoSync pushes notes quiet for > 15s', JSON.stringify(settled) === JSON.stringify(['fresh']), settled);
+}
+
+// 45. palm rejection decision (engine core) — session-global pen state:
+// survives engine recreation across pages/notes, hover refreshes the window
+{
+  const { notePenActivity, palmRejectsTouch, resetPenActivity } = await import('../packages/ink-engine/src/core/palmRejection.ts');
+  resetPenActivity();
+  check('palm: no pen ever seen → touch draws', !palmRejectsTouch(1000));
+  notePenActivity(1000);
+  check('palm: pen seen → touch rejected within window', palmRejectsTouch(1000 + 2499));
+  check('palm: window lapses → finger draws again', !palmRejectsTouch(1000 + 2500));
+  notePenActivity(5000);
+  check('palm: hover refreshes window (mid-writing pause)', palmRejectsTouch(5000 + 2000));
+  check('palm: still lapses after pen rests', !palmRejectsTouch(5000 + 2500));
+  resetPenActivity();
+  check('palm: reset returns to finger drawing', !palmRejectsTouch(99999));
 }
 
 // 44. Drive duplicate defense — contentFingerprint must be blind to exactly

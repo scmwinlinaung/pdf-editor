@@ -18,6 +18,7 @@ import { eraseAtPoint, findShapeAt, type EraseUpdate } from '../core/erase';
 import { drawDot, drawQuadSegment, clearCanvas } from './renderer';
 import { projectOnEdge, RULER_TOL_PX, type RulerEdge } from '../core/ruler';
 import type { NoteShapeItem, NoteStroke } from '../core/model';
+import { notePenActivity, palmRejectsTouch } from '../core/palmRejection';
 
 export interface InkEngineCallbacks {
   /** finished stroke (pointer-up). Host converts fractions + widthsPx. */
@@ -59,8 +60,6 @@ const ERASER_RADIUS_PX = 18;
 const CANCEL_COMMIT_TRAVEL_PX = 12;
 /** how long a buffered overlapping contact waits for the active stroke to end */
 const HANDOFF_TIMEOUT_MS = 400;
-/** auto palm rejection: finger draws again this long after the last pencil contact */
-const PALM_REJECT_WINDOW_MS = 2500;
 
 /** Diagnostics (inkdebug overlay): how strokes reached ink, and how
  * overlapped contacts were resolved. Static — survives engine re-creation. */
@@ -99,10 +98,6 @@ export class InkEngine {
   private detach: (() => void) | null = null;
   private activeId: number | null = null;
   private activePointerType: string | null = null;
-  /** sticky: a pen was seen this session — touch stops drawing entirely */
-  private hasPen = false;
-  /** last pencil contact (performance.now ms) — drives the auto palm-reject window */
-  private lastPenAt = -Infinity;
   private samples: InkSample[] = [];
   private lastWidthPx = 0;
   private lastPressure = 0.5;
@@ -249,27 +244,26 @@ export class InkEngine {
 
   private onPointerDown = (e: PointerEvent): void => {
     if (e.pointerType === 'pen') {
-      this.hasPen = true;
-      this.lastPenAt = performance.now();
+      // session-global (see core/palmRejection): survives engine recreation
+      // when the host opens another note — a resting palm must stay rejected
+      // on the new page too
+      notePenActivity(performance.now());
     }
     if (this.activeId !== null && e.pointerId === this.activeId) return; // one stroke per pointer
     if (this.tool !== 'pen' && this.tool !== 'highlighter' && this.tool !== 'eraser' && this.tool !== 'select') {
       // text/shape are handled by the host overlay, not the engine
       return;
     }
-    // Palm rejection (auto): once a pencil has been seen, touch draws only
-    // after the pencil has been away for PALM_REJECT_WINDOW_MS — palms arrive
-    // WITH pencil strokes, so the window stays alive while the pencil is in
-    // use or resting on the glass, but a finger-only session recovers.
-    // We claim the palm touch anyway (preventDefault) — an unclaimed palm
-    // feeds Safari's gesture recognizer, which force-cancels the active
-    // PENCIL pointer.
-    if (
-      this.palmRejection === 'auto' &&
-      this.hasPen &&
-      e.pointerType === 'touch' &&
-      performance.now() - this.lastPenAt < PALM_REJECT_WINDOW_MS
-    ) {
+    // Palm rejection (auto): while a pencil has been seen recently, touch is
+    // treated as a palm. The window is refreshed by pen CONTACT and by pen
+    // HOVER (moves above the glass), so it stays alive for as long as the
+    // pen is in hand — pausing mid-word no longer lets a resting palm draw.
+    // A finger-only session (no pen this visit) draws normally, and finger
+    // drawing recovers once the pen has been away for the window. We claim
+    // the palm touch anyway (preventDefault) — an unclaimed palm feeds
+    // Safari's gesture recognizer, which force-cancels the active PENCIL
+    // pointer.
+    if (this.palmRejection === 'auto' && e.pointerType === 'touch' && palmRejectsTouch(performance.now())) {
       e.preventDefault();
       return;
     }
@@ -456,6 +450,10 @@ export class InkEngine {
   }
 
   private onPointerMove = (e: PointerEvent): void => {
+    // pen hover (no contact) keeps the palm-reject window alive — this runs
+    // BEFORE the active-pointer early-return so in-hand pens refresh even
+    // while not drawing
+    if (e.pointerType === 'pen') notePenActivity(performance.now());
     if (this.pending && e.pointerId === this.pending.pointerId) {
       // buffered handoff contact — record, don't ink (yet)
       const pt = this.mapEvent(e);
