@@ -179,7 +179,15 @@ export function formatEta(seconds: number): string {
  * word-based scoring is useless), and keeps the top sentences in order.
  */
 export function extractiveSummary(text: string, maxSentences = 5): string {
-  const sentences = splitSentences(text);
+  // drop exact repeats first — a typed sentence and its own OCR re-read must
+  // not both surface, even when the whole note fits in one short pass
+  const seenBefore = new Set<string>();
+  const sentences = splitSentences(text).filter((s) => {
+    const key = s.toLowerCase();
+    if (seenBefore.has(key)) return false;
+    seenBefore.add(key);
+    return true;
+  });
   if (sentences.length <= maxSentences) return sentences.join('\n\n');
   const grams = new Map<string, number>();
   for (const s of sentences) {

@@ -189,6 +189,7 @@ Both run **entirely inside your browser** — nothing is ever uploaded, and both
 - **Best performing asset you can add**: a 15-second screen recording (drop a scanned PDF into OCR → Ctrl+F finds text). Post it with spotlight #3.
 - **For the speech pair (7/8/9)**: a 10-second clip is gold — play a PDF with the AI voice, then speak a sentence and show the transcript appearing. Post it with spotlight #7 or #9; the "wait, that runs in the browser?" reaction is the hook.
 - **Privacy framing works best as contrast**: "most apps upload your files — this one can't, there's no server" lands harder than "private" alone.
+- **Ready-made asset**: `docs/notes-demo.gif` (recorded by `scripts/make-notes-gif.mjs` — handwriting → typed text → handwriting search → on-device Key lines). Post it with spotlight #11 or #12.
 
 ## 11. Feature spotlight — Notes (Burmese မြန်မာလို)
 

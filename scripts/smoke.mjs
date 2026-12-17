@@ -1382,6 +1382,10 @@ const voice = await import('../src/lib/voice/commands.ts');
   const latinMixed = 'One two three four five six seven eight. Nine ten eleven twelve thirteen. Third sentence here now. Fourth sentence ends. Fifth. Sixth.';
   check('extractiveSummary works on Latin, drops tiny', sum.extractiveSummary(latinMixed, 2).split('\n\n').length === 2 && !sum.extractiveSummary(latinMixed, 2).includes('Fifth'));
   check('extractiveSummary empty → ""', sum.extractiveSummary('   ') === '');
+  // typed sentence + its own OCR re-read (short note, ≤max): no duplicates
+  const ocrEcho = 'Ship the launch on Friday. Demo video is ready.\n\nShip the launch on Friday. Demo video is ready.';
+  const echoed = sum.extractiveSummary(ocrEcho, 5);
+  check('extractiveSummary drops OCR echo of typed text', echoed === 'Ship the launch on Friday.\n\nDemo video is ready.', echoed);
 
   check('tidySummary drops near-duplicate tail', sum.tidySummary('The budget for extra staging servers was approved. The release is targeted for the end of the month. The Budget for extra stage servers was approval.') === 'The budget for extra staging servers was approved. The release is targeted for the end of the month.', sum.tidySummary('The budget for extra staging servers was approved. The release is targeted for the end of the month. The Budget for extra stage servers was approval.'));
   check('tidySummary cuts garbled repeat fragment', sum.tidySummary('The team agreed to delay the office move until Q3. Sarah will own the vendor comparison. The meetings') === 'The team agreed to delay the office move until Q3. Sarah will own the vendor comparison.');
