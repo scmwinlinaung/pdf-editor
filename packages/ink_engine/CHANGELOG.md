@@ -1,3 +1,7 @@
+## 0.1.3
+
+- README: embed the engine demo GIF.
+
 ## 0.1.2
 
 - Screen-aware ruler sizing, mirroring `@winlinaung/ink-engine`: `rulerBarH`

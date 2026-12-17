@@ -1,5 +1,7 @@
 # ink_engine
 
+![The ink engine in action: pressure-tapered handwriting, a ruler straightedge snapping strokes straight, and the pixel eraser](https://raw.githubusercontent.com/scmwinlinaung/pdf-editor/main/packages/ink-engine/docs/demo.gif)
+
 The pure Dart port of the `@winlinaung/ink-engine` core — the DOM-free ink
 capture math and note document model behind a Notability-style notes app.
 Zero dependencies, runs anywhere Dart runs (Flutter, web via WASM/JS
