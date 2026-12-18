@@ -20,17 +20,39 @@ function loadNoto(): Promise<Uint8Array> {
  * `font.fallbackName`). New text boxes omit `family` and get Helvetica. */
 export type StandardFamily = 'serif' | 'monospace' | 'sans-serif';
 
+/** Standard-14 variant key: family × weight × slant. Times has no bold
+ * oblique… it does — "Times-BoldItalic". All 3×4 combos exist. */
+const STANDARD_VARIANTS: Record<string, string> = {
+  // serif → Times
+  'serif': 'TimesRoman',
+  'serif-bold': 'TimesRomanBold',
+  'serif-italic': 'TimesRomanItalic',
+  'serif-bold-italic': 'TimesRomanBoldItalic',
+  // monospace → Courier
+  'monospace': 'Courier',
+  'monospace-bold': 'CourierBold',
+  'monospace-italic': 'CourierOblique',
+  'monospace-bold-italic': 'CourierBoldOblique',
+  // sans → Helvetica
+  'sans-serif': 'Helvetica',
+  'sans-serif-bold': 'HelveticaBold',
+  'sans-serif-italic': 'HelveticaOblique',
+  'sans-serif-bold-italic': 'HelveticaBoldOblique',
+};
+
 /**
  * Embed a font able to encode `text`. When `family` is given (text edited
- * from an existing span), the matching standard font is used so the
+ * from an existing span), the matching standard-14 variant is used so the
  * replacement keeps the original look — serif stays Times, monospace stays
- * Courier. Anything non-WinAnsi falls back to subsetted Noto Sans via
- * fontkit (sans-only — its script coverage matters more than the category).
+ * Courier, bold/italic pick their variant. Anything non-WinAnsi falls back
+ * to subsetted Noto Sans via fontkit (regular-only — script coverage matters
+ * more than weight there).
  */
-export async function getFontFor(pdfDoc: PDFDocument, text: string, family?: StandardFamily): Promise<PDFFont> {
+export async function getFontFor(pdfDoc: PDFDocument, text: string, family?: StandardFamily, bold?: boolean, italic?: boolean): Promise<PDFFont> {
   const { StandardFonts } = await getPdfLib();
+  const key = `${family ?? 'sans-serif'}${bold ? '-bold' : ''}${italic ? '-italic' : ''}`;
   const standard = await pdfDoc.embedFont(
-    family === 'serif' ? StandardFonts.TimesRoman : family === 'monospace' ? StandardFonts.Courier : StandardFonts.Helvetica,
+    (StandardFonts as Record<string, (typeof StandardFonts)[keyof typeof StandardFonts]>)[STANDARD_VARIANTS[key] ?? 'Helvetica'],
   );
   try {
     standard.encodeText(text);

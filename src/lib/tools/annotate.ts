@@ -22,6 +22,9 @@ export interface EditorTextItem {
    * so the burned font matches the original (Times/Courier); absent = new
    * text box, Helvetica */
   fontFamily?: StandardFamily;
+  /** original weight/slant — picks the matching standard-font variant */
+  bold?: boolean;
+  italic?: boolean;
   /** optional opaque backdrop (e.g. #ffffff to white-out text underneath) */
   backgroundColor?: string;
   /** optional fixed box width (fraction of page width) — text wraps inside */
@@ -204,7 +207,7 @@ export async function annotatePdf({ files, options, report, signal }: ToolContex
 
       if (item.type === 'text') {
         const fontSizePt = item.fontSizeFrac * pageW;
-        const font = await getFontFor(doc, item.text, item.fontFamily);
+        const font = await getFontFor(doc, item.text, item.fontFamily, item.bold, item.italic);
         const { r, g, b } = hexToRgb(item.color);
         const lineHeight = fontSizePt * 1.25;
         const boxW = item.wFrac !== undefined ? item.wFrac * pageW : undefined;

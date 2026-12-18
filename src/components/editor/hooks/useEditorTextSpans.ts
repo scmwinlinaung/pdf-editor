@@ -19,6 +19,10 @@ export interface TextSpan {
   fontFamily?: SpanFontFamily;
   /** original fill color as #rrggbb — preserved when the span is edited */
   color?: string;
+  /** weight/style flags from the loaded font (page.commonObjs) — pick the
+   * matching standard-font variant when re-drawing */
+  bold?: boolean;
+  italic?: boolean;
 }
 
 /**
@@ -72,6 +76,19 @@ export function useEditorTextSpans(doc: import('pdfjs-dist').PDFDocumentProxy | 
         if (!item.str.trim()) continue;
         const style = content.styles[item.fontName];
         const fontFamily = style?.fontFamily as SpanFontFamily | undefined;
+        // weight/style aren't in textContent.styles — read them from the
+        // loaded font object (commonObjs, populated by the operator-list pass
+        // above + the canvas render). `black` maps to bold: the base-14
+        // standard fonts have no Black variant.
+        let bold = false;
+        let italic = false;
+        try {
+          const fontObj = page.commonObjs.get(item.fontName) as { bold?: boolean; italic?: boolean; black?: boolean } | null;
+          bold = !!fontObj && !!(fontObj.bold || fontObj.black);
+          italic = !!fontObj?.italic;
+        } catch {
+          // font not transferred yet — fall back to regular weight
+        }
         const tx = pdfjs.Util.transform(viewport.transform, item.transform);
         const fontHeight = Math.hypot(tx[2], tx[3]);
         if (fontHeight <= 0) continue;
@@ -86,6 +103,8 @@ export function useEditorTextSpans(doc: import('pdfjs-dist').PDFDocumentProxy | 
           fontSizeFrac: fontHeight / viewport.width,
           fontFamily: fontFamily === 'serif' || fontFamily === 'monospace' ? fontFamily : 'sans-serif',
           color,
+          bold: bold || undefined,
+          italic: italic || undefined,
         });
       }
       page.cleanup();

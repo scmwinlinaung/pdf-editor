@@ -206,8 +206,8 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
   const pageItems = items.filter((it) => it.pageIndex === pageIdx);
 
   /** Create a white-backed, pre-filled text item over existing text. The
-   * span's original color and font family ride along so the replacement
-   * keeps the original look (see getFontFor / cssFontStack). */
+   * span's original color, font family, and weight ride along so the
+   * replacement keeps the original look (see getFontFor / cssFontStack). */
   function editExistingText(span: TextSpan) {
     const item: EditorItem = {
       id: nextId(),
@@ -219,6 +219,8 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
       fontSizeFrac: span.fontSizeFrac,
       color: span.color ?? '#111827',
       fontFamily: span.fontFamily,
+      bold: span.bold,
+      italic: span.italic,
       backgroundColor: '#ffffff',
       wFrac: Math.min(span.wFrac + 0.02, 0.9),
     };
@@ -1472,8 +1474,10 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                           top: `${item.yFrac * 100}%`,
                           fontSize: `${item.fontSizeFrac * display.w}px`,
                           color: item.color,
-                          // match the font getFontFor will burn (Times/Courier)
+                          // match the font getFontFor will burn (Times/Courier + variant)
                           fontFamily: cssFontStack(item.fontFamily),
+                          fontWeight: item.bold ? 700 : undefined,
+                          fontStyle: item.italic ? 'italic' : undefined,
                           lineHeight: 1.25,
                           whiteSpace: 'pre-wrap',
                           width: item.wFrac !== undefined ? `${item.wFrac * 100}%` : undefined,
@@ -1712,6 +1716,8 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                     fontSize: `${editing.fontSizeFrac * display.w}px`,
                     color: editing.color,
                     fontFamily: cssFontStack(editing.fontFamily),
+                    fontWeight: editing.bold ? 700 : undefined,
+                    fontStyle: editing.italic ? 'italic' : undefined,
                     minHeight: `${editing.fontSizeFrac * display.w * 1.4}px`,
                   }}
                   aria-label="Inline text editor"
