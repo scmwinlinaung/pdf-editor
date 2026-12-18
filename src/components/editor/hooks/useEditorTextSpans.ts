@@ -3,6 +3,10 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { getPdfJs } from '@/lib/pdf/pdfjs';
 
+/** CSS generic family pdf.js reports for the span's font (see
+ * `font.fallbackName` in pdf.js: monospace / serif / sans-serif). */
+export type SpanFontFamily = 'serif' | 'monospace' | 'sans-serif';
+
 export interface TextSpan {
   str: string;
   xFrac: number;
@@ -10,6 +14,11 @@ export interface TextSpan {
   hFrac: number;
   wFrac: number;
   fontSizeFrac: number;
+  /** generic family of the original font — lets Edit Text re-draw with a
+   * matching standard font (Times/Courier) instead of always Helvetica */
+  fontFamily?: SpanFontFamily;
+  /** original fill color as #rrggbb — preserved when the span is edited */
+  color?: string;
 }
 
 /**
@@ -27,9 +36,42 @@ export function useEditorTextSpans(doc: import('pdfjs-dist').PDFDocumentProxy | 
       const page = await doc.getPage(pageNum);
       const viewport = page.getViewport({ scale: 1 });
       const content = await page.getTextContent();
+      // Fill colors are not part of textContent — recover them from the
+      // operator list. pdf.js normalizes every fill operator (gray/CMYK/RGB)
+      // to setFillRGBColor with a single "#rrggbb" arg, so tracking is just
+      // "last setFillRGBColor, save/restore stacked". Show-text ops appear in
+      // both the operator list and textContent in the same order, so the
+      // Nth show op pairs with the Nth content item.
+      const colors = await page
+        .getOperatorList()
+        .then((ops) => {
+          const out: (string | undefined)[] = [];
+          let fill: string | undefined;
+          const stack: (string | undefined)[] = [];
+          for (let i = 0; i < ops.fnArray.length; i += 1) {
+            const fn = ops.fnArray[i];
+            if (fn === pdfjs.OPS.save) {
+              stack.push(fill);
+            } else if (fn === pdfjs.OPS.restore) {
+              fill = stack.pop() ?? fill;
+            } else if (fn === pdfjs.OPS.setFillRGBColor) {
+              fill = ops.argsArray[i][0] as string;
+            } else if (fn === pdfjs.OPS.showText || fn === pdfjs.OPS.showSpacedText) {
+              out.push(fill);
+            }
+          }
+          return out;
+        })
+        .catch(() => [] as (string | undefined)[]);
+      let colorIdx = 0;
       const spans: TextSpan[] = [];
       for (const item of content.items) {
-        if (!('str' in item) || !item.str.trim()) continue;
+        if (!('str' in item)) continue; // marked-content entries — no show op behind them
+        const color = colors[colorIdx];
+        colorIdx += 1; // whitespace-only items still consume their show-op slot
+        if (!item.str.trim()) continue;
+        const style = content.styles[item.fontName];
+        const fontFamily = style?.fontFamily as SpanFontFamily | undefined;
         const tx = pdfjs.Util.transform(viewport.transform, item.transform);
         const fontHeight = Math.hypot(tx[2], tx[3]);
         if (fontHeight <= 0) continue;
@@ -42,6 +84,8 @@ export function useEditorTextSpans(doc: import('pdfjs-dist').PDFDocumentProxy | 
           hFrac: fontHeight / viewport.height,
           wFrac: width / viewport.width,
           fontSizeFrac: fontHeight / viewport.width,
+          fontFamily: fontFamily === 'serif' || fontFamily === 'monospace' ? fontFamily : 'sans-serif',
+          color,
         });
       }
       page.cleanup();

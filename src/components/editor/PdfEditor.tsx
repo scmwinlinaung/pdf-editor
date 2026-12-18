@@ -20,6 +20,7 @@ import { useImageSpans } from './hooks/useImageSpans';
 import { useVoiceAssistant } from './voice/useVoiceAssistant';
 import { VoicePanel } from './voice/VoicePanel';
 import { resolveFeedback, type VoiceCommandMatch } from '@/lib/voice/commands';
+import { cssFontStack } from '@/lib/pdf/fonts';
 import { REDACT_CATEGORIES, redactMatchKey, scanForSensitive, type RedactCategory, type RedactMatch } from '@/lib/tools/redactScan';
 import {
   findDeleteMatches,
@@ -204,7 +205,9 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
 
   const pageItems = items.filter((it) => it.pageIndex === pageIdx);
 
-  /** Create a white-backed, pre-filled text item over existing text. */
+  /** Create a white-backed, pre-filled text item over existing text. The
+   * span's original color and font family ride along so the replacement
+   * keeps the original look (see getFontFor / cssFontStack). */
   function editExistingText(span: TextSpan) {
     const item: EditorItem = {
       id: nextId(),
@@ -214,7 +217,8 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
       yFrac: Math.max(span.yFrac, 0),
       text: span.str,
       fontSizeFrac: span.fontSizeFrac,
-      color: '#111827',
+      color: span.color ?? '#111827',
+      fontFamily: span.fontFamily,
       backgroundColor: '#ffffff',
       wFrac: Math.min(span.wFrac + 0.02, 0.9),
     };
@@ -1468,6 +1472,8 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                           top: `${item.yFrac * 100}%`,
                           fontSize: `${item.fontSizeFrac * display.w}px`,
                           color: item.color,
+                          // match the font getFontFor will burn (Times/Courier)
+                          fontFamily: cssFontStack(item.fontFamily),
                           lineHeight: 1.25,
                           whiteSpace: 'pre-wrap',
                           width: item.wFrac !== undefined ? `${item.wFrac * 100}%` : undefined,
@@ -1705,6 +1711,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                     width: editing.wFrac !== undefined ? `${editing.wFrac * 100}%` : '40%',
                     fontSize: `${editing.fontSizeFrac * display.w}px`,
                     color: editing.color,
+                    fontFamily: cssFontStack(editing.fontFamily),
                     minHeight: `${editing.fontSizeFrac * display.w * 1.4}px`,
                   }}
                   aria-label="Inline text editor"

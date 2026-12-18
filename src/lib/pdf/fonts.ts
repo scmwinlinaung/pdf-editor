@@ -16,17 +16,25 @@ function loadNoto(): Promise<Uint8Array> {
   return notoPromise;
 }
 
+/** The standard font matching a span's original generic family (pdf.js
+ * `font.fallbackName`). New text boxes omit `family` and get Helvetica. */
+export type StandardFamily = 'serif' | 'monospace' | 'sans-serif';
+
 /**
- * Embed a font able to encode `text`. Standard Helvetica is used whenever the
- * text fits WinAnsi (small PDF, renders everywhere); anything else falls back
- * to subsetted Noto Sans via fontkit.
+ * Embed a font able to encode `text`. When `family` is given (text edited
+ * from an existing span), the matching standard font is used so the
+ * replacement keeps the original look — serif stays Times, monospace stays
+ * Courier. Anything non-WinAnsi falls back to subsetted Noto Sans via
+ * fontkit (sans-only — its script coverage matters more than the category).
  */
-export async function getFontFor(pdfDoc: PDFDocument, text: string): Promise<PDFFont> {
+export async function getFontFor(pdfDoc: PDFDocument, text: string, family?: StandardFamily): Promise<PDFFont> {
   const { StandardFonts } = await getPdfLib();
-  const helvetica = await pdfDoc.embedFont(StandardFonts.Helvetica);
+  const standard = await pdfDoc.embedFont(
+    family === 'serif' ? StandardFonts.TimesRoman : family === 'monospace' ? StandardFonts.Courier : StandardFonts.Helvetica,
+  );
   try {
-    helvetica.encodeText(text);
-    return helvetica;
+    standard.encodeText(text);
+    return standard;
   } catch {
     // non-WinAnsi characters present — embed Noto
     const fontkit = (await import('@pdf-lib/fontkit')).default;
@@ -34,6 +42,19 @@ export async function getFontFor(pdfDoc: PDFDocument, text: string): Promise<PDF
     return pdfDoc.embedFont(await loadNoto(), { subset: true });
   }
 }
+
+/** CSS font stack matching what getFontFor embeds — keeps the editor overlay
+ * visually consistent with the exported PDF. */
+export function cssFontStack(family?: StandardFamily): string | undefined {
+  return family === 'serif'
+    ? "'Times New Roman', Times, serif"
+    : family === 'monospace'
+      ? "'Courier New', Courier, monospace"
+      : family === 'sans-serif'
+        ? undefined // site default (sans) — matches Helvetica
+        : undefined;
+}
+
 
 /** Load the Caveat handwriting font bytes (for signature "type" mode). */
 export async function loadCaveat(): Promise<ArrayBuffer> {
