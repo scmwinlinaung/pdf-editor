@@ -130,12 +130,30 @@ function refreshAccessToken(): Promise<boolean> {
   return refreshing;
 }
 
+/** Is the app running as an installed Home-Screen web app? iOS standalone
+ * windows cannot `window.open` at all (no popup windows exist there), so
+ * Drive connect must use a full-page redirect instead of the popup flow. */
+export function isStandaloneDisplay(): boolean {
+  try {
+    return (
+      window.matchMedia('(display-mode: standalone)').matches ||
+      (window.navigator as Navigator & { standalone?: boolean }).standalone === true
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Connect — MUST run inside a user-gesture handler (popup). Google
  * redirects the popup back to /notes/?code=…, where the same app mounts,
  * hands the code back via postMessage, and closes itself; this tab then
  * exchanges the code (with the PKCE verifier) for an access + refresh
  * token pair. The redirect URI must be registered in the Google Cloud
- * OAuth client as `<origin>/notes/`. */
+ * OAuth client as `<origin>/notes/`.
+ *
+ * In an installed standalone app (iOS Home-Screen), popups don't exist —
+ * there we persist the PKCE verifier + state in sessionStorage and navigate
+ * the whole window; the return lands in driveCompleteRedirectAuth(). */
 export async function driveConnect(): Promise<void> {
   if (!hasDriveClientId()) throw new Error('Google Drive backup is not configured.');
   if (!hasDriveClientSecret()) throw new Error('Drive setup incomplete — the Google OAuth client secret is missing.');
@@ -156,6 +174,17 @@ export async function driveConnect(): Promise<void> {
     code_challenge_method: 'S256',
     state,
   }).toString();
+
+  if (isStandaloneDisplay()) {
+    try {
+      sessionStorage.setItem('pdfeditor-drive-oauth', JSON.stringify({ verifier, state }));
+    } catch {
+      throw new Error('Session storage unavailable — cannot start Drive sign-in.');
+    }
+    window.location.assign(auth.toString());
+    return; // navigation takes over — nothing after this runs
+  }
+
   const popup = window.open(auth.toString(), 'pdfeditor-drive-auth', 'width=480,height=640');
   if (!popup) throw new Error('Popup blocked — allow popups for this site, then connect again.');
   const code = await new Promise<string>((resolve, reject) => {
@@ -198,11 +227,49 @@ export async function driveConnect(): Promise<void> {
   if (tokens.refreshToken) storeRefresh(tokens.refreshToken);
 }
 
-/** Silent reconnect for returning visitors: swap the stored refresh token
- * for a fresh access token with a gesture-free fetch — no popup, works
- * from page load. False when nothing is stored, the grant was revoked, or
- * the network failed; the caller then falls back to the interactive
- * connect. */
+/** Complete the standalone redirect flow: Google navigated the whole
+ * (installed-app) window back to /notes/?code=… and we persisted the PKCE
+ * verifier + state in sessionStorage before leaving. Exchanges the code,
+ * stores the tokens, and reports success. False when this load isn't a
+ * redirect completion (no code, or no stored verifier — e.g. a stale URL
+ * opened in a fresh tab). Throws on an invalid state or token failure. */
+export async function driveCompleteRedirectAuth(): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  const params = new URLSearchParams(window.location.search);
+  const code = params.get('code');
+  const error = params.get('error');
+  if (!code && !error) return false;
+  let saved: { verifier?: string; state?: string } | null = null;
+  try {
+    saved = JSON.parse(sessionStorage.getItem('pdfeditor-drive-oauth') ?? 'null') as { verifier?: string; state?: string } | null;
+  } catch {
+    saved = null;
+  }
+  if (!saved?.verifier) return false; // popup flow owns code-handing when no verifier was stored
+  try {
+    sessionStorage.removeItem('pdfeditor-drive-oauth');
+  } catch {
+    // best effort
+  }
+  window.history.replaceState(null, '', window.location.pathname);
+  if (error) throw new Error(error === 'access_denied' ? 'Google sign-in was cancelled.' : `Google sign-in failed: ${error}`);
+  if (!code || saved.state !== params.get('state')) throw new Error('Sign-in state mismatch — please try again.');
+  const tokens = await tokenRequest(
+    withSecret(
+      new URLSearchParams({
+        client_id: CLIENT_ID as string,
+        code,
+        grant_type: 'authorization_code',
+        redirect_uri: `${window.location.origin}/notes/`,
+        code_verifier: saved.verifier,
+      }),
+    ),
+  );
+  accessToken = tokens.accessToken;
+  if (tokens.refreshToken) storeRefresh(tokens.refreshToken);
+  return true;
+}
+
 export async function driveTrySilentConnect(): Promise<boolean> {
   if (!driveWasEnabled()) return false;
   return refreshAccessToken();

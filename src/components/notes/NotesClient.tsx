@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { LibraryView } from './LibraryView';
 import { NoteEditorHost } from './NoteEditorHost';
-import { driveIsConnected, driveTrySilentConnect } from '@/lib/notes/sync/googleDrive';
+import { driveCompleteRedirectAuth, driveIsConnected, driveTrySilentConnect } from '@/lib/notes/sync/googleDrive';
 import { announceAutoSync, startAutoSync, stopAutoSync } from '@/lib/notes/sync/autoSync';
 
 function notebookIdFromHash(): string | null {
@@ -28,20 +28,40 @@ export function NotesClient() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  // Google redirects the connect popup back to /notes/?code=… — this same
-  // app mounts inside the popup, so hand the code to the opener tab (which
-  // is waiting inside driveConnect) and close ourselves immediately.
+  // Google redirects back to /notes/?code=… in two shapes. POPUP flow: this
+  // app mounts inside the popup (window.opener set) — hand the code to the
+  // opener tab (waiting inside driveConnect) and close ourselves. REDIRECT
+  // flow: an installed standalone app can't open popups, so the whole
+  // window navigated there and returned — finish the token exchange here.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const code = params.get('code');
     const error = params.get('error');
     if (!code && !error) return;
-    window.history.replaceState(null, '', window.location.pathname);
-    window.opener?.postMessage(
-      { source: 'pdfeditor-drive-auth', code, error, state: params.get('state') },
-      window.location.origin,
-    );
-    window.close();
+    if (window.opener) {
+      window.history.replaceState(null, '', window.location.pathname);
+      window.opener.postMessage(
+        { source: 'pdfeditor-drive-auth', code, error, state: params.get('state') },
+        window.location.origin,
+      );
+      window.close();
+      return;
+    }
+    // Standalone: the params stay in the URL here — driveCompleteRedirectAuth
+    // reads them itself (and cleans the URL once it owns the completion).
+    void (async () => {
+      try {
+        if (await driveCompleteRedirectAuth()) {
+          startAutoSync(); // sweep pushes every not-yet-backed-up note
+          announceAutoSync('Connected to Google Drive — backing up your notes…', true);
+        } else {
+          // stale ?code= URL with no stored verifier — just clean it up
+          window.history.replaceState(null, '', window.location.pathname);
+        }
+      } catch (err) {
+        announceAutoSync(err instanceof Error ? err.message : 'Drive sign-in failed.', false);
+      }
+    })();
   }, []);
 
   // Drive lifecycle for this visit: resume the session silently when the
