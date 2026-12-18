@@ -22,6 +22,8 @@ import {
 import { renderPageThumb } from '@winlinaung/ink-engine/web';
 import { importPdfAsNotebook } from '@/lib/notes/importPdf';
 import { parseBackupZip, restoreBackup } from '@/lib/notes/backup';
+import { DriveSyncSection } from './DriveSyncSection';
+import { InstallAppButton } from './InstallAppButton';
 import { driveConnect, driveDisconnect, driveIsConnected, driveListBackups, drivePull, hasDriveClientId, removeDuplicateBackups, type DriveBackupInfo } from '@/lib/notes/sync/googleDrive';
 import { startAutoSync, stopAutoSync } from '@/lib/notes/sync/autoSync';
 import { syncNotebookToDrive } from '@/lib/notes/sync/syncService';
@@ -398,6 +400,8 @@ export function LibraryView({ onOpen }: { onOpen(id: string): void }) {
         </div>
       </div>
 
+      <InstallAppButton />
+
       {notebooks.length === 0 ? (
         <div className="mt-16 rounded-2xl border-2 border-dashed border-slate-200 p-12 text-center">
           <FileText className="mx-auto h-10 w-10 text-slate-300" aria-hidden="true" />
@@ -507,6 +511,8 @@ export function LibraryView({ onOpen }: { onOpen(id: string): void }) {
           ))}
         </div>
       )}
+
+      <DriveSyncSection />
     </div>
   );
 }
