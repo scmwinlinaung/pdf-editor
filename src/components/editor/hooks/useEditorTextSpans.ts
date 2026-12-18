@@ -77,15 +77,21 @@ export function useEditorTextSpans(doc: import('pdfjs-dist').PDFDocumentProxy | 
         const style = content.styles[item.fontName];
         const fontFamily = style?.fontFamily as SpanFontFamily | undefined;
         // weight/style aren't in textContent.styles — read them from the
-        // loaded font object (commonObjs, populated by the operator-list pass
-        // above + the canvas render). `black` maps to bold: the base-14
-        // standard fonts have no Black variant.
+        // loaded font object (commonObjs, populated by the operator-list
+        // pass above + the canvas render). pdf.js computes bold/italic from
+        // the name only on its system-fallback path; EMBEDDED fonts leave
+        // the flags undefined, so fall back to the original name (needs
+        // fontExtraProperties on getDocument). `black` maps to bold: the
+        // base-14 standard fonts have no Black variant.
         let bold = false;
         let italic = false;
         try {
-          const fontObj = page.commonObjs.get(item.fontName) as { bold?: boolean; italic?: boolean; black?: boolean } | null;
-          bold = !!fontObj && !!(fontObj.bold || fontObj.black);
-          italic = !!fontObj?.italic;
+          const fontObj = page.commonObjs.get(item.fontName) as
+            | { bold?: boolean; italic?: boolean; black?: boolean; name?: string }
+            | null;
+          const name = fontObj?.name ?? '';
+          bold = !!(fontObj?.bold || fontObj?.black) || /bold/i.test(name) || /Black/.test(name);
+          italic = !!fontObj?.italic || /oblique|italic/i.test(name);
         } catch {
           // font not transferred yet — fall back to regular weight
         }

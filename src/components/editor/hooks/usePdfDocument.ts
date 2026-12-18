@@ -26,7 +26,12 @@ export function usePdfDocument(file: File) {
       try {
         const pdfjs = await getPdfJs();
         const data = await fileToUint8Array(file);
-        loadingTask = pdfjs.getDocument({ data });
+        // fontExtraProperties keeps each font's original name (and skips
+        // post-render font cleanup) — Edit Text reads it to detect the
+        // weight/slant of EMBEDDED fonts, whose bold/italic flags pdf.js
+        // only computes for system-fallback fonts. One document at a time,
+        // so the retained font data is bounded.
+        loadingTask = pdfjs.getDocument({ data, fontExtraProperties: true });
         const loaded = await loadingTask.promise;
         if (cancelled) {
           void loadingTask.destroy();

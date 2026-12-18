@@ -2,6 +2,19 @@
 // Canvas-dependent tools (compress raster, pdf-to-jpg, organize thumbs) need a
 // real browser and are verified manually on the exported build.
 import { PDFDocument, StandardFonts, rgb } from '@cantoo/pdf-lib';
+import { readFile as readFileAsset } from 'node:fs/promises';
+
+// Serve /fonts/* from public/ — the Noto fallback in getFontFor fetches site
+// assets, which Node has no origin for.
+const smokeRealFetch = globalThis.fetch;
+globalThis.fetch = async (url, init) => {
+  const path = String(url instanceof URL ? url.pathname : url);
+  if (path.startsWith('/fonts/') && path.endsWith('.ttf')) {
+    const buf = await readFileAsset(`public${path}`);
+    return { ok: true, status: 200, arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) };
+  }
+  return smokeRealFetch(url, init);
+};
 
 const signal = new AbortController().signal;
 const noop = () => {};
