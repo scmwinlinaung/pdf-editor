@@ -1,0 +1,25 @@
+name: pdf_toolkit
+description: >-
+  Pure-Dart PDF toolkit: merge, split, organize (reorder/rotate), JPEG-to-PDF,
+  page numbers, and text watermarks. Parses classic xref tables, xref streams,
+  and object streams (PDF 1.5+); writes classic-xref PDFs. No Flutter
+  dependency — runs anywhere Dart runs. The document-engine companion to the
+  @winlinaung/pdf-toolkit npm package behind pdfeditor.asia.
+version: 0.1.0
+repository: https://github.com/scmwinlinaung/pdf-editor/tree/main/packages/pdf_toolkit
+
+environment:
+  sdk: ^3.4.0
+
+dependencies:
+  archive: ^3.6.1
+
+dev_dependencies:
+  lints: ^5.0.0
+  test: ^1.25.0
+
+topics:
+  - pdf
+  - documents
+  - merge
+  - watermark
