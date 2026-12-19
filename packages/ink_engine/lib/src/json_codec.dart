@@ -102,7 +102,9 @@ AssetRecord assetFromJson(Map<String, dynamic> raw) => AssetRecord(
       notebookId: raw['notebookId'] as String,
       kind: AssetKind.values
           .byName(raw['kind'] is String ? raw['kind'] as String : 'thumb'),
-      mime: raw['mime'] is String ? raw['mime'] as String : 'application/octet-stream',
+      mime: raw['mime'] is String
+          ? raw['mime'] as String
+          : 'application/octet-stream',
       blob: base64Decode(raw['blob'] is String ? raw['blob'] as String : ''),
       createdAt: raw['createdAt'] is num
           ? (raw['createdAt'] as num).toInt()

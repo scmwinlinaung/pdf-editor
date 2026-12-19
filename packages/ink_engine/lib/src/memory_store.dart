@@ -37,7 +37,8 @@ class MemoryNoteStore implements NoteStore {
 
   @override
   Future<List<NotePage>> listPages(String notebookId) async {
-    final list = _pages.values.where((p) => p.notebookId == notebookId).toList();
+    final list =
+        _pages.values.where((p) => p.notebookId == notebookId).toList();
     list.sort((a, b) => a.order.compareTo(b.order));
     return list;
   }
@@ -75,5 +76,6 @@ class MemoryNoteStore implements NoteStore {
   }
 
   @override
-  Future<StorageUsage?> storageUsage() async => const StorageUsage(usage: 0, quota: 0);
+  Future<StorageUsage?> storageUsage() async =>
+      const StorageUsage(usage: 0, quota: 0);
 }

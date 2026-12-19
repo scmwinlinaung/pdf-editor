@@ -620,7 +620,8 @@ void main() {
     test('penSeenThisSession backs the pencil-only rule', () {
       expect(penSeenThisSession(), isFalse);
       notePenActivity(1000);
-      expect(penSeenThisSession(), isTrue); // reject touch long after the window
+      expect(
+          penSeenThisSession(), isTrue); // reject touch long after the window
       expect(palmRejectsTouch(1000 + palmRejectWindowMs * 100), isFalse);
     });
   });
