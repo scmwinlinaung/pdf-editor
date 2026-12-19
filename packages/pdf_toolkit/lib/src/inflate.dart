@@ -10,7 +10,7 @@ import 'errors.dart';
 Uint8List flateDecode(List<int> data) {
   try {
     final out = const ZLibDecoder().decodeBytes(data);
-    return out is Uint8List ? out : Uint8List.fromList(out);
+    return out;
   } on PdfToolkitException {
     rethrow;
   } catch (_) {

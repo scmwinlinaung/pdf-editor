@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1
+
+- `archive` dependency widened to `^4.0.0` (fixes pub.dev up-to-date-deps check).
+- MIT license file (was accidentally a copy of the Apache-2.0 root license —
+  the README always said MIT).
+- pubspec description shortened to pub.dev's 180-character limit.
+
 ## 0.1.0
 
 - Initial release: pure-Dart PDF reader (classic xref, xref streams, object

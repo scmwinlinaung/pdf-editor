@@ -15,7 +15,7 @@ semantics, same output names, same position math.
 
 ```yaml
 dependencies:
-  pdf_toolkit: ^0.1.0
+  pdf_toolkit: ^0.1.1
 ```
 
 ## Quick start
