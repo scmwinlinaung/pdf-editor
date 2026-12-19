@@ -69,7 +69,7 @@ pdfeditor.asia's `public/` layout:
 
 | Default | Files expected |
 |---|---|
-| `/fonts/` | `NotoSans-{Regular,Bold,Italic,BoldItalic}.ttf`, `Caveat-Regular.ttf` |
+| `/fonts/` | `NotoSans-{Regular,Bold,Italic,BoldItalic,Black}.ttf`, `Caveat-Regular.ttf` |
 | `/pdf.worker.min.mjs` | pdf.js worker (pdfjs-dist ≥ 4) |
 | `/tesseract/` | `worker.min.js`, `core/`, `lang/` |
 | `/kokoro/` | `models/`, `wasm/`, `voices/*.bin` |

@@ -5,13 +5,14 @@ import { assetUrls } from './assets';
 // Noto Sans (OFL) covers far more scripts than the WinAnsi standard fonts,
 // so it is the fallback for unicode text (accented chars, CJK, etc.).
 
-export type NotoVariant = 'regular' | 'bold' | 'italic' | 'boldItalic';
+export type NotoVariant = 'regular' | 'bold' | 'italic' | 'boldItalic' | 'black';
 
 const NOTO_FILES: Record<NotoVariant, string> = {
   regular: 'NotoSans-Regular.ttf',
   bold: 'NotoSans-Bold.ttf',
   italic: 'NotoSans-Italic.ttf',
   boldItalic: 'NotoSans-BoldItalic.ttf',
+  black: 'NotoSans-Black.ttf',
 };
 
 const notoPromises: Partial<Record<NotoVariant, Promise<Uint8Array>>> = {};
@@ -80,7 +81,22 @@ export function isWinAnsi(text: string): boolean {
  * back to subsetted Noto Sans via fontkit in the matching weight (script
  * coverage matters more than exact typeface there).
  */
-export async function getFontFor(pdfDoc: PDFDocument, text: string, family?: StandardFamily, bold?: boolean, italic?: boolean): Promise<PDFFont> {
+export async function getFontFor(
+  pdfDoc: PDFDocument,
+  text: string,
+  family?: StandardFamily,
+  bold?: boolean,
+  italic?: boolean,
+  black?: boolean,
+): Promise<PDFFont> {
+  // Weight 900 ("Black"/"Heavy") — the standard-14 have no Black face, so a
+  // black request always embeds Noto Sans Black: weight wins over family and
+  // slant (there is no BlackItalic either — italic is dropped).
+  if (black) {
+    const fontkit = (await import('@pdf-lib/fontkit')).default;
+    pdfDoc.registerFontkit(fontkit);
+    return pdfDoc.embedFont(await loadNoto('black'));
+  }
   if (!isWinAnsi(text)) {
     const fontkit = (await import('@pdf-lib/fontkit')).default;
     pdfDoc.registerFontkit(fontkit);

@@ -221,6 +221,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
       fontFamily: span.fontFamily,
       bold: span.bold,
       italic: span.italic,
+      black: span.black,
       backgroundColor: '#ffffff',
       wFrac: Math.min(span.wFrac + 0.02, 0.9),
     };
@@ -1476,7 +1477,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                           color: item.color,
                           // match the font getFontFor will burn (Times/Courier + variant)
                           fontFamily: cssFontStack(item.fontFamily),
-                          fontWeight: item.bold ? 700 : undefined,
+                          fontWeight: item.black ? 900 : item.bold ? 700 : undefined,
                           fontStyle: item.italic ? 'italic' : undefined,
                           lineHeight: 1.25,
                           whiteSpace: 'pre-wrap',
@@ -1716,7 +1717,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                     fontSize: `${editing.fontSizeFrac * display.w}px`,
                     color: editing.color,
                     fontFamily: cssFontStack(editing.fontFamily),
-                    fontWeight: editing.bold ? 700 : undefined,
+                    fontWeight: editing.black ? 900 : editing.bold ? 700 : undefined,
                     fontStyle: editing.italic ? 'italic' : undefined,
                     minHeight: `${editing.fontSizeFrac * display.w * 1.4}px`,
                   }}

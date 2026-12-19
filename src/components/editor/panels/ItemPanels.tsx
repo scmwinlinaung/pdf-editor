@@ -19,6 +19,13 @@ import type { EditorTool } from '../toolbar/EditorToolbar';
 import { Button, Range } from '@/components/ui';
 
 const TEXT_COLORS = ['#111827', '#dc2626', '#1d4ed8', '#059669'];
+/** Weight presets — `black` (900) burns Noto Sans Black; the standard-14
+ * have no heavier face than bold. */
+const TEXT_WEIGHTS = [
+  { label: 'Regular', bold: false, black: false, css: 400 },
+  { label: 'Bold', bold: true, black: false, css: 700 },
+  { label: 'Black', bold: true, black: true, css: 900 },
+];
 const COVER_COLORS = ['#ffffff', '#fff7ed', '#fef9c3'];
 const RECT_COLORS = ['#ffffff', '#fef9c3', '#fecaca'];
 const INK_COLORS = ['#111827', '#dc2626', '#1d4ed8', '#059669'];
@@ -70,6 +77,8 @@ export function ItemPanels({
   replaceSpan,
   coverSpan,
 }: ItemPanelsProps) {
+  const selectedWeightIdx =
+    selected?.type === 'text' ? (selected.black ? 2 : selected.bold ? 1 : 0) : 0;
   return (
     <>
       {/* Selected text item editor */}
@@ -115,6 +124,28 @@ export function ItemPanels({
                     className={`h-7 w-7 rounded-full ring-2 ring-offset-2 transition-all ${selected.color === c ? 'ring-brand-600' : 'ring-transparent'}`}
                     style={{ backgroundColor: c }}
                   />
+                ))}
+              </div>
+            </div>
+            <div className="sm:col-span-2">
+              <p className="text-xs font-medium text-slate-500">
+                Weight ({TEXT_WEIGHTS[selectedWeightIdx].label})
+              </p>
+              <Range
+                min={1}
+                max={TEXT_WEIGHTS.length}
+                step={1}
+                value={selectedWeightIdx + 1}
+                onChange={(e) => {
+                  const w = TEXT_WEIGHTS[Number(e.target.value) - 1];
+                  updateItem(selected.id, { bold: w.bold, black: w.black });
+                }}
+                aria-label="Text weight"
+                className="mt-1.5"
+              />
+              <div className="flex justify-between text-[10px] font-medium text-slate-400">
+                {TEXT_WEIGHTS.map((w) => (
+                  <span key={w.label} style={{ fontWeight: w.css }}>{w.label}</span>
                 ))}
               </div>
             </div>

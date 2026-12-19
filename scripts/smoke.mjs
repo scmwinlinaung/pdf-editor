@@ -1837,5 +1837,45 @@ globalThis.fetch = realFetch;
   `DRAFT=${await colorOf(3, 'DRAFT')} Hello World=${await colorOf(3, 'Hello World')}`);
 }
 
+// 47. font weight preservation — Black/Heavy (900) is a separate flag from
+// bold (700); flattening it lightened heavy text in Edit Text. spanWeight
+// reads the flags off the loaded font name (embedded fonts leave pdf.js's
+// own flags undefined), and getFontFor burns Noto Sans Black for 900 — the
+// standard-14 have no Black face.
+{
+  const { spanWeight } = await import('../src/components/editor/hooks/useEditorTextSpans.ts');
+  const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  check('spanWeight: embedded NotoSans-Black subset name → black', eq(spanWeight({ name: 'NotoSans-Black-8450' }), { bold: true, italic: false, black: true }));
+  check('spanWeight: Helvetica-Black / Arial-Heavy names → black', spanWeight({ name: 'Helvetica-Black' }).black && spanWeight({ name: 'Arial-Heavy' }).black);
+  check('spanWeight: bold stays bold, not black', eq(spanWeight({ name: 'Helvetica-Bold', bold: true }), { bold: true, italic: false, black: false }));
+  check('spanWeight: regular font + black font-object flag → black', eq(spanWeight({ black: true }), { bold: true, italic: false, black: true }));
+  check('spanWeight: no flags → regular', eq(spanWeight(null), { bold: false, italic: false, black: false }));
+  check('spanWeight: Blackadder/UltraLight names do not match black', !spanWeight({ name: 'Blackadder-Italic' }).black && !spanWeight({ name: 'UltraLight' }).black);
+
+  const { getPdfLib } = await import('../packages/pdf-toolkit/src/core/pdfLib.ts');
+  const { getFontFor } = await import('../packages/pdf-toolkit/src/core/fonts.ts');
+  const { PDFDocument } = await getPdfLib();
+  const doc = await PDFDocument.create();
+  // later sections replace globalThis.fetch (Drive stubs) — layer a /fonts/
+  // disk server on top of whatever fetch is current, then restore
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const path = String(url instanceof URL ? url.pathname : url);
+    if (path.startsWith('/fonts/')) {
+      const buf = await readFileAsset(`public${path}`);
+      return { ok: true, status: 200, arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) };
+    }
+    return prevFetch(url);
+  };
+  try {
+    check('getFontFor: bold sans → Helvetica-Bold', (await getFontFor(doc, 'Hi', 'sans-serif', true, false, false)).name === 'Helvetica-Bold');
+    check('getFontFor: black sans → NotoSans-Black embed', (await getFontFor(doc, 'Hi', 'sans-serif', true, false, true)).name === 'NotoSans-Black');
+    check('getFontFor: black serif → NotoSans-Black (weight wins over family)', (await getFontFor(doc, 'Hi', 'serif', true, false, true)).name === 'NotoSans-Black');
+    check('getFontFor: no black flag → Helvetica regular', (await getFontFor(doc, 'Hi', 'sans-serif', false, false, false)).name === 'Helvetica');
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+}
+
 console.log(out.join('\n'));
 console.log(`\n${out.filter((l) => l.startsWith('PASS')).length}/${out.length} passed`);

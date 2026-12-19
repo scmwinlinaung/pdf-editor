@@ -23,6 +23,9 @@ export interface TextSpan {
    * matching standard-font variant when re-drawing */
   bold?: boolean;
   italic?: boolean;
+  /** weight 900 ("Black"/"Heavy") — heavier than bold; flattening it into
+   * `bold` visibly lightened heavy text in Edit Text */
+  black?: boolean;
 }
 
 /** One show-text op from the rendering operator list: its decoded text and
@@ -148,6 +151,31 @@ export function pairSpanFills(items: string[], ops: ShowOp[]): (string | undefin
   }
 }
 
+export interface SpanWeight {
+  bold: boolean;
+  italic: boolean;
+  black: boolean;
+}
+
+/** Weight/slant flags from the loaded font object (page.commonObjs, populated
+ * by the render pass). pdf.js computes bold/italic from the name only on its
+ * system-fallback path; EMBEDDED fonts leave the flags undefined, so fall
+ * back to the original name (needs fontExtraProperties on getDocument).
+ * `black`/`heavy` faces (CSS weight 900) keep a separate flag so Edit Text
+ * preserves the heavier weight instead of flattening it to bold — the
+ * standard-14 have no Black variant, so black text burns Noto Sans Black.
+ * \b guards keep "Blackadder"/"UltraLight" from matching. */
+export function spanWeight(fontObj:
+  | { bold?: boolean; italic?: boolean; black?: boolean; name?: string }
+  | null
+  | undefined): SpanWeight {
+  const name = fontObj?.name ?? '';
+  const black = !!fontObj?.black || /\bblack\b|\bheavy\b/i.test(name);
+  const bold = black || !!fontObj?.bold || /bold/i.test(name);
+  const italic = !!fontObj?.italic || /oblique|italic/i.test(name);
+  return { bold, italic, black };
+}
+
 /** Text spans of one page — shared by the Edit Text overlays and search.
  * Extracted from the hook so the pairing logic stays Node-testable. */
 export async function extractPageTextSpans(
@@ -176,22 +204,12 @@ export async function extractPageTextSpans(
     if (!item.str.trim()) continue;
     const style = content.styles[item.fontName];
     const fontFamily = style?.fontFamily as SpanFontFamily | undefined;
-    // weight/style aren't in textContent.styles — read them from the
-    // loaded font object (commonObjs, populated by the operator-list
-    // pass above + the canvas render). pdf.js computes bold/italic from
-    // the name only on its system-fallback path; EMBEDDED fonts leave
-    // the flags undefined, so fall back to the original name (needs
-    // fontExtraProperties on getDocument). `black` maps to bold: the
-    // base-14 standard fonts have no Black variant.
-    let bold = false;
-    let italic = false;
+    let weight: SpanWeight = { bold: false, italic: false, black: false };
     try {
       const fontObj = page.commonObjs.get(item.fontName) as
         | { bold?: boolean; italic?: boolean; black?: boolean; name?: string }
         | null;
-      const name = fontObj?.name ?? '';
-      bold = !!(fontObj?.bold || fontObj?.black) || /bold/i.test(name) || /Black/.test(name);
-      italic = !!fontObj?.italic || /oblique|italic/i.test(name);
+      weight = spanWeight(fontObj);
     } catch {
       // font not transferred yet — fall back to regular weight
     }
@@ -209,8 +227,9 @@ export async function extractPageTextSpans(
       fontSizeFrac: fontHeight / viewport.width,
       fontFamily: fontFamily === 'serif' || fontFamily === 'monospace' ? fontFamily : 'sans-serif',
       color,
-      bold: bold || undefined,
-      italic: italic || undefined,
+      bold: weight.bold || undefined,
+      italic: weight.italic || undefined,
+      black: weight.black || undefined,
     });
   }
   return spans;
