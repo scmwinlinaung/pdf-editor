@@ -25,6 +25,197 @@ export interface TextSpan {
   italic?: boolean;
 }
 
+/** One show-text op from the rendering operator list: its decoded text and
+ * the fill color active at the op. pdf.js normalizes every fill operator
+ * (gray/CMYK/RGB) to setFillRGBColor with a single "#rrggbb" arg, so tracking
+ * is just "last setFillRGBColor, save/restore stacked". */
+export interface ShowOp {
+  text: string;
+  fill: string | undefined;
+}
+
+/** Show-text ops of an operator list, in stream order. Op-side text is the
+ * concatenated glyph unicode (pdf.js renders args[0] as glyph objects;
+ * showSpacedText interleaves kerning numbers — skipped). */
+export function collectShowOps(
+  pdfjs: typeof import('pdfjs-dist'),
+  ops: { fnArray: number[]; argsArray: unknown[][] },
+): ShowOp[] {
+  const out: ShowOp[] = [];
+  let fill: string | undefined;
+  const stack: (string | undefined)[] = [];
+  for (let i = 0; i < ops.fnArray.length; i += 1) {
+    const fn = ops.fnArray[i];
+    if (fn === pdfjs.OPS.save) {
+      stack.push(fill);
+    } else if (fn === pdfjs.OPS.restore) {
+      fill = stack.pop() ?? fill;
+    } else if (fn === pdfjs.OPS.setFillRGBColor) {
+      fill = ops.argsArray[i][0] as string;
+    } else if (fn === pdfjs.OPS.showText || fn === pdfjs.OPS.showSpacedText) {
+      const glyphs = ops.argsArray[i][0];
+      let text = '';
+      if (Array.isArray(glyphs)) {
+        for (const g of glyphs) {
+          if (g && typeof g === 'object' && typeof (g as { unicode?: unknown }).unicode === 'string') {
+            text += (g as { unicode: string }).unicode;
+          }
+        }
+      } else if (typeof glyphs === 'string') {
+        text = glyphs;
+      }
+      out.push({ text: text.normalize('NFC'), fill });
+    }
+  }
+  return out;
+}
+
+/** Pair textContent items with operator-list show ops by TEXT, not by index.
+ * pdf.js inserts synthetic whitespace items for word gaps and merges/splits
+ * kerned runs, so item N is NOT guaranteed to be op N — a blind counter
+ * drifts and spans inherit an unrelated fill (black body text opening as red
+ * when a red stamp/logo sat elsewhere on the page). An unpairable item
+ * yields `undefined` so the caller falls back to near-black instead of
+ * guessing. */
+export function pairSpanFills(items: string[], ops: ShowOp[]): (string | undefined)[] {
+  const out: (string | undefined)[] = [];
+  const queue = ops.slice(); // consumed from the front; [0] may hold a split remainder
+  const squash = (s: string) => s.replace(/\s+/g, '');
+  const MAX_LOOKAHEAD = 8;
+  const MAX_MERGE_OPS = 6;
+
+  for (const item of items) {
+    if (!item.trim()) {
+      // synthetic whitespace (pdf.js tracks word gaps as phantom items) —
+      // no show op belongs to it, and no span needs its color
+      out.push(undefined);
+      continue;
+    }
+    out.push(matchFill(item.normalize('NFC')));
+  }
+  return out;
+
+  function matchFill(target: string): string | undefined {
+    if (!target) return undefined;
+    const tSq = squash(target);
+    const head = queue[0];
+    if (head) {
+      // 1:1 — the op IS this item
+      if (head.text === target) {
+        queue.shift();
+        return head.fill;
+      }
+      // op split into several items (big kern inside one show op): consume
+      // the prefix, keep the remainder for the next item
+      if (head.text.startsWith(target)) {
+        queue[0] = { text: head.text.slice(target.length), fill: head.fill };
+        return head.fill;
+      }
+      // item merged from several ops (textContent joined a kerned run)
+      if (head.text && target.startsWith(head.text)) {
+        const fill = head.fill;
+        let rest = target.slice(head.text.length);
+        let took = 1;
+        queue.shift();
+        while (rest && took < MAX_MERGE_OPS && queue[0]) {
+          const nxt = queue[0];
+          if (rest === nxt.text || rest.startsWith(nxt.text)) {
+            rest = rest.slice(nxt.text.length);
+            queue.shift();
+            took += 1;
+            continue;
+          }
+          break;
+        }
+        return rest ? undefined : fill;
+      }
+      // normalization variance (ligatures, bidi marks, synthetic spaces)
+      if (tSq && squash(head.text) === tSq) {
+        queue.shift();
+        return head.fill;
+      }
+    }
+    // bounded lookahead: this item's op sits ahead (phantom ops for dropped
+    // glyphs, render-mode-3 chunks) — drop what we skip
+    for (let k = 1; k < MAX_LOOKAHEAD && k < queue.length; k += 1) {
+      const cand = queue[k];
+      if (cand.text === target || (tSq && squash(cand.text) === tSq)) {
+        queue.splice(0, k + 1);
+        return cand.fill;
+      }
+    }
+    return undefined;
+  }
+}
+
+/** Text spans of one page — shared by the Edit Text overlays and search.
+ * Extracted from the hook so the pairing logic stays Node-testable. */
+export async function extractPageTextSpans(
+  pdfjs: typeof import('pdfjs-dist'),
+  page: import('pdfjs-dist').PDFPageProxy,
+  viewport: import('pdfjs-dist').PageViewport,
+): Promise<TextSpan[]> {
+  const content = await page.getTextContent();
+  // Fill colors are not part of textContent — recover them from the
+  // operator list and pair each content item with its OWN show op by text
+  // (see pairSpanFills for why a counter is wrong here).
+  const showOps = await page
+    .getOperatorList()
+    .then((ops) => collectShowOps(pdfjs, ops))
+    .catch(() => [] as ShowOp[]);
+  const fills = pairSpanFills(
+    content.items.map((it) => ('str' in it ? it.str : '')),
+    showOps,
+  );
+  const spans: TextSpan[] = [];
+  let itemIdx = 0;
+  for (const item of content.items) {
+    if (!('str' in item)) continue; // marked-content entries — no show op behind them
+    const color = fills[itemIdx];
+    itemIdx += 1;
+    if (!item.str.trim()) continue;
+    const style = content.styles[item.fontName];
+    const fontFamily = style?.fontFamily as SpanFontFamily | undefined;
+    // weight/style aren't in textContent.styles — read them from the
+    // loaded font object (commonObjs, populated by the operator-list
+    // pass above + the canvas render). pdf.js computes bold/italic from
+    // the name only on its system-fallback path; EMBEDDED fonts leave
+    // the flags undefined, so fall back to the original name (needs
+    // fontExtraProperties on getDocument). `black` maps to bold: the
+    // base-14 standard fonts have no Black variant.
+    let bold = false;
+    let italic = false;
+    try {
+      const fontObj = page.commonObjs.get(item.fontName) as
+        | { bold?: boolean; italic?: boolean; black?: boolean; name?: string }
+        | null;
+      const name = fontObj?.name ?? '';
+      bold = !!(fontObj?.bold || fontObj?.black) || /bold/i.test(name) || /Black/.test(name);
+      italic = !!fontObj?.italic || /oblique|italic/i.test(name);
+    } catch {
+      // font not transferred yet — fall back to regular weight
+    }
+    const tx = pdfjs.Util.transform(viewport.transform, item.transform);
+    const fontHeight = Math.hypot(tx[2], tx[3]);
+    if (fontHeight <= 0) continue;
+    // item.width is the real string width in user-space units (pt at scale 1)
+    const width = item.width > 0 ? item.width : item.str.length * fontHeight * 0.5;
+    spans.push({
+      str: item.str,
+      xFrac: tx[4] / viewport.width,
+      yFrac: (tx[5] - fontHeight) / viewport.height,
+      hFrac: fontHeight / viewport.height,
+      wFrac: width / viewport.width,
+      fontSizeFrac: fontHeight / viewport.width,
+      fontFamily: fontFamily === 'serif' || fontFamily === 'monospace' ? fontFamily : 'sans-serif',
+      color,
+      bold: bold || undefined,
+      italic: italic || undefined,
+    });
+  }
+  return spans;
+}
+
 /**
  * Text spans of a page (viewport-transformed fractions) — shared by the
  * Edit Text overlays and document search. Cached per page; a new document
@@ -39,80 +230,7 @@ export function useEditorTextSpans(doc: import('pdfjs-dist').PDFDocumentProxy | 
       const pdfjs = await getPdfJs();
       const page = await doc.getPage(pageNum);
       const viewport = page.getViewport({ scale: 1 });
-      const content = await page.getTextContent();
-      // Fill colors are not part of textContent — recover them from the
-      // operator list. pdf.js normalizes every fill operator (gray/CMYK/RGB)
-      // to setFillRGBColor with a single "#rrggbb" arg, so tracking is just
-      // "last setFillRGBColor, save/restore stacked". Show-text ops appear in
-      // both the operator list and textContent in the same order, so the
-      // Nth show op pairs with the Nth content item.
-      const colors = await page
-        .getOperatorList()
-        .then((ops) => {
-          const out: (string | undefined)[] = [];
-          let fill: string | undefined;
-          const stack: (string | undefined)[] = [];
-          for (let i = 0; i < ops.fnArray.length; i += 1) {
-            const fn = ops.fnArray[i];
-            if (fn === pdfjs.OPS.save) {
-              stack.push(fill);
-            } else if (fn === pdfjs.OPS.restore) {
-              fill = stack.pop() ?? fill;
-            } else if (fn === pdfjs.OPS.setFillRGBColor) {
-              fill = ops.argsArray[i][0] as string;
-            } else if (fn === pdfjs.OPS.showText || fn === pdfjs.OPS.showSpacedText) {
-              out.push(fill);
-            }
-          }
-          return out;
-        })
-        .catch(() => [] as (string | undefined)[]);
-      let colorIdx = 0;
-      const spans: TextSpan[] = [];
-      for (const item of content.items) {
-        if (!('str' in item)) continue; // marked-content entries — no show op behind them
-        const color = colors[colorIdx];
-        colorIdx += 1; // whitespace-only items still consume their show-op slot
-        if (!item.str.trim()) continue;
-        const style = content.styles[item.fontName];
-        const fontFamily = style?.fontFamily as SpanFontFamily | undefined;
-        // weight/style aren't in textContent.styles — read them from the
-        // loaded font object (commonObjs, populated by the operator-list
-        // pass above + the canvas render). pdf.js computes bold/italic from
-        // the name only on its system-fallback path; EMBEDDED fonts leave
-        // the flags undefined, so fall back to the original name (needs
-        // fontExtraProperties on getDocument). `black` maps to bold: the
-        // base-14 standard fonts have no Black variant.
-        let bold = false;
-        let italic = false;
-        try {
-          const fontObj = page.commonObjs.get(item.fontName) as
-            | { bold?: boolean; italic?: boolean; black?: boolean; name?: string }
-            | null;
-          const name = fontObj?.name ?? '';
-          bold = !!(fontObj?.bold || fontObj?.black) || /bold/i.test(name) || /Black/.test(name);
-          italic = !!fontObj?.italic || /oblique|italic/i.test(name);
-        } catch {
-          // font not transferred yet — fall back to regular weight
-        }
-        const tx = pdfjs.Util.transform(viewport.transform, item.transform);
-        const fontHeight = Math.hypot(tx[2], tx[3]);
-        if (fontHeight <= 0) continue;
-        // item.width is the real string width in user-space units (pt at scale 1)
-        const width = item.width > 0 ? item.width : item.str.length * fontHeight * 0.5;
-        spans.push({
-          str: item.str,
-          xFrac: tx[4] / viewport.width,
-          yFrac: (tx[5] - fontHeight) / viewport.height,
-          hFrac: fontHeight / viewport.height,
-          wFrac: width / viewport.width,
-          fontSizeFrac: fontHeight / viewport.width,
-          fontFamily: fontFamily === 'serif' || fontFamily === 'monospace' ? fontFamily : 'sans-serif',
-          color,
-          bold: bold || undefined,
-          italic: italic || undefined,
-        });
-      }
+      const spans = await extractPageTextSpans(pdfjs, page, viewport);
       page.cleanup();
       return spans;
     },

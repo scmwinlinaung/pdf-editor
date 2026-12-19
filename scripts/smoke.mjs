@@ -1793,5 +1793,49 @@ globalThis.fetch = realFetch;
   check('pdf-toolkit: no site/SEO metadata leaked into package types', leaked.length === 0, JSON.stringify(leaked));
 }
 
+// 46. editor text-span colors — textContent items must pair with their OWN
+// show op, not a counter position. pdf.js inserts synthetic whitespace items
+// for word gaps and merges kerned runs, so item N ≠ op N; the old blind
+// counter made black body text inherit a red stamp/logo fill (Edit Text
+// opened with red text) and the red element lose its own color.
+{
+  const { getPdfJs } = await import('../src/lib/pdf/pdfjs.ts');
+  const { extractPageTextSpans } = await import('../src/components/editor/hooks/useEditorTextSpans.ts');
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const BLACK = rgb(0.07, 0.09, 0.15);
+  const RED = rgb(0.86, 0.04, 0.12);
+  const mk = () => doc.addPage([595.28, 841.89]);
+  const gap = mk(), merged = mk(), redFirst = mk();
+  gap.drawText('Hello', { x: 50, y: 700, size: 24, font, color: BLACK });
+  gap.drawText('World', { x: 200, y: 700, size: 24, font, color: BLACK }); // wide gap → synthetic " " item
+  gap.drawText('DRAFT', { x: 50, y: 650, size: 24, font, color: RED });
+  merged.drawText('Hello ', { x: 50, y: 700, size: 24, font, color: BLACK });
+  merged.drawText('World', { x: 50 + font.widthOfTextAtSize('Hello ', 24), y: 700, size: 24, font, color: BLACK });
+  merged.drawText('DRAFT', { x: 50, y: 650, size: 24, font, color: RED });
+  redFirst.drawText('DRAFT', { x: 50, y: 700, size: 24, font, color: RED });
+  redFirst.drawText('Hello ', { x: 50, y: 650, size: 24, font, color: BLACK });
+  redFirst.drawText('World', { x: 50 + font.widthOfTextAtSize('Hello ', 24), y: 650, size: 24, font, color: BLACK });
+  const pdfjs = await getPdfJs();
+  const pdf = await pdfjs.getDocument({ data: new Uint8Array(await doc.save()), fontExtraProperties: true, useSystemFonts: false }).promise;
+  const BLACK_HEX = '#121726';
+  const RED_HEX = '#db0a1f';
+  const colorOf = async (pageNum, want) => {
+    const page = await pdf.getPage(pageNum);
+    const spans = await extractPageTextSpans(pdfjs, page, page.getViewport({ scale: 1 }));
+    return spans.find((s) => s.str === want)?.color;
+  };
+  check('span colors: black body text keeps black next to a red stamp (gap shape)', (await colorOf(1, 'World')) === BLACK_HEX
+    && (await colorOf(1, 'DRAFT')) === RED_HEX
+    && (await colorOf(1, 'Hello')) === BLACK_HEX,
+  `World=${await colorOf(1, 'World')} DRAFT=${await colorOf(1, 'DRAFT')}`);
+  check('span colors: merged kerned run + red stamp stay paired', (await colorOf(2, 'Hello World')) === BLACK_HEX
+    && (await colorOf(2, 'DRAFT')) === RED_HEX,
+  `Hello World=${await colorOf(2, 'Hello World')} DRAFT=${await colorOf(2, 'DRAFT')}`);
+  check('span colors: red-first document keeps red first', (await colorOf(3, 'DRAFT')) === RED_HEX
+    && (await colorOf(3, 'Hello World')) === BLACK_HEX,
+  `DRAFT=${await colorOf(3, 'DRAFT')} Hello World=${await colorOf(3, 'Hello World')}`);
+}
+
 console.log(out.join('\n'));
 console.log(`\n${out.filter((l) => l.startsWith('PASS')).length}/${out.length} passed`);
