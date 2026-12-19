@@ -40,6 +40,76 @@ export const RULER_DEFAULT_LEN_FRAC_MAX = 0.6;
 export const RULER_PAGE_W_CHROME_PX = 136;
 export const RULER_PAGE_W_MAX_PX = 1200;
 
+// User-resizable ruler thresholds (screen-derived — a straightedge that is
+// too thin to grab or too thick for the viewport is unusable):
+export const RULER_USER_BAR_MIN_PX = 32;
+export const RULER_USER_BAR_MAX_PX = 96;
+/** absolute max is additionally capped at this fraction of min(vw, vh) */
+export const RULER_USER_BAR_MAX_SCALE = 0.15;
+/** shortest usable straightedge (≈3 major ticks) as CSS px */
+export const RULER_USER_MIN_LEN_PX = 140;
+export const RULER_MAX_LEN_FRAC = 1;
+
+/**
+ * Clamp a user-set thickness to the screen-derived range: [32px, min(96,
+ * round(0.15 × min(vw, vh)))]. On a 390px phone the max lands ≈59px; on
+ * desktop it reaches the 96px cap. Pure.
+ */
+export function rulerBarHClamp(barHPx: number, vw: number, vh: number): number {
+  const min = RULER_USER_BAR_MIN_PX;
+  const screenMax = Math.round(RULER_USER_BAR_MAX_SCALE * Math.min(vw, vh));
+  const max = Math.max(min, Math.min(RULER_USER_BAR_MAX_PX, screenMax));
+  return Math.round(Math.min(max, Math.max(min, barHPx)));
+}
+
+/**
+ * Minimum bar length as a fraction of the page: RULER_USER_MIN_LEN_PX of CSS
+ * px, capped at RULER_MAX_LEN_FRAC. `cssW` is the page's CSS width (0 → full
+ * range so SSR/first paint never NaNs). Pure.
+ */
+export function rulerMinLenFrac(cssW: number): number {
+  if (!(cssW > 0)) return RULER_MAX_LEN_FRAC;
+  return Math.min(RULER_MAX_LEN_FRAC, RULER_USER_MIN_LEN_PX / cssW);
+}
+
+/**
+ * New bar length when dragging an end handle: twice the pointer's signed
+ * distance from the bar CENTER along the bar axis (center stays fixed), in
+ * page-width fractions, clamped to [rulerMinLenFrac(cssW), RULER_MAX_LEN_FRAC].
+ * Pure.
+ */
+export function resizeLenFrac(
+  ruler: RulerState,
+  pointer: { xF: number; yF: number },
+  cssW: number,
+  cssH: number,
+): number {
+  const dx = pointer.xF * cssW - ruler.xF * cssW;
+  const dy = pointer.yF * cssH - ruler.yF * cssH;
+  const half = dx * Math.cos(ruler.angle) + dy * Math.sin(ruler.angle);
+  const frac = (Math.abs(half) * 2) / cssW;
+  return Math.min(RULER_MAX_LEN_FRAC, Math.max(rulerMinLenFrac(cssW), frac));
+}
+
+/**
+ * New bar thickness when dragging the top-center grip: twice the pointer's
+ * perpendicular distance from the bar's center LINE, clamped through
+ * rulerBarHClamp against the viewport. Pure.
+ */
+export function resizeBarHPx(
+  ruler: RulerState,
+  pointer: { xF: number; yF: number },
+  cssW: number,
+  cssH: number,
+  vw: number,
+  vh: number,
+): number {
+  const dx = pointer.xF * cssW - ruler.xF * cssW;
+  const dy = pointer.yF * cssH - ruler.yF * cssH;
+  const perp = Math.abs(-Math.sin(ruler.angle) * dx + Math.cos(ruler.angle) * dy);
+  return rulerBarHClamp(perp * 2, vw, vh);
+}
+
 const SNAP_STEP = Math.PI / 4;
 const SNAP_TOL_RAD = (3 * Math.PI) / 180;
 

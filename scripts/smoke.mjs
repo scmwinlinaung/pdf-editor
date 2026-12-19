@@ -804,6 +804,42 @@ const voice = await import('../src/lib/voice/commands.ts');
     ruler.defaultLenFrac(600) > ruler.defaultLenFrac(900) && ruler.defaultLenFrac(600) > 0.5 && ruler.defaultLenFrac(600) < 0.6,
     `${ruler.defaultLenFrac(600)} vs ${ruler.defaultLenFrac(900)}`,
   );
+
+  // user-resizable ruler: screen-derived clamps (npm + Dart twins share the math)
+  check(
+    'rulerBarHClamp: floors thin grips, phone cap 59 (0.15×390), desktop cap 96',
+    ruler.rulerBarHClamp(10, 390, 844) === ruler.RULER_USER_BAR_MIN_PX &&
+      ruler.rulerBarHClamp(500, 390, 844) === 59 &&
+      ruler.rulerBarHClamp(500, 1920, 1080) === ruler.RULER_USER_BAR_MAX_PX &&
+      ruler.rulerBarHClamp(50, 1920, 1080) === 50,
+    `${ruler.rulerBarHClamp(500, 390, 844)}`,
+  );
+  check('rulerBarHClamp: unmeasured screen floors at 32', ruler.rulerBarHClamp(50, 0, 0) === ruler.RULER_USER_BAR_MIN_PX);
+  check(
+    'rulerMinLenFrac: 140px floor as a fraction, full range when unmeasured',
+    Math.abs(ruler.rulerMinLenFrac(700) - 0.2) < 1e-9 && ruler.rulerMinLenFrac(100) === 1 && ruler.rulerMinLenFrac(0) === 1,
+  );
+  const rl = { xF: 0.5, yF: 0.5, angle: 0, lenFrac: 0.5 };
+  check(
+    'resizeLenFrac: center-fixed — center floors, page edge maxes, 25% → 0.5',
+    ruler.resizeLenFrac(rl, { xF: 0.5, yF: 0.5 }, 800, 600) === ruler.rulerMinLenFrac(800) &&
+      ruler.resizeLenFrac(rl, { xF: 0, yF: 0.5 }, 800, 600) === 1 &&
+      Math.abs(ruler.resizeLenFrac(rl, { xF: 0.25, yF: 0.5 }, 800, 600) - 0.5) < 1e-9,
+  );
+  check(
+    'resizeLenFrac: rotated 90° measures along the (now vertical) bar axis',
+    Math.abs(ruler.resizeLenFrac({ ...rl, angle: Math.PI / 2 }, { xF: 0.5, yF: 0.25 }, 800, 800) - 0.5) < 1e-9,
+  );
+  check(
+    'resizeBarHPx: 30px off-center → 60px bar, center floors, phone caps at 59',
+    ruler.resizeBarHPx(rl, { xF: 0.5, yF: 0.5 - 30 / 600 }, 800, 600, 1920, 1080) === 60 &&
+      ruler.resizeBarHPx(rl, { xF: 0.5, yF: 0.5 }, 800, 600, 1920, 1080) === ruler.RULER_USER_BAR_MIN_PX &&
+      ruler.resizeBarHPx(rl, { xF: 0.5, yF: 0 }, 800, 600, 390, 844) === 59,
+  );
+  check(
+    'resizeBarHPx: rotated 90° measures perpendicular (now horizontal)',
+    ruler.resizeBarHPx({ ...rl, angle: Math.PI / 2 }, { xF: 0.5 - 30 / 800, yF: 0.5 }, 800, 600, 1920, 1080) === 60,
+  );
 }
 
 // 32c. intelligent-redaction scanner (pure)

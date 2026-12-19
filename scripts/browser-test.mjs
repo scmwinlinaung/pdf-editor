@@ -1002,7 +1002,7 @@ if (!process.env.SKIP_TTS_E2E) {
   await page.close();
 }
 
-// --- Test 22b2-ruler: notes — ruler scales with the viewport (no user resize UI) ---
+// --- Test 22b2-ruler: notes — ruler scales with the viewport; end handles resize length, top grip resizes thickness (screen-clamped) ---
 {
   const page = await newPage();
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -1014,14 +1014,80 @@ if (!process.env.SKIP_TTS_E2E) {
   const bar = page.locator('div[aria-label="Ruler"]'); // overlay bar (the toggle button shares the label)
   await bar.waitFor({ timeout: 5000 });
   const h1 = await bar.evaluate((el) => el.offsetHeight);
-  check('notes ruler: desktop 1280x720 → 54px bar', h1 === 54, `${h1}px`); // 0.075 * 720
+  check('notes ruler: desktop 1280x720 → 54px ambient bar', h1 === 54, `${h1}px`); // 0.075 * 720
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(300);
   const h2 = await bar.evaluate((el) => el.offsetHeight);
-  check('notes ruler: phone 390x844 → 40px min bar', h2 === 40, `${h2}px`);
+  check('notes ruler: phone 390x844 → 40px min ambient bar', h2 === 40, `${h2}px`);
   const w = await bar.evaluate((el) => el.offsetWidth);
   const cssW = await page.evaluate(() => Math.min(window.innerWidth - 24, 1200));
   check('notes ruler: phone default length ≈ 0.6 of page width', Math.abs(w / cssW - 0.6) < 0.05, `${w}/${cssW}`);
+
+  // user resize — thickness grip (drag perpendicular; clamps are screen-derived)
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.waitForTimeout(300);
+  const grip = bar.locator('div[aria-label="Resize ruler thickness"]');
+  let gb = await grip.boundingBox();
+  await page.mouse.move(gb.x + gb.width / 2, gb.y + gb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(gb.x + gb.width / 2, gb.y + 320, { steps: 6 }); // way past the cap
+  await page.mouse.up();
+  const hUser = await bar.evaluate((el) => el.offsetHeight);
+  check('notes ruler: thickness grip drag down → desktop cap 96px', hUser === 96, `${hUser}px`);
+  // user-set thickness re-clamps to the phone's screen-derived range (responsive)
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(300);
+  const hReclamp = await bar.evaluate((el) => el.offsetHeight);
+  check('notes ruler: user 96px thickness re-clamps to phone cap 59px on resize', hReclamp === 59, `${hReclamp}px`);
+  // grip dragged down to the bar's center LINE → perp 0 → floor (the grip sits
+  // on the top edge: away from the center = thicker, toward it = thinner)
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.waitForTimeout(300);
+  const barCenter = await bar.evaluate((el) => {
+    const b = el.getBoundingClientRect();
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  });
+  gb = await grip.boundingBox();
+  await page.mouse.move(gb.x + gb.width / 2, gb.y + gb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(barCenter.x, barCenter.y, { steps: 6 }); // pointer hits the center line
+  await page.mouse.up();
+  const hFloor = await bar.evaluate((el) => el.offsetHeight);
+  check('notes ruler: grip dragged to the center line → 32px floor', hFloor === 32, `${hFloor}px`);
+
+  // user resize — length end handle (center-fixed; [140px, full page] range).
+  // The default spot (yF 0.35) sits at the bottom edge of the scroll container
+  // on a 720px viewport — bar body AND end handles land in the clipped zone
+  // (the dock's flow area starts right below the stage), so scroll the page up
+  // to bring the ruler fully into the visible stage before grabbing handles.
+  await page.evaluate(() => {
+    const sc = document.querySelector('div.overflow-auto');
+    if (sc) sc.scrollTop = 280;
+  });
+  await page.waitForTimeout(300); // rect cache refreshes on scroll
+  const handle = bar.locator('div[aria-label="Resize ruler length right"]');
+  const parentBox = await bar.evaluate((el) => {
+    const b = el.parentElement.getBoundingClientRect();
+    return { x: b.x, w: b.width };
+  });
+  let hb = await handle.boundingBox();
+  await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(parentBox.x + parentBox.w * 0.98, hb.y + hb.height / 2, { steps: 6 }); // near the page's right edge
+  await page.mouse.up();
+  const wMax = await bar.evaluate((el) => el.offsetWidth);
+  check('notes ruler: length handle to the page edge → full page width', Math.abs(wMax - parentBox.w) < 4, `${wMax}/${parentBox.w}`);
+  hb = await handle.boundingBox();
+  const center = await bar.evaluate((el) => {
+    const b = el.getBoundingClientRect();
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  });
+  await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(center.x, center.y, { steps: 6 }); // pointer at the bar center → floor
+  await page.mouse.up();
+  const wMin = await bar.evaluate((el) => el.offsetWidth);
+  check('notes ruler: length handle dragged to the center → 140px floor', Math.abs(wMin - 140) < 4, `${wMin}px`);
   await page.setViewportSize({ width: 1280, height: 720 }); // reset for later tests
   await page.close();
 }

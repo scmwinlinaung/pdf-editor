@@ -83,11 +83,15 @@ The package ships no react-native dependency. A native adapter implements:
    returns the persisted `NoteStroke`. The pixel eraser (`eraseAtPoint`, `findShapeAt`)
    and hit-testing (`findStrokeAt`) are pure functions — call them per move sample.
 4. **Ruler** — `rulerEdgeLine` / `straightenStroke` / `rulerTicks` / `snapAngle` /
-   `rulerBarH` / `defaultLenFrac` are pure. Rotate/translate the overlay with Reanimated
-   transforms; the drawing edge is the ticked top edge (`barH/2` above the center). Bar
-   thickness and default length scale with the viewport, clamped to [40, 64] px and
-   [0.5, 0.6] of page width — carry the computed `barHPx` on `RulerState` so overlay
-   rendering and stroke snapping stay in sync.
+   `rulerBarH` / `defaultLenFrac` are pure, as are the resize helpers
+   `rulerBarHClamp` / `rulerMinLenFrac` / `resizeLenFrac` / `resizeBarHPx`.
+   Rotate/translate the overlay with Reanimated transforms; the drawing edge is the
+   ticked top edge (`barH/2` above the center). Bar thickness and default length scale
+   with the viewport, clamped to [40, 64] px and [0.5, 0.6] of page width — carry the
+   computed `barHPx` on `RulerState` so overlay rendering and stroke snapping stay in
+   sync. On the web overlay the user can resize too: drag an end handle for length
+   (center-fixed, min 140 CSS px) and the top grip for thickness
+   (`[32, min(96, 15% of min(vw, vh))]` px, re-clamped on window resize).
 5. **PDF** — the `/pdf` entry works under RN (pure-JS pdf-lib fork); pass your `NoteStore`
    so underlay bytes resolve.
 

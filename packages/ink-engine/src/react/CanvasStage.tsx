@@ -18,6 +18,7 @@ import type { EraseUpdate } from '../core/erase';
 import { renderCommittedHighlight, renderCommittedInk, renderShape, sizeCanvas, drawRuledLines } from '../web/renderer';
 import type { UnderlayDoc } from '../web/underlayDoc';
 import { RulerOverlay } from './RulerOverlay';
+import { useViewportSize } from './useViewportSize';
 
 const MAX_RENDER_WIDTH = 1200;
 const UNDERLAY_DEBOUNCE_MS = 150;
@@ -71,6 +72,10 @@ export function CanvasStage(props: CanvasStageProps) {
   const [editingText, setEditingText] = useState<{ id: string; value: string } | null>(null);
   const rectRef = useRef<DOMRect | null>(null);
   const transformRef = useRef({ cssW: 0, cssH: 0, dpr: 1 });
+  // live viewport for the ruler thickness clamp — ref keeps drags render-free
+  const viewport = useViewportSize();
+  const viewportRef = useRef(viewport);
+  viewportRef.current = viewport;
   const strokesRef = useRef<NoteStroke[]>(page.strokes);
   const shapesRef = useRef<NoteShapeItem[]>(page.shapes);
   const propsRef = useRef(props);
@@ -481,7 +486,8 @@ export function CanvasStage(props: CanvasStageProps) {
               );
             })}
           </div>
-          {/* ruler straightedge — drag the body to move, the knob to rotate */}
+          {/* ruler straightedge — body moves, knob rotates, end handles resize
+              the length, the top grip resizes thickness (screen-clamped) */}
           {ruler && cssW > 0 && (
             <RulerOverlay
               ruler={ruler}
@@ -489,6 +495,7 @@ export function CanvasStage(props: CanvasStageProps) {
               cssH={cssH}
               rectRef={rectRef as RefObject<DOMRect | null>}
               transformRef={transformRef as RefObject<{ cssW: number; cssH: number; dpr: number }>}
+              viewportRef={viewportRef}
               onRulerChange={props.onRulerChange}
             />
           )}

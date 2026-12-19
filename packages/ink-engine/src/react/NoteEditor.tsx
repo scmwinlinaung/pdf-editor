@@ -19,7 +19,7 @@ import type {
   RulerState,
   ShapeKind,
 } from '../core';
-import { DEFAULT_RULER, defaultLenFrac, rulerBarH } from '../core/ruler';
+import { DEFAULT_RULER, defaultLenFrac, rulerBarH, rulerBarHClamp } from '../core/ruler';
 import { inkCounters } from '../web/engine';
 import type { UnderlayDoc } from '../web/underlayDoc';
 import { CanvasStage } from './CanvasStage';
@@ -94,9 +94,10 @@ export function NoteEditor({
   const [ruler, setRuler] = useState<RulerState | null>(null);
   const [rulerOn, setRulerOn] = useState(false);
   const [dockHidden, setDockHidden] = useState(false);
-  // ruler thickness is ambient (viewport-scaled, clamped — see rulerBarH), so a
-  // mid-session window resize resizes even a moved ruler; length stays
-  // user-owned — the screen-aware default applies only until the first drag.
+  // ruler thickness is ambient (viewport-scaled — see rulerBarH) until the
+  // user resizes it with the top grip; an explicitly set `barHPx` then wins
+  // (still re-clamped to the screen-derived range on window resize). Length
+  // stays user-owned — the screen-aware default applies only until the first drag.
   const { w: vw, h: vh } = useViewportSize();
   const barHPx = rulerBarH(vw, vh);
   const defaultRuler = useMemo(
@@ -104,8 +105,8 @@ export function NoteEditor({
     [vw, barHPx],
   );
   const activeRuler = useMemo(
-    () => (rulerOn ? (ruler ? { ...ruler, barHPx } : defaultRuler) : null),
-    [rulerOn, ruler, defaultRuler, barHPx],
+    () => (rulerOn ? (ruler ? { ...ruler, barHPx: rulerBarHClamp(ruler.barHPx ?? barHPx, vw, vh) } : defaultRuler) : null),
+    [rulerOn, ruler, defaultRuler, barHPx, vw, vh],
   );
 
   // PDF-backed thumbnail for the page rail (falls back to stroke raster)

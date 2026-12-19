@@ -35,7 +35,6 @@ class RulerState {
 }
 
 /// Endpoints of the ruler's drawing edge (the bar's bottom edge), fractions.
-/// Endpoints of the ruler's drawing edge (the bar's bottom edge), fractions.
 class RulerEdge {
   /// first endpoint x, fraction of page width
   final double x0;
@@ -77,6 +76,30 @@ const double rulerDefaultLenFracMax = 0.6;
 const double rulerPageWChromePx = 136;
 const double rulerPageWMaxPx = 1200;
 
+/// User-resizable ruler thresholds (screen-derived — a straightedge that is
+/// too thin to grab or too thick for the viewport is unusable):
+const double rulerUserBarMinPx = 32;
+const double rulerUserBarMaxPx = 96;
+
+/// absolute max is additionally capped at this fraction of min(vw, vh)
+const double rulerUserBarMaxScale = 0.15;
+
+/// shortest usable straightedge (~3 major ticks) as CSS px
+const double rulerUserMinLenPx = 140;
+const double rulerMaxLenFrac = 1;
+
+/// A pointer position as page fractions — the drag handlers' unit.
+class FracPoint {
+  /// x, fraction of page width
+  final double xF;
+
+  /// y, fraction of page height
+  final double yF;
+
+  /// Constant points make test fixtures cheap.
+  const FracPoint({required this.xF, required this.yF});
+}
+
 const double _snapStep = math.pi / 4;
 const double _snapTolRad = (3 * math.pi) / 180;
 
@@ -106,6 +129,48 @@ double defaultLenFrac(double viewportW) {
   return (rulerMinLenPx / pageW)
       .clamp(rulerDefaultLenFracMin, rulerDefaultLenFracMax)
       .toDouble();
+}
+
+/// Clamp a user-set thickness to the screen-derived range: [32px,
+/// min(96, round(0.15 × min(vw, vh)))]. On a 390px phone the max lands ≈59px;
+/// on desktop it reaches the 96px cap. Pure — testable.
+double rulerBarHClamp(double barHPx, double vw, double vh) {
+  const min = rulerUserBarMinPx;
+  final screenMax = (rulerUserBarMaxScale * math.min(vw, vh)).roundToDouble();
+  final max = math.max(min, math.min(rulerUserBarMaxPx, screenMax));
+  return barHPx.clamp(min, max).roundToDouble();
+}
+
+/// Minimum bar length as a fraction of the page: [rulerUserMinLenPx] of CSS
+/// px, capped at [rulerMaxLenFrac]. [cssW] is the page's CSS width (0 → full
+/// range so an unmeasured stage never NaNs). Pure — testable.
+double rulerMinLenFrac(double cssW) {
+  if (!(cssW > 0)) return rulerMaxLenFrac;
+  return (rulerUserMinLenPx / cssW).clamp(0.0, rulerMaxLenFrac).toDouble();
+}
+
+/// New bar length when dragging an end handle: twice the pointer's signed
+/// distance from the bar CENTER along the bar axis (center stays fixed), in
+/// page-width fractions, clamped to [rulerMinLenFrac, rulerMaxLenFrac].
+/// Pure — testable.
+double resizeLenFrac(
+    RulerState ruler, FracPoint pointer, double cssW, double cssH) {
+  final dx = pointer.xF * cssW - ruler.xF * cssW;
+  final dy = pointer.yF * cssH - ruler.yF * cssH;
+  final half = dx * math.cos(ruler.angle) + dy * math.sin(ruler.angle);
+  final frac = (half.abs() * 2) / cssW;
+  return frac.clamp(rulerMinLenFrac(cssW), rulerMaxLenFrac).toDouble();
+}
+
+/// New bar thickness when dragging the top-center grip: twice the pointer's
+/// perpendicular distance from the bar's center LINE, clamped through
+/// [rulerBarHClamp] against the viewport. Pure — testable.
+double resizeBarHPx(RulerState ruler, FracPoint pointer, double cssW,
+    double cssH, double vw, double vh) {
+  final dx = pointer.xF * cssW - ruler.xF * cssW;
+  final dy = pointer.yF * cssH - ruler.yF * cssH;
+  final perp = (-math.sin(ruler.angle) * dx + math.cos(ruler.angle) * dy).abs();
+  return rulerBarHClamp(perp * 2, vw, vh);
 }
 
 /// The bar's TICKED edge (the drawing edge) in page fractions — the ticked top

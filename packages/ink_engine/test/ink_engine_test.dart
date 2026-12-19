@@ -300,6 +300,69 @@ void main() {
       expect(defaultLenFrac(600), greaterThan(0.5));
       expect(defaultLenFrac(600), lessThan(0.6));
     });
+
+    test('rulerBarHClamp clamps user thickness to the screen-derived range',
+        () {
+      expect(
+          rulerBarHClamp(10, 390, 844), rulerUserBarMinPx); // too thin → floor
+      expect(rulerBarHClamp(500, 390, 844), 59); // round(0.15 × 390) phone cap
+      expect(rulerBarHClamp(500, 1920, 1080),
+          rulerUserBarMaxPx); // desktop reaches the 96 cap
+      expect(rulerBarHClamp(50, 1920, 1080), 50); // in-range passes through
+      expect(rulerBarHClamp(50, 0, 0),
+          rulerUserBarMinPx); // unmeasured screen → screenMax 0 → floor
+    });
+
+    test('rulerMinLenFrac keeps >= 140 CSS px, full range when unmeasured', () {
+      expect(rulerMinLenFrac(700), closeTo(0.2, 1e-9));
+      expect(rulerMinLenFrac(100), 1); // tiny page: capped at full range
+      expect(rulerMinLenFrac(0), 1);
+    });
+
+    test('resizeLenFrac: center-fixed, axis-projected, clamped', () {
+      final ruler = RulerState(xF: 0.5, yF: 0.5, angle: 0, lenFrac: 0.5);
+      // pointer at the center → floor
+      expect(resizeLenFrac(ruler, const FracPoint(xF: 0.5, yF: 0.5), 800, 600),
+          rulerMinLenFrac(800));
+      // pointer at the page's left edge → full width
+      expect(
+          resizeLenFrac(ruler, const FracPoint(xF: 0, yF: 0.5), 800, 600), 1);
+      // pointer 25% of the page from the center → 0.5
+      expect(resizeLenFrac(ruler, const FracPoint(xF: 0.25, yF: 0.5), 800, 600),
+          closeTo(0.5, 1e-9));
+      // rotated 90°: distance measured along the (now vertical) axis
+      final rot =
+          RulerState(xF: 0.5, yF: 0.5, angle: math.pi / 2, lenFrac: 0.5);
+      expect(resizeLenFrac(rot, const FracPoint(xF: 0.5, yF: 0.25), 800, 800),
+          closeTo(0.5, 1e-9));
+    });
+
+    test('resizeBarHPx: perpendicular distance, clamped to the screen range',
+        () {
+      final ruler = RulerState(xF: 0.5, yF: 0.5, angle: 0, lenFrac: 0.5);
+      // pointer 30 CSS px above the center line on a 600px page → 60px bar
+      expect(
+          resizeBarHPx(ruler, const FracPoint(xF: 0.5, yF: 0.5 - 30 / 600), 800,
+              600, 1920, 1080),
+          60);
+      // pointer at the center line → floor
+      expect(
+          resizeBarHPx(
+              ruler, const FracPoint(xF: 0.5, yF: 0.5), 800, 600, 1920, 1080),
+          rulerUserBarMinPx);
+      // dragged way past the top on a phone → 0.15 × min(vw, vh) cap
+      expect(
+          resizeBarHPx(
+              ruler, const FracPoint(xF: 0.5, yF: 0), 800, 600, 390, 844),
+          59);
+      // rotated 90°: perpendicular is now horizontal
+      final rot =
+          RulerState(xF: 0.5, yF: 0.5, angle: math.pi / 2, lenFrac: 0.5);
+      expect(
+          resizeBarHPx(rot, const FracPoint(xF: 0.5 - 30 / 800, yF: 0.5), 800,
+              600, 1920, 1080),
+          60);
+    });
   });
 
   group('commit', () {
