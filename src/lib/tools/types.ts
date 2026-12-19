@@ -50,21 +50,6 @@ export const CATEGORY_LABELS: Record<ToolCategory, string> = {
 
 export const CATEGORY_ORDER: ToolCategory[] = ['organize', 'optimize', 'convert', 'edit', 'secure'];
 
-/** A file produced by a tool, ready for download. */
-export interface OutputFile {
-  name: string;
-  blob: Blob;
-}
-
-export interface Progress {
-  percent: number; // 0–100
-  label?: string;
-}
-
-/** Passed to every tool's run() function. */
-export interface ToolContext {
-  files: File[];
-  options: Record<string, unknown>;
-  report: (p: Progress) => void;
-  signal: AbortSignal;
-}
+// The engine contract lives in the npm package (@winlinaung/pdf-toolkit);
+// re-exported here so site code can keep importing it from this module.
+export type { OutputFile, Progress, ToolContext } from '@winlinaung/pdf-toolkit';

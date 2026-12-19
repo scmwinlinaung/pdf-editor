@@ -20,7 +20,12 @@
       "@winlinaung/ink-engine/core": ["./packages/ink-engine/src/core/index.ts"],
       "@winlinaung/ink-engine/web": ["./packages/ink-engine/src/web/index.ts"],
       "@winlinaung/ink-engine/react": ["./packages/ink-engine/src/react/index.ts"],
-      "@winlinaung/ink-engine/pdf": ["./packages/ink-engine/src/pdf/index.ts"]
+      "@winlinaung/ink-engine/pdf": ["./packages/ink-engine/src/pdf/index.ts"],
+      "@winlinaung/pdf-toolkit": ["./packages/pdf-toolkit/src/index.ts"],
+      "@winlinaung/pdf-toolkit/core": ["./packages/pdf-toolkit/src/core/index.ts"],
+      "@winlinaung/pdf-toolkit/engines": ["./packages/pdf-toolkit/src/engines/index.ts"],
+      "@winlinaung/pdf-toolkit/render": ["./packages/pdf-toolkit/src/render/index.ts"],
+      "@winlinaung/pdf-toolkit/speech": ["./packages/pdf-toolkit/src/speech/index.ts"]
     }
   },
   "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],

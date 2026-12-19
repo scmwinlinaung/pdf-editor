@@ -13,26 +13,28 @@ import {
   type ProgressCallback,
 } from '@huggingface/transformers';
 import { phonemizeSentence } from './phonemize';
+import { assetUrls } from '../core/assets';
 
 const MODEL_ID = 'onnx-community/Kokoro-82M-v1.0-ONNX';
 const STYLE_DIM = 256;
 const MAX_TOKENS = 509; // model truncates above this regardless
 
-/** Where scripts/copy-kokoro-assets.mjs places the model + voices. */
-const MODEL_PATH = '/kokoro/models';
-const WASM_PATH = '/kokoro/wasm/';
-const VOICE_URL = (voiceId: string) => `/kokoro/voices/${voiceId}.bin`;
+/** Where scripts/copy-kokoro-assets.mjs places the model + voices
+ * (configurable via configureToolkitAssets — defaults match the site). */
+const MODEL_PATH = () => assetUrls.kokoro().modelPath;
+const WASM_PATH = () => assetUrls.kokoro().wasmPath;
+const VOICE_URL = (voiceId: string) => assetUrls.kokoro().voiceUrl(voiceId);
 
 let envConfigured = false;
 function configureSameOriginEnv(): void {
   if (envConfigured) return;
   env.allowLocalModels = true; // default is FALSE in browsers
   env.allowRemoteModels = false; // hard rule: huggingface.co stays unreachable
-  env.localModelPath = MODEL_PATH;
+  env.localModelPath = MODEL_PATH();
   env.useBrowserCache = true; // Cache API — the ~92 MB model persists across visits
   const wasm = env.backends.onnx.wasm;
   if (wasm) {
-    wasm.wasmPaths = WASM_PATH;
+    wasm.wasmPaths = WASM_PATH();
     wasm.numThreads = 1; // no COOP/COEP on static hosts → single thread
     wasm.proxy = true; // run session init + inference in a worker — without this
     // the 92 MB model parse blocks the main thread and browsers show

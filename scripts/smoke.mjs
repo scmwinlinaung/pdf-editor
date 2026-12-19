@@ -44,7 +44,7 @@ function check(label, cond, extra = '') {
 }
 
 // 1. merge
-const { mergePdfs } = await import('../src/lib/tools/merge.ts');
+const { mergePdfs } = await import('../packages/pdf-toolkit/src/engines/merge.ts');
 const a = await makeSamplePdf(3, 'alpha');
 const b = await makeSamplePdf(2, 'beta');
 const merged = await mergePdfs(ctx([a, b], {}));
@@ -52,7 +52,7 @@ const mdoc = await PDFDocument.load(new Uint8Array(await merged[0].blob.arrayBuf
 check('merge 3+2 pages → 5', mdoc.getPageCount() === 5, `got ${mdoc.getPageCount()}`);
 
 // 2. split — ranges
-const { splitPdf } = await import('../src/lib/tools/split.ts');
+const { splitPdf } = await import('../packages/pdf-toolkit/src/engines/split.ts');
 const extracted = await splitPdf(ctx([a], { mode: 'ranges', ranges: '1-2,3' }));
 const edoc = await PDFDocument.load(new Uint8Array(await extracted[0].blob.arrayBuffer()));
 check('split extract "1-2,3" → 3 pages', edoc.getPageCount() === 3, `got ${edoc.getPageCount()}`);
@@ -62,7 +62,7 @@ const badRange = await splitPdf(ctx([a], { mode: 'ranges', ranges: '99' })).catc
 check('split rejects out-of-range', badRange instanceof Error, badRange.message);
 
 // 3. page numbers
-const { addPageNumbers } = await import('../src/lib/tools/pageNumbers.ts');
+const { addPageNumbers } = await import('../packages/pdf-toolkit/src/engines/pageNumbers.ts');
 const numbered = await addPageNumbers(ctx([a], {
   format: 'Page {n} of {N}', position: 'bottom-center', margin: 28, fontSize: 12,
   startPage: 1, startNumber: 1, pages: '', color: '#334155',
@@ -71,7 +71,7 @@ const ndoc = await PDFDocument.load(new Uint8Array(await numbered[0].blob.arrayB
 check('page numbers kept 3 pages', ndoc.getPageCount() === 3, `got ${ndoc.getPageCount()}`);
 
 // 4. watermark (WinAnsi path)
-const { watermarkPdf } = await import('../src/lib/tools/watermark.ts');
+const { watermarkPdf } = await import('../packages/pdf-toolkit/src/engines/watermark.ts');
 const marked = await watermarkPdf(ctx([a], {
   text: 'CONFIDENTIAL', position: 'center', angle: 45, fontSize: 48, opacity: 0.3,
   color: '#dc2626', pages: '',
@@ -85,7 +85,7 @@ const cjk = await watermarkPdf(ctx([a], {
 check('watermark unicode (Noto fallback)', !(cjk instanceof Error), cjk.message ?? '');
 
 // 5. jpg → pdf
-const { jpgToPdf } = await import('../src/lib/tools/jpgToPdf.ts');
+const { jpgToPdf } = await import('../packages/pdf-toolkit/src/engines/jpgToPdf.ts');
 // 1x1 red PNG
 const PNG_1PX = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
@@ -100,9 +100,9 @@ const rejected = await jpgToPdf(ctx([webp], { pageSize: 'A4', margin: 24 })).cat
 check('jpg-to-pdf rejects webp', rejected instanceof Error, rejected.message);
 
 // 6. protect → unlock round-trip
-const { protectPdf } = await import('../src/lib/tools/protect.ts');
-const { unlockPdf } = await import('../src/lib/tools/unlock.ts');
-const { probePdf, loadPdf } = await import('../src/lib/pdf/pdfLib.ts');
+const { protectPdf } = await import('../packages/pdf-toolkit/src/engines/protect.ts');
+const { unlockPdf } = await import('../packages/pdf-toolkit/src/engines/unlock.ts');
+const { probePdf, loadPdf } = await import('../packages/pdf-toolkit/src/core/pdfLib.ts');
 const protectedFiles = await protectPdf(ctx([a], {
   password: 'hunter2', allowPrinting: true, allowCopying: false, allowModifying: false, allowAnnotating: true,
 }));
@@ -117,7 +117,7 @@ const plainDoc = await loadPdf(new Uint8Array(await unlocked[0].blob.arrayBuffer
 check('unlock round-trip → readable, 3 pages', plainDoc.getPageCount() === 3, `got ${plainDoc.getPageCount()}`);
 
 // 7. annotate (edit/sign burn)
-const { annotatePdf } = await import('../src/lib/tools/annotate.ts');
+const { annotatePdf } = await import('../packages/pdf-toolkit/src/engines/annotate.ts');
 const annotated = await annotatePdf(ctx([b], {
   items: [
     { id: 't1', type: 'text', pageIndex: 0, xFrac: 0.1, yFrac: 0.1, text: 'Approved ✓ 同步', fontSizeFrac: 0.03, color: '#111827' },
@@ -129,13 +129,13 @@ const adoc = await PDFDocument.load(new Uint8Array(await annotated[0].blob.array
 check('annotate burned text+image', adoc.getPageCount() === 2 && annotated[0].name.includes('edited'), annotated[0].name);
 
 // 8. ranges parser edge cases
-const { parsePageRanges } = await import('../src/lib/pdf/ranges.ts');
+const { parsePageRanges } = await import('../packages/pdf-toolkit/src/core/ranges.ts');
 check('ranges: reversed rejected', parsePageRanges('5-2', 10).error !== undefined);
 check('ranges: "all"', parsePageRanges('all', 4).pages.length === 4);
 check('ranges: mixed "2,4-5"', JSON.stringify(parsePageRanges('2,4-5', 10).pages) === JSON.stringify([1, 3, 4]));
 
 // 9. image spans (Edit Images detection mapping)
-const { toImageSpan } = await import('../src/lib/tools/imageSpans.ts');
+const { toImageSpan } = await import('../packages/pdf-toolkit/src/engines/imageSpans.ts');
 const imgDoc = await PDFDocument.create();
 const pngImg = await imgDoc.embedPng(PNG_1PX);
 const imgPage = imgDoc.addPage([595.28, 841.89]);
@@ -171,7 +171,7 @@ check(
 );
 
 // 10. OCR helpers + born-digital fast path (no tesseract / pdf.js needed)
-const ocr = await import('../src/lib/tools/ocr.ts');
+const ocr = await import('../packages/pdf-toolkit/src/engines/ocr.ts');
 check(
   'wordsToTextLayer maps bboxes to points',
   (() => {
@@ -212,7 +212,7 @@ check('ocr output choice: txt only', (await ocr.ocrPdf(ctx([ocrTarget], { pages:
 check('ocr bad range rejected', await ocr.ocrPdf(ctx([ocrTarget], { pages: '99', dpi: 200, skipTextPages: true, output: 'both' })).catch((e) => e) instanceof Error);
 
 // 11. watermark position calculator (shared by engine + live preview)
-const { calcWatermarkPosition } = await import('../src/lib/tools/watermark.ts');
+const { calcWatermarkPosition } = await import('../packages/pdf-toolkit/src/engines/watermark.ts');
 const bl = calcWatermarkPosition('bottom-left', 500, 700, 100, 30);
 check('watermark pos: bottom-left margin-anchored', bl.x === 40 && bl.y === 40, JSON.stringify(bl));
 const tr = calcWatermarkPosition('top-right', 500, 700, 100, 30);
@@ -251,7 +251,7 @@ check(
 );
 
 // 14. TTS text helpers (pure — no models loaded)
-const ttsText = await import('../src/lib/tts/text.ts');
+const ttsText = await import('../packages/pdf-toolkit/src/speech/text.ts');
 const sentences = ttsText.splitSentences('Dr. Smith visited Washington. He arrived at 5 p.m. on Tue.');
 check(
   'splitSentences abbreviation-safe',
@@ -276,7 +276,7 @@ check(
 );
 
 // 15. MP3 encoding primitives (lamejs is pure JS — works in Node)
-const mp3 = await import('../src/lib/tts/mp3.ts');
+const mp3 = await import('../packages/pdf-toolkit/src/speech/mp3.ts');
 const clamped = mp3.floatToInt16(new Float32Array([-2, -0.5, 0, 0.5, 2]));
 check(
   'floatToInt16 clamps ±1 and rounds',
@@ -293,7 +293,7 @@ check(
 );
 
 // 16. pdfToSpeech error paths (both fire BEFORE any model load)
-const tts = await import('../src/lib/tools/pdfToSpeech.ts');
+const tts = await import('../packages/pdf-toolkit/src/engines/pdfToSpeech.ts');
 const blankDoc = await PDFDocument.create();
 blankDoc.addPage([595.28, 841.89]); // no text drawn
 const blankFile = new File([await blankDoc.save()], 'blank.pdf', { type: 'application/pdf' });
@@ -327,7 +327,7 @@ check(
 );
 
 // 17. phonemizer (espeak-ng pure-JS build — no network, no wasm)
-const { phonemizeSentence } = await import('../src/lib/tts/phonemize.ts');
+const { phonemizeSentence } = await import('../packages/pdf-toolkit/src/speech/phonemize.ts');
 const ipa = await phonemizeSentence('Hello world.', 'a');
 check(
   'phonemizeSentence converts to IPA',
@@ -342,7 +342,7 @@ check(
 );
 
 // 18. transcript → PDF layout (pure wrap + real PDF build)
-const transcript = await import('../src/lib/asr/transcript.ts');
+const transcript = await import('../packages/pdf-toolkit/src/speech/transcript.ts');
 const measure = (s) => s.length * 5; // 5px per char → 40-char lines at maxWidth 200
 const wrapped = transcript.wrapText(
   'The quick brown fox jumps over the lazy dog.\n\nSecond paragraph here.',
@@ -387,7 +387,7 @@ const unbroken = ink.inkSegmentPoints([{ xFrac: 0, yFrac: 0.25 }, { xFrac: 1, yF
 check('inkSegmentPoints without breaks → one segment', unbroken.length === 1 && unbroken[0] === '0,0 1,1', JSON.stringify(unbroken));
 
 // 20. textLayout — line grouping (pure)
-const tl = await import('../src/lib/pdf/textLayout.ts');
+const tl = await import('../packages/pdf-toolkit/src/core/textLayout.ts');
 const lspan = (text, x, baselineY, fontSize = 11, page = 1, width = text.length * fontSize * 0.5) =>
   ({ text, x, baselineY, width, fontSize, page });
 {
@@ -467,7 +467,7 @@ check('columnAnchors empty → []', tl.columnAnchors([]).length === 0);
 }
 
 // 23. minimalXlsx — pure builders
-const xl = await import('../src/lib/xlsx/minimalXlsx.ts');
+const xl = await import('../packages/pdf-toolkit/src/core/xlsx.ts');
 check(
   'colName covers A→Z→AA→AZ→AAA',
   xl.colName(1) === 'A' && xl.colName(26) === 'Z' && xl.colName(27) === 'AA' && xl.colName(52) === 'AZ' && xl.colName(703) === 'AAA',
@@ -508,8 +508,8 @@ const JSZip = (await import('jszip')).default;
 }
 
 // 25/27. convert error paths — scanned/blank PDFs suggest OCR before heavy imports
-const d2w = await import('../src/lib/tools/pdfToDocx.ts');
-const d2x = await import('../src/lib/tools/pdfToXlsx.ts');
+const d2w = await import('../packages/pdf-toolkit/src/engines/pdfToDocx.ts');
+const d2x = await import('../packages/pdf-toolkit/src/engines/pdfToXlsx.ts');
 const docxErr = await d2w.pdfToDocx(ctx([blankFile], { pageBreaks: false })).catch((e) => e);
 check(
   'no-text PDF → pdfToDocx ToolSuggestError → ocr-pdf',
@@ -684,7 +684,7 @@ const voice = await import('../src/lib/voice/commands.ts');
 }
 
 {
-  const dm = await import('../src/lib/voice/deleteMatch.ts');
+  const dm = await import('../packages/pdf-toolkit/src/core/deleteMatch.ts');
   check('normalizeForMatch strips punctuation and collapses ws', dm.normalizeForMatch('Invoice No.: 42!') === 'invoice no 42', dm.normalizeForMatch('Invoice No.: 42!'));
   check(
     'scoreContentMatch: equality=1, containment ≥0.8, disjoint=0',
@@ -808,7 +808,7 @@ const voice = await import('../src/lib/voice/commands.ts');
 
 // 32c. intelligent-redaction scanner (pure)
 {
-  const scan = await import('../src/lib/tools/redactScan.ts');
+  const scan = await import('../packages/pdf-toolkit/src/engines/redactScan.ts');
   const line = (text) => ({
     pageIndex: 0,
     text,
@@ -853,6 +853,27 @@ const voice = await import('../src/lib/voice/commands.ts');
   check('package core: no DOM/browser globals (React Native constraint)', offenders.length === 0, offenders.join(' | '));
 }
 
+// 29c. pdf-toolkit core is DOM-free (Node/React Native constraint)
+{
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const dir = 'packages/pdf-toolkit/src/core';
+  const banned = /\b(document|window|HTMLCanvasElement|CanvasRenderingContext2D|PointerEvent|indexedDB|navigator|localStorage|MediaRecorder)\b/;
+  const offenders = [];
+  for (const f of readdirSync(dir).filter((f) => f.endsWith('.ts'))) {
+    // core/pdfjs.ts legitimately branches on `typeof window`/`typeof document`
+    // to pick the legacy pdf.js build in Node — allow that exact guard shape.
+    // Strings are stripped too: user-facing messages legitimately say "document".
+    const src = readFileSync(`${dir}/${f}`, 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\/\/.*$/gm, '')
+      .replace(/'[^'\n]*'|"[^"\n]*"|`[^`]*`/g, "''")
+      .replace(/typeof\s+window\b/g, 'typeof W')
+      .replace(/typeof\s+document\b/g, 'typeof D');
+    if (banned.test(src)) offenders.push(`${f}: ${(src.match(banned) ?? []).join(', ')}`);
+  }
+  check('pdf-toolkit core: no DOM/browser globals (Node-safe constraint)', offenders.length === 0, offenders.join(' | '));
+}
+
 // 30. registry integrity — every tool resolves, cross-links and icons exist
 {
   const { TOOLS, getTool } = await import('../src/lib/tools.ts');
@@ -888,7 +909,7 @@ const voice = await import('../src/lib/voice/commands.ts');
 
 // 33. pdf-to-speech reads .txt uploads directly (no pdf-lib path)
 {
-  const t = await import('../src/lib/tools/pdfToSpeech.ts');
+  const t = await import('../packages/pdf-toolkit/src/engines/pdfToSpeech.ts');
   const txtFile = new File([new TextEncoder().encode('Hello spoken words.\nSecond line.')], 'notes.txt', { type: 'text/plain' });
   const { pageTexts, scannedPages } = await t.readSpeechSource(txtFile, noop, signal);
   check(
@@ -1702,6 +1723,74 @@ globalThis.fetch = realFetch;
     b('f-u2', '', 200, undefined),
   ]);
   check('dupes: same-id older + same-content twin deleted; renamed/untracked kept', JSON.stringify(extras.sort()) === JSON.stringify(['f-old', 'f-twin']), extras);
+}
+
+// 34. @winlinaung/pdf-toolkit package surface — exports map, root barrel,
+// shim identity (site shims re-export the SAME module instance the package
+// exposes, so error-class instanceof checks in useFileTool keep working)
+{
+  const { readFileSync, existsSync } = await import('node:fs');
+  const pkg = JSON.parse(readFileSync('packages/pdf-toolkit/package.json', 'utf8'));
+  const entrySrc = {
+    '.': 'src/index.ts',
+    './core': 'src/core/index.ts',
+    './engines': 'src/engines/index.ts',
+    './render': 'src/render/index.ts',
+    './speech': 'src/speech/index.ts',
+  };
+  const missing = Object.entries(entrySrc).filter(([sub, src]) => !(pkg.exports[sub] && existsSync(`packages/pdf-toolkit/${src}`)));
+  const tsupEntries = (readFileSync('packages/pdf-toolkit/tsup.config.ts', 'utf8').match(/src\/[a-zA-Z]+\/index\.ts|src\/index\.ts/g) ?? []);
+  const tsupMissing = Object.values(entrySrc).filter((src) => !tsupEntries.includes(src));
+  check('pdf-toolkit: exports map + tsup entries all resolve to src files', missing.length === 0 && tsupMissing.length === 0, JSON.stringify({ missing, tsupMissing }));
+
+  const kit = await import('../packages/pdf-toolkit/src/index.ts');
+  const engineFns = ['mergePdfs', 'splitPdf', 'organizePdf', 'jpgToPdf', 'addPageNumbers', 'watermarkPdf', 'protectPdf', 'unlockPdf', 'compressPdf', 'pdfToImages', 'ocrPdf', 'annotatePdf', 'pdfToDocx', 'pdfToXlsx', 'pdfToSpeech', 'speechToPdf', 'scanForSensitive'];
+  const coreFns = ['loadPdf', 'probePdf', 'getPdfLib', 'getPdfJs', 'getFontFor', 'parsePageRanges', 'hexToRgb01', 'fileToUint8Array', 'configureToolkitAssets'];
+  const errors = ['ToolSuggestError', 'PdfEncryptedError', 'PdfPasswordError'];
+  // OutputFile/Progress/ToolContext are type-only exports — erased at runtime,
+  // covered by `npm run typecheck` against the same barrels.
+  const bad = [
+    ...engineFns.filter((k) => typeof kit[k] !== 'function'),
+    ...coreFns.filter((k) => typeof kit[k] !== 'function'),
+    ...errors.filter((k) => typeof kit[k] !== 'function'),
+  ];
+  check(
+    `pdf-toolkit root barrel exposes ${engineFns.length} engines + core + errors`,
+    bad.length === 0,
+    JSON.stringify(bad),
+  );
+
+  // Error-class identity guard. A runtime instanceof comparison across the
+  // shim and the package is meaningless under tsx (root package.json has no
+  // "type": "module", so .ts shims compile as CJS while smoke.mjs is ESM —
+  // the same file loads twice). The real invariant, which the Next/webpack
+  // graph AND published dist both satisfy, is: the error classes are defined
+  // exactly once (in the package) and every site shim is a pure re-export.
+  const { readdirSync } = await import('node:fs');
+  const shimDirs = ['src/lib/tools', 'src/lib/pdf', 'src/lib/asr', 'src/lib/voice'];
+  const shimFiles = shimDirs.flatMap((d) => readdirSync(d).filter((f) => f.endsWith('.ts')).map((f) => `${d}/${f}`))
+    .filter((f) => !['src/lib/tools/types.ts', 'src/lib/tools/imageTransforms.ts', 'src/lib/voice/commands.ts'].includes(f));
+  const nonShims = shimFiles.filter((f) => {
+    const code = readFileSync(f, 'utf8').replace(/\/\/.*$/gm, '');
+    // A pure shim: re-exports from the package, declares nothing of its own.
+    return !code.includes("'@winlinaung/pdf-toolkit") || /\b(class|function|const|let|var)\s+\w/.test(code);
+  });
+  const dupDefinitions = [];
+  for (const cls of ['class ToolSuggestError', 'class PdfEncryptedError', 'class PdfPasswordError']) {
+    const { execSync } = await import('node:child_process');
+    // Source files only — generated dist/*.d.ts legitimately re-declare the classes.
+    const hits = execSync(`grep -rl "${cls}" src packages --include='*.ts'`).toString().trim().split('\n').filter((f) => !f.includes('/dist/'));
+    if (hits.length !== 1 || !hits[0].startsWith('packages/pdf-toolkit/')) dupDefinitions.push(`${cls}: ${hits.join(',')}`);
+  }
+  check(
+    'pdf-toolkit: site shims are pure re-exports; error classes defined exactly once',
+    nonShims.length === 0 && dupDefinitions.length === 0,
+    JSON.stringify({ nonShims, dupDefinitions }),
+  );
+
+  const kitTypes = readFileSync('packages/pdf-toolkit/src/types.ts', 'utf8');
+  const leaked = ['ToolConfig', 'Faq', 'CATEGORY_LABELS', 'CATEGORY_ORDER'].filter((k) => kitTypes.includes(k));
+  check('pdf-toolkit: no site/SEO metadata leaked into package types', leaked.length === 0, JSON.stringify(leaked));
 }
 
 console.log(out.join('\n'));

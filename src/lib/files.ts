@@ -1,14 +1,14 @@
 import type { ToolConfig } from './tools';
+import { fileExtension } from '@winlinaung/pdf-toolkit/core';
+
+// Engine-side helpers live in the npm package; re-exported so site code can
+// keep importing them from this module.
+export { fileExtension, fileToUint8Array } from '@winlinaung/pdf-toolkit/core';
 
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-export function fileExtension(name: string): string {
-  const i = name.lastIndexOf('.');
-  return i === -1 ? '' : name.slice(i).toLowerCase();
 }
 
 export interface FileValidation {
@@ -33,8 +33,4 @@ export function validateFiles(files: File[], config: Pick<ToolConfig, 'extension
     accepted.push(f);
   }
   return { accepted, errors };
-}
-
-export async function fileToUint8Array(file: File): Promise<Uint8Array> {
-  return new Uint8Array(await file.arrayBuffer());
 }
