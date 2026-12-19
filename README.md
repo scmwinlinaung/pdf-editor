@@ -45,60 +45,6 @@ Node ≥ 22.13 required (pdfjs-dist v6). Deploy target: any static host.
 Netlify/GitHub Pages work too (output dir `out/`; GitHub Pages needs basePath —
 prefer a root domain).
 
-## Google AdSense setup (account: winlinaung2813@gmail.com)
-
-The site renders **zero ad code** until the env vars below are set — safe for
-the pre-approval review.
-
-### Step by step
-
-1. **Sign up** at <https://adsense.google.com> with winlinaung2813@gmail.com.
-2. **Add site** `pdfeditor.asia`. Google gives you a verification snippet — the
-   loader script in this repo doubles as verification once your publisher ID is
-   in the env (see below). Deploy, then click *Verify* in AdSense.
-3. **Get approved.** Reviewers check: real content on every page (already done —
-   each tool page has unique copy + FAQ), privacy policy, terms, about, contact
-   (all present), and `ads.txt` (auto-generated). Approval for new sites takes
-   days to a few weeks.
-4. **After approval:**
-   - Copy your **publisher ID** (`ca-pub-XXXXXXXXXXXXXXXX`) from AdSense →
-     Account → Settings → Account information.
-   - Create **ad units** (display ads): header/leaderboard, in-content,
-     footer, sidebar rectangle. Copy each numeric **slot ID**.
-   - Set the env vars below in Cloudflare Pages → Settings → Environment
-     variables (Production **and** Preview), then redeploy.
-
-### Environment variables
-
-```sh
-NEXT_PUBLIC_SITE_URL=https://pdfeditor.asia
-NEXT_PUBLIC_ADSENSE_CLIENT=ca-pub-XXXXXXXXXXXXXXXX   # your publisher ID
-NEXT_PUBLIC_ADSENSE_SLOT_HEADER=1234567890           # from ad units
-NEXT_PUBLIC_ADSENSE_SLOT_INCONTENT=1234567890
-NEXT_PUBLIC_ADSENSE_SLOT_FOOTER=1234567890
-NEXT_PUBLIC_ADSENSE_SLOT_SIDEBAR=1234567890
-# optional dev helper: shows grey "ad slot" boxes when IDs are unset
-NEXT_PUBLIC_AD_DEBUG=0
-```
-
-To preview ad layout locally before approval: `.env.local` with
-`NEXT_PUBLIC_ADSENSE_CLIENT=dummy` + `NEXT_PUBLIC_AD_DEBUG=1` — slots render as
-outlined placeholders (no real ads, no policy risk).
-
-### Consent (GDPR)
-
-A lightweight consent banner (Accept / Reject / Manage) is built in, wired to
-Google **Consent Mode v2**: defaults are `denied`, choices persist 180 days in
-localStorage. EEA/UK visitors who decline still get **non-personalized** ads
-(compliant). If you later want *personalized* EEA ads, Google requires a
-certified IAB TCF CMP — swap `ConsentBanner`/`src/lib/consent.ts` for
-CookieYes or Funding Choices (single-component seam).
-
-### ads.txt
-
-Generated at build from `NEXT_PUBLIC_ADSENSE_CLIENT` → `out/ads.txt`. Verify
-`https://pdfeditor.asia/ads.txt` after the first production deploy.
-
 ## Architecture notes
 
 - `src/lib/tools.ts` — registry: single source for slugs, SEO copy, FAQs,
@@ -144,3 +90,12 @@ import, audio, export, privacy).
   ink/document engine (DOM-free core, React editor surface, PDF export), published to npm.
   The notes app imports the package by name, so app and package never diverge; `npm test`
   at the repo root gates both.
+- [`packages/pdf-toolkit`](./packages/pdf-toolkit) — `@winlinaung/pdf-toolkit`, all 15 PDF
+  tool engines (merge, split, organize, compress, OCR, protect, unlock, TTS, ASR, …)
+  extracted verbatim from `src/lib/`; the website imports it through thin re-export shims
+  so behavior cannot drift. Publishes on main-branch pushes touching `packages/pdf-toolkit/**`.
+- [`packages/pdf_toolkit`](./packages/pdf_toolkit) — `pdf_toolkit`, a pure-Dart port of the
+  core document ops (merge, split, organize, JPEG→PDF, page numbers, watermark) with its own
+  byte-level parser (classic xref, xref streams, object streams) and classic-xref writer;
+  `dart test` round-trips every op and `scripts/cross-check-dart.mjs` validates outputs
+  against pdf-lib + pdfjs. Notes are intentionally out of scope.
