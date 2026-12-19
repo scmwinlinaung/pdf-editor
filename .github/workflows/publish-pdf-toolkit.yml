@@ -52,8 +52,13 @@ jobs:
         if: steps.gate.outputs.publish == 'true'
         working-directory: packages/pdf-toolkit
         run: |
-          LATEST=$(npm view "@winlinaung/pdf-toolkit" version)
+          # E404 = never published — first release starts from the local version
+          LATEST=$(npm view "@winlinaung/pdf-toolkit" version 2>/dev/null || true)
           LOCAL=$(node -p "require('./package.json').version")
+          if [ -z "$LATEST" ]; then
+            echo "package not on the registry yet — first release from local $LOCAL"
+            LATEST="$LOCAL"
+          fi
           BASE=$(node -e "const a=process.argv[1].split('.').map(Number),b=process.argv[2].split('.').map(Number);let hi=process.argv[1];for(let i=0;i<3;i++){if(a[i]!==b[i]){hi=a[i]>b[i]?process.argv[1]:process.argv[2];break}}console.log(hi)" "$LATEST" "$LOCAL")
           echo "registry=$LATEST local=$LOCAL -> base=$BASE"
           npm version "$BASE" --no-git-tag-version --allow-same-version
