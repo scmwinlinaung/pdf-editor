@@ -1,3 +1,11 @@
+## 0.1.8
+
+- User-resizable ruler math, matching the web overlay: `rulerBarHClamp`
+  (screen-derived thickness range `[32, min(96, 15% of min(vw, vh))]` px),
+  `rulerMinLenFrac` (140 CSS px floor), and the drag helpers
+  `resizeLenFrac` / `resizeBarHPx` (center-fixed axis/perpendicular
+  projections) with the new `FracPoint` carrier. Pure — no API breaks.
+
 ## 0.1.7
 
 - No API changes — formatter-clean `json_codec.dart` + `memory_store.dart`
