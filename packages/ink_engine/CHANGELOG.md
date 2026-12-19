@@ -1,3 +1,8 @@
+## 0.1.7
+
+- No API changes — formatter-clean `json_codec.dart` + `memory_store.dart`
+  (pub.dev static analysis was scoring these 40/50).
+
 ## 0.1.6
 
 - `InkTheme` — accent + pen palette for hosts building their own editor
