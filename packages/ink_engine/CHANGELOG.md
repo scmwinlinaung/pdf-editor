@@ -1,3 +1,7 @@
+## 0.1.9
+
+- README: added a "Buy me a coffee" section (Binance Pay QR). No code changes.
+
 ## 0.1.8
 
 - User-resizable ruler math, matching the web overlay: `rulerBarHClamp`

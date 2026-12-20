@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+- README: added a "Buy me a coffee" section (Binance Pay QR). No code changes.
+
 ## 0.1.1
 
 - `archive` dependency widened to `^4.0.0` (fixes pub.dev up-to-date-deps check).

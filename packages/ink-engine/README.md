@@ -106,6 +106,13 @@ Web: IndexedDB database `pdfeditor-notes` v1 (stores: `notebooks`, `pages`, `ass
 degrades to a no-op storage and the editor keeps working. Swap in your own `NoteStore`
 for native platforms or custom backends.
 
+## Buy me a coffee
+
+If this package saved you time, consider buying me a coffee ($10) via
+**Binance Pay** — scan the QR with the Binance app:
+
+![Binance Pay QR — scan with the Binance app to send $10](https://raw.githubusercontent.com/scmwinlinaung/pdf-editor/main/assets/binance-coffee-qr.jpg)
+
 ## License
 
 Apache-2.0

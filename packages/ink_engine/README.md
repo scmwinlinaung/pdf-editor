@@ -128,4 +128,11 @@ Round-trip: `encodePage` → `migratePage` is lossless (tested), and the
 output is byte-compatible with the web app's store — a notebook saved here
 can be restored in a browser notes app and back.
 
+## Buy me a coffee
+
+If this package saved you time, consider buying me a coffee ($10) via
+**Binance Pay** — scan the QR with the Binance app:
+
+![Binance Pay QR — scan with the Binance app to send $10](https://raw.githubusercontent.com/scmwinlinaung/pdf-editor/main/assets/binance-coffee-qr.jpg)
+
 MIT
