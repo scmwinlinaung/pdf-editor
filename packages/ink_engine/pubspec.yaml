@@ -1,12 +1,24 @@
 name: ink_engine
-description: "DOM-free ink engine core for note apps: strokes, smoothing, eraser, ruler, hit-testing, and a note document model."
-version: 0.2.0
+description: "DOM-free ink engine core + a batteries-included Flutter notes editor (pen, highlighter, eraser, ruler, images, undo, persistence)."
+version: 0.3.0
 repository: https://github.com/scmwinlinaung/pdf-editor/tree/main/packages/ink_engine
 
 environment:
   sdk: ^3.4.0
+  flutter: '>=3.22.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  sembast: ^3.7.0 # io + web factories ship inside this one package
+  file_selector: ^1.0.0
+  image: ^4.2.0
 
 dev_dependencies:
+  fake_async: ^1.3.0
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
   lints: ^5.0.0
   test: ^1.25.0
 
@@ -15,3 +27,4 @@ topics:
   - notes
   - drawing
   - handwriting
+  - flutter

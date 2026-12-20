@@ -43,8 +43,9 @@ abstract class StrokePointLike {
 /// Which ink a stroke renders as.
 enum InkToolKind { pen, highlighter }
 
-/// Top-level editor tool.
-enum NoteTool { pen, highlighter, eraser, select, text, shape }
+/// Top-level editor tool. `image` is an action, not a sticky mode: hosts
+/// treat picking it as "open the image picker, keep the current tool".
+enum NoteTool { pen, highlighter, eraser, select, text, shape, image }
 
 /// Live tool settings while drawing.
 class InkStyle {

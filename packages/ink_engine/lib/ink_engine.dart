@@ -11,6 +11,7 @@ library;
 export 'src/commit.dart';
 export 'src/erase.dart';
 export 'src/hit_test.dart';
+export 'src/image.dart';
 export 'src/json_codec.dart';
 export 'src/memory_store.dart';
 export 'src/model.dart';
