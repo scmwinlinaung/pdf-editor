@@ -4,12 +4,17 @@
 // Thumbnails render lazily from the stroke model; module-level cache keyed
 // by page.rev so thumbails survive re-renders without re-rasterizing.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Copy, Plus, Trash2 } from 'lucide-react';
 import type { NotePage } from '../core/model';
 import { renderPageThumb } from '../web/pageRaster';
 
 const thumbCache = new Map<string, string>(); // `${pageId}:${rev}` → dataURL
+
+/** wait this long for the document to settle before re-rasterizing thumbs —
+ * page.rev bumps on every stroke commit, so an eager rebuild would re-raster
+ * the active page (O(page ink) + dataURL) on every pen-up while writing */
+const THUMB_SETTLE_MS = 1200;
 
 function thumbFor(page: NotePage): string {
   const key = `${page.id}:${page.rev}`;
@@ -37,9 +42,11 @@ export function PageRail(props: PageRailProps) {
   const { pages, pageIndex } = props;
   // thumbs computed outside render to avoid re-rasterizing on every render
   const [thumbs, setThumbs] = useState<string[]>([]);
+  const filledRef = useRef(false);
+  filledRef.current = thumbs.length === pages.length && pages.length > 0;
   useEffect(() => {
     let cancelled = false;
-    void (async () => {
+    const build = async () => {
       const next: string[] = [];
       for (const page of pages) {
         let url: string | null = null;
@@ -50,9 +57,19 @@ export function PageRail(props: PageRailProps) {
         next.push(url ?? thumbFor(page));
         setThumbs(next.slice());
       }
-    })();
+    };
+    // first fill (and add/remove page) builds immediately; while writing,
+    // the per-commit rebuild is debounced to writing pauses
+    if (!filledRef.current) {
+      void build();
+      return () => {
+        cancelled = true;
+      };
+    }
+    const timer = setTimeout(() => void build(), THUMB_SETTLE_MS);
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pages, props.renderThumb]);

@@ -15,7 +15,7 @@ import { findImageAt, findStrokeAt } from '../core/hitTest';
 import { isShapeDrag, normalizeRect } from '../core/shapes';
 import { rulerEdgeLine, straightenStroke, RULER_TOL_PX, type RulerState } from '../core/ruler';
 import type { EraseUpdate } from '../core/erase';
-import { renderCommittedHighlight, renderCommittedInk, renderImage, renderShape, sizeCanvas, drawRuledLines } from '../web/renderer';
+import { renderCommittedHighlight, renderCommittedInk, renderImage, renderShape, renderStroke, sizeCanvas, drawRuledLines } from '../web/renderer';
 import { loadImageAsset, peekImageAsset } from '../web/imageCache';
 import type { UnderlayDoc } from '../web/underlayDoc';
 import { RulerOverlay } from './RulerOverlay';
@@ -94,6 +94,27 @@ export function CanvasStage(props: CanvasStageProps) {
   propsRef.current = props;
   // bumps when a pending image decode lands — repaints the image layer
   const [imageVer, setImageVer] = useState(0);
+  // what the committed layers currently show — enables the append-only fast
+  // path (a stroke commit repaints just the new stroke, not the whole page)
+  // and the skip path for snapshot-only mutations. Mutators are immutable,
+  // so an appended strokes array shares its prefix by reference.
+  const renderedRef = useRef<{
+    strokes: NoteStroke[];
+    shapes: NoteShapeItem[];
+    cssW: number;
+    cssH: number;
+    dpr: number;
+  } | null>(null);
+  // same bookkeeping for the image layer — page.images identity is stable
+  // across stroke commits, so pen-up never re-draws the placed files
+  const renderedImagesRef = useRef<{
+    images: NoteImageItem[];
+    cssW: number;
+    cssH: number;
+    dpr: number;
+    pageId: string;
+    ver: number;
+  } | null>(null);
 
   const cssW = availW > 0 ? Math.min(availW * zoom, MAX_RENDER_WIDTH * zoom) : 0;
   const cssH = cssW > 0 ? cssW * page.aspect : 0;
@@ -187,7 +208,10 @@ export function CanvasStage(props: CanvasStageProps) {
     };
   }, [underlayDoc, page.underlay?.assetId, page.underlay?.pageIndex, cssW, cssH, dpr, page.id]);
 
-  // committed layers re-render on page revision / resize / page switch
+  // committed layers re-render on page revision / resize / page switch.
+  // Fast paths keep pen-up instant on full pages: a pure stroke append draws
+  // just the new strokes (O(new ink) instead of O(page ink)); identical
+  // content (snapshot-only mutations) skips the repaint entirely.
   useEffect(() => {
     if (cssW <= 0) return;
     strokesRef.current = page.strokes;
@@ -196,19 +220,54 @@ export function CanvasStage(props: CanvasStageProps) {
     const hlCtx = highlightRef.current?.getContext('2d');
     const inkCtx = inkRef.current?.getContext('2d');
     const t = transformRef.current;
-    if (hlCtx) renderCommittedHighlight(hlCtx, page.strokes, t);
-    if (inkCtx) renderCommittedInk(inkCtx, page.strokes, page.shapes, t);
+    const rendered = renderedRef.current;
+    const sameSize = rendered !== null && rendered.cssW === cssW && rendered.cssH === cssH && rendered.dpr === dpr;
+    const isAppend =
+      sameSize &&
+      rendered!.shapes === page.shapes &&
+      page.strokes.length > rendered!.strokes.length &&
+      rendered!.strokes.every((s, i) => page.strokes[i] === s);
+    const isIdentical =
+      sameSize && rendered!.strokes === page.strokes && rendered!.shapes === page.shapes;
+    if (!isIdentical) {
+      if (isAppend) {
+        for (const stroke of page.strokes.slice(rendered!.strokes.length)) {
+          if (stroke.kind === 'pen' && inkCtx) renderStroke(inkCtx, stroke, t);
+          else if (stroke.kind === 'highlighter' && hlCtx) renderStroke(hlCtx, stroke, t);
+        }
+      } else {
+        // erase / undo / redo / page switch / resize — full re-render
+        if (hlCtx) renderCommittedHighlight(hlCtx, page.strokes, t);
+        if (inkCtx) renderCommittedInk(inkCtx, page.strokes, page.shapes, t);
+      }
+    }
+    renderedRef.current = { strokes: page.strokes, shapes: page.shapes, cssW, cssH, dpr };
     engineRef.current?.invalidate();
     engineRef.current?.setAspect(page.aspect);
-  }, [page, cssW, cssH]);
+  }, [page, cssW, cssH, dpr]);
 
   // image layer: between paper and highlight — repaints on page/image-cache
-  // changes; undecoded assets load async and bump imageVer to repaint
+  // changes; undecoded assets load async and bump imageVer to repaint.
+  // Skipped entirely when nothing visually changed — the images array is
+  // shared by reference across stroke commits, so pen-up is free.
   useEffect(() => {
     if (cssW <= 0) return;
     const canvas = imageRef.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
+    const rendered = renderedImagesRef.current;
+    if (
+      rendered !== null &&
+      rendered.images === page.images &&
+      rendered.cssW === cssW &&
+      rendered.cssH === cssH &&
+      rendered.dpr === dpr &&
+      rendered.pageId === page.id &&
+      rendered.ver === imageVer
+    ) {
+      return;
+    }
+    renderedImagesRef.current = { images: page.images, cssW, cssH, dpr, pageId: page.id, ver: imageVer };
     sizeCanvas(canvas, cssW, cssH, dpr);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     const t = transformRef.current;

@@ -21,6 +21,12 @@ import { defaultNoteStore } from '../web/noteStore';
 
 const UNDO_CAP = 49;
 
+/** max interval between notebook updatedAt persists during writing — the
+ * Drive auto-sync sweep's 15s quiet guard reads updatedAt from IndexedDB
+ * (not React state), so without this the record stays stale while the user
+ * writes and sweeps fire mid-stroke */
+const NB_PERSIST_MS = 5000;
+
 export interface UseNoteDoc {
   ready: boolean;
   notebook: NoteNotebook | null;
@@ -59,6 +65,9 @@ export function useNoteDoc(
   storeRef.current = store;
   const saverRef = useRef(createPageSaver(600, (p) => storeRef.current.putPage(p)));
   const activeIdRef = useRef<string | null>(null);
+  const notebookRef = useRef<NoteNotebook | null>(null);
+  notebookRef.current = notebook;
+  const nbPersistedAtRef = useRef(0);
 
   // load notebook + pages
   useEffect(() => {
@@ -115,18 +124,29 @@ export function useNoteDoc(
         if (idx === -1) return prev;
         const current = prev[idx];
         if (opts?.undo !== 'none') {
-          pastRef.current = [...pastRef.current.slice(-UNDO_CAP + 1), clonePage(current)];
+          pastRef.current = [...pastRef.current.slice(-UNDO_CAP + 1), current];
           futureRef.current = [];
         }
-        const next = fn(clonePage(current));
-        next.rev = current.rev + 1;
-        next.updatedAt = Date.now();
+        // mutators are immutable (spread/filter/map — they never touch the
+        // draft in place), so the draft and the undo snapshot share object
+        // identity: no structuredClone per commit, which cost O(page ink) on
+        // every pen-up and broke the stage's append-only repaint fast path.
+        // The spread below keeps `next` a fresh object even when fn returns
+        // the draft unchanged (snapshot-only mutations).
+        const next = { ...fn(current), rev: current.rev + 1, updatedAt: Date.now() };
         saverRef.current.schedule(next);
         const out = prev.slice();
         out[idx] = next;
         return out;
       });
       setNotebook((nb) => (nb ? { ...nb, updatedAt: Date.now() } : nb));
+      // persist the touched notebook on a throttle so IndexedDB's updatedAt
+      // tracks writing — see NB_PERSIST_MS
+      const nb = notebookRef.current;
+      if (nb && Date.now() - nbPersistedAtRef.current > NB_PERSIST_MS) {
+        nbPersistedAtRef.current = Date.now();
+        void storeRef.current.putNotebook({ ...nb, updatedAt: Date.now() });
+      }
       setHistoryVersion((v) => v + 1);
     },
     [],
@@ -140,8 +160,8 @@ export function useNoteDoc(
       const snapshot = past[past.length - 1];
       const current = prev[idx];
       pastRef.current = past.slice(0, -1);
-      futureRef.current = [clonePage(current), ...futureRef.current.slice(0, UNDO_CAP - 1)];
-      const restored = { ...clonePage(snapshot), rev: current.rev + 1, updatedAt: Date.now() };
+      futureRef.current = [current, ...futureRef.current.slice(0, UNDO_CAP - 1)];
+      const restored = { ...snapshot, rev: current.rev + 1, updatedAt: Date.now() };
       saverRef.current.schedule(restored);
       const out = prev.slice();
       out[idx] = restored;
@@ -157,8 +177,8 @@ export function useNoteDoc(
       const [next, ...rest] = futureRef.current;
       const current = prev[idx];
       futureRef.current = rest;
-      pastRef.current = [...pastRef.current.slice(-UNDO_CAP), clonePage(current)];
-      const restored = { ...clonePage(next), rev: current.rev + 1, updatedAt: Date.now() };
+      pastRef.current = [...pastRef.current.slice(-UNDO_CAP), current];
+      const restored = { ...next, rev: current.rev + 1, updatedAt: Date.now() };
       saverRef.current.schedule(restored);
       const out = prev.slice();
       out[idx] = restored;
