@@ -1101,11 +1101,11 @@ if (!process.env.SKIP_TTS_E2E) {
   await page.waitForTimeout(600);
   const pageAspect = 1.4142; // A4 blank page
 
-  // insert via the Image tool's file chooser (square icon PNG → aspect 1)
-  await page.getByRole('button', { name: 'Image', exact: true }).click();
+  // insert via the toolbar Image icon — it opens the chooser directly
+  // (square icon PNG → aspect 1); the current tool is kept
   const [chooser] = await Promise.all([
     page.waitForEvent('filechooser', { timeout: 5000 }),
-    page.getByRole('button', { name: 'Insert image' }).click(),
+    page.getByRole('button', { name: 'Image', exact: true }).click(),
   ]);
   await chooser.setFiles('public/icons/icon-192.png');
   await page.waitForFunction(() => (window.__notesDebug?.images?.() ?? []).length === 1, null, { timeout: 10000 });

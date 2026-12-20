@@ -68,6 +68,19 @@ export function ToolDock(props: ToolDockProps) {
 
   return (
     <div className="relative border-t border-slate-200 bg-white">
+      {/* Image tool is an action, not a mode: the toolbar icon opens the
+          chooser directly and insertion keeps the current tool. */}
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) props.onInsertImage(f);
+          e.target.value = ''; // allow re-picking the same file
+        }}
+      />
       {hasSelection && (
         <button
           type="button"
@@ -86,7 +99,7 @@ export function ToolDock(props: ToolDockProps) {
               title={label}
               aria-label={label}
               aria-pressed={tool === t}
-              onClick={() => props.onToolChange(t)}
+              onClick={() => (t === 'image' ? fileRef.current?.click() : props.onToolChange(t))}
               className={`rounded-lg p-2.5 transition-colors ${
                 tool === t ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-slate-100'
               }`}
@@ -108,29 +121,7 @@ export function ToolDock(props: ToolDockProps) {
           </button>
         </div>
 
-        {tool === 'image' ? (
-          <div className="flex flex-1 items-center justify-center gap-3" aria-label="Insert image">
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) props.onInsertImage(f);
-                e.target.value = ''; // allow re-picking the same file
-              }}
-            />
-            <button
-              type="button"
-              onClick={() => fileRef.current?.click()}
-              className="flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700"
-            >
-              <ImagePlus className="h-4 w-4" aria-hidden="true" /> Insert image
-            </button>
-            <span className="text-xs text-slate-400">JPG · PNG · WebP — placed centered, stays on-device</span>
-          </div>
-        ) : tool === 'shape' ? (
+        {tool === 'shape' ? (
           <div className="flex items-center gap-1" aria-label="Shape type">
             {SHAPE_KINDS.map(({ kind, label, icon: Icon }) => (
               <button

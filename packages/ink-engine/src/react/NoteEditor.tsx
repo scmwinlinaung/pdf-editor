@@ -243,9 +243,10 @@ export function NoteEditor({
 
   // --- images ---------------------------------------------------------------
 
-  /** Pick → decode/downsample → store the blob → place centered, then return
-   * to the pen. The asset is written BEFORE the page mutation so the first
-   * render always finds its bitmap. */
+  /** Picked from the toolbar icon's chooser → decode/downsample → store the
+   * blob → place centered. The current tool is kept — inserting a photo is
+   * an action, not a mode. The asset is written BEFORE the page mutation so
+   * the first render always finds its bitmap. */
   const insertImage = useCallback(
     async (file: File) => {
       if (!doc.activePage || !doc.notebook) return;
@@ -271,7 +272,6 @@ export function NoteEditor({
         id: newId(),
       };
       doc.mutatePage(doc.activePage.id, (draft) => ({ ...draft, images: [...draft.images, placed] }));
-      setTool('pen');
     },
     [doc],
   );
