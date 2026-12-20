@@ -69,120 +69,175 @@ class ToolDock extends StatefulWidget {
 class _ToolDockState extends State<ToolDock> {
   bool _settingsOpen = false;
 
+  // The delete-selection pill and the settings panel float ABOVE the dock
+  // bar. A plain Stack child positioned outside the bar's bounds paints
+  // (Clip.none) but is unreachable: RenderStack.hitTest rejects any point
+  // outside its own size before descending. So both floats render through
+  // OverlayPortal into the root Overlay — full-screen, always hittable —
+  // and CompositedTransformFollower keeps them glued to this dock bar.
+  final _link = LayerLink();
+  final _pillPortal = OverlayPortalController();
+  final _settingsPortal = OverlayPortalController();
+
   bool get _isPenKind =>
       widget.tool == NoteTool.pen || widget.tool == NoteTool.highlighter;
 
   @override
+  void didUpdateWidget(ToolDock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.hasSelection != oldWidget.hasSelection) {
+      // show()/hide() assert outside build — defer past this frame
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          widget.hasSelection ? _pillPortal.show() : _pillPortal.hide();
+        }
+      });
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = InkEditorThemeScope.of(context);
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        Container(
-          decoration: const BoxDecoration(
-            color: Color(0xFFFFFFFF),
-            border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
-          ),
-          child: SafeArea(
-            top: false,
-            child: Row(
-              children: [
-                // tools + ruler toggle
-                Expanded(
-                  flex: 0,
+    return CompositedTransformTarget(
+      link: _link,
+      child: OverlayPortal(
+        controller: _pillPortal,
+        overlayChildBuilder: _pillOverlay,
+        child: OverlayPortal(
+          controller: _settingsPortal,
+          overlayChildBuilder: (context) => _settingsOverlay(theme),
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Container(
+                decoration: const BoxDecoration(
+                  color: Color(0xFFFFFFFF),
+                  border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
+                ),
+                child: SafeArea(
+                  top: false,
                   child: Row(
-                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      for (final (tool, label, icon) in _tools)
-                        _DockButton(
-                          icon: icon,
-                          label: label,
-                          active: widget.tool == tool,
-                          accent: theme.accent,
-                          onPressed: () => tool == NoteTool.image
-                              // action, not a mode — chooser opens, tool stays
-                              ? widget.callbacks.onInsertImage()
-                              : widget.callbacks.onToolChange(tool),
+                      // tools + ruler toggle
+                      Expanded(
+                        flex: 0,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (final (tool, label, icon) in _tools)
+                              _DockButton(
+                                icon: icon,
+                                label: label,
+                                active: widget.tool == tool,
+                                accent: theme.accent,
+                                onPressed: () => tool == NoteTool.image
+                                    // action, not a mode — chooser opens, tool stays
+                                    ? widget.callbacks.onInsertImage()
+                                    : widget.callbacks.onToolChange(tool),
+                              ),
+                            _DockButton(
+                              icon: Icons.straighten,
+                              label: 'Ruler',
+                              active: widget.rulerOn,
+                              accent: theme.accent,
+                              onPressed: () => widget.callbacks
+                                  .onRulerToggle(!widget.rulerOn),
+                            ),
+                          ],
                         ),
-                      _DockButton(
-                        icon: Icons.straighten,
-                        label: 'Ruler',
-                        active: widget.rulerOn,
-                        accent: theme.accent,
-                        onPressed: () =>
-                            widget.callbacks.onRulerToggle(!widget.rulerOn),
                       ),
-                    ],
-                  ),
-                ),
-                // context strip
-                Expanded(
-                  child: _contextStrip(theme),
-                ),
-                _DockButton(
-                  icon: Icons.keyboard_arrow_down,
-                  label: 'Hide toolbar',
-                  active: false,
-                  accent: theme.accent,
-                  onPressed: widget.callbacks.onHide,
-                ),
-                _DockButton(
-                  icon: Icons.settings,
-                  label: 'Settings',
-                  active: _settingsOpen,
-                  accent: theme.accent,
-                  onPressed: () => setState(() => _settingsOpen = !_settingsOpen),
-                ),
-              ],
-            ),
-          ),
-        ),
-        if (widget.hasSelection)
-          Positioned(
-            top: -56,
-            left: 0,
-            right: 0,
-            child: Center(
-              child: GestureDetector(
-                onTap: widget.callbacks.onDeleteSelection,
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFDC2626),
-                    borderRadius: BorderRadius.circular(999),
-                    boxShadow: const [
-                      BoxShadow(blurRadius: 10, color: Color(0x44000000)),
-                    ],
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.delete_outline,
-                          size: 16, color: Color(0xFFFFFFFF)),
-                      SizedBox(width: 6),
-                      Text(
-                        'Delete stroke',
-                        style: TextStyle(
-                          color: Color(0xFFFFFFFF),
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
-                        ),
+                      // context strip
+                      Expanded(
+                        child: _contextStrip(theme),
+                      ),
+                      _DockButton(
+                        icon: Icons.keyboard_arrow_down,
+                        label: 'Hide toolbar',
+                        active: false,
+                        accent: theme.accent,
+                        onPressed: widget.callbacks.onHide,
+                      ),
+                      _DockButton(
+                        icon: Icons.settings,
+                        label: 'Settings',
+                        active: _settingsOpen,
+                        accent: theme.accent,
+                        onPressed: () => setState(() {
+                          _settingsOpen
+                              ? _settingsPortal.hide()
+                              : _settingsPortal.show();
+                          _settingsOpen = !_settingsOpen;
+                        }),
                       ),
                     ],
                   ),
                 ),
               ),
-            ),
+            ],
           ),
-        if (_settingsOpen)
-          Positioned(
-            right: 8,
-            bottom: 8,
-            child: _settingsPanel(theme),
-          ),
-      ],
+        ),
+      ),
     );
+  }
+
+  /// the floating 'Delete stroke' pill, centered above the dock bar
+  Widget _pillOverlay(BuildContext context) {
+    return CompositedTransformFollower(
+      link: _link,
+      targetAnchor: Alignment.topCenter,
+      followerAnchor: Alignment.bottomCenter,
+      offset: const Offset(0, -20),
+      child: GestureDetector(
+        onTap: widget.callbacks.onDeleteSelection,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          decoration: BoxDecoration(
+            color: const Color(0xFFDC2626),
+            borderRadius: BorderRadius.circular(999),
+            boxShadow: const [
+              BoxShadow(blurRadius: 10, color: Color(0x44000000)),
+            ],
+          ),
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.delete_outline, size: 16, color: Color(0xFFFFFFFF)),
+              SizedBox(width: 6),
+              Text(
+                'Delete stroke',
+                style: TextStyle(
+                  color: Color(0xFFFFFFFF),
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// the palm-rejection panel plus a full-screen tap-to-close backdrop
+  Widget _settingsOverlay(InkEditorTheme theme) {
+    return Stack(children: [
+      Positioned.fill(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => setState(() {
+            _settingsOpen = false;
+            _settingsPortal.hide();
+          }),
+        ),
+      ),
+      CompositedTransformFollower(
+        link: _link,
+        targetAnchor: Alignment.bottomRight,
+        followerAnchor: Alignment.bottomRight,
+        offset: const Offset(0, -8),
+        child: _settingsPanel(theme),
+      ),
+    ]);
   }
 
   /// palette + widths for pen kinds; hint text otherwise
@@ -218,8 +273,7 @@ class _ToolDockState extends State<ToolDock> {
                   widthFrac: w,
                   color: Color(_argb(widget.style.color)),
                   selected: (widget.style.widthFrac - w).abs() < 1e-6,
-                  onPressed: () => widget.callbacks
-                      .onStyleChange(InkStyle(
+                  onPressed: () => widget.callbacks.onStyleChange(InkStyle(
                     kind: widget.style.kind,
                     color: widget.style.color,
                     widthFrac: w,
@@ -279,8 +333,7 @@ class _ToolDockState extends State<ToolDock> {
                     child: GestureDetector(
                       onTap: () => widget.callbacks.onPalmChange(mode),
                       child: Container(
-                        padding:
-                            const EdgeInsets.symmetric(vertical: 6),
+                        padding: const EdgeInsets.symmetric(vertical: 6),
                         decoration: BoxDecoration(
                           color: widget.palmRejection == mode
                               ? const Color(0xFFFFFFFF)
@@ -289,8 +342,7 @@ class _ToolDockState extends State<ToolDock> {
                           boxShadow: widget.palmRejection == mode
                               ? const [
                                   BoxShadow(
-                                      blurRadius: 2,
-                                      color: Color(0x22000000)),
+                                      blurRadius: 2, color: Color(0x22000000)),
                                 ]
                               : null,
                         ),
@@ -411,9 +463,7 @@ class _ColorDot extends StatelessWidget {
           shape: BoxShape.circle,
           color: color,
           border: Border.all(
-            color: selected
-                ? const Color(0xFF1E293B)
-                : const Color(0xFFE2E8F0),
+            color: selected ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0),
             width: 2,
           ),
           // selected dots pop 10% larger (web scale-110)

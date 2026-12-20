@@ -269,4 +269,69 @@ void main() {
     );
     doc.dispose();
   });
+
+  testWidgets('palm rejection changes from the settings panel', (tester) async {
+    // Regression: the panel used to float above the dock bar as an
+    // out-of-bounds Stack child — visible (Clip.none) but never hittable.
+    final doc = await _pumpEditor(tester);
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pump();
+    expect(find.text('Palm rejection'), findsOneWidget);
+    expect(
+      tester.widget<CanvasStage>(find.byType(CanvasStage)).palmRejection,
+      'auto',
+    );
+
+    await tester.tap(find.text('Pencil only'));
+    await tester.pump();
+    expect(
+      tester.widget<CanvasStage>(find.byType(CanvasStage)).palmRejection,
+      'strict',
+    );
+
+    await tester.tap(find.text('Off'));
+    await tester.pump();
+    expect(
+      tester.widget<CanvasStage>(find.byType(CanvasStage)).palmRejection,
+      'off',
+    );
+
+    // tap outside the panel closes it
+    await tester.tap(find.byType(CanvasStage), warnIfMissed: false);
+    await tester.pump();
+    expect(find.text('Palm rejection'), findsNothing);
+    doc.dispose();
+  });
+
+  testWidgets('the delete-selection pill deletes the selected stroke',
+      (tester) async {
+    // Regression: same out-of-bounds bug class — the pill painted above the
+    // dock but taps on it never landed.
+    final doc = await _pumpEditor(tester);
+    final stageCenter = tester.getCenter(find.byType(CanvasStage));
+    final gesture = await tester.startGesture(stageCenter);
+    await gesture.moveBy(const Offset(40, 12));
+    await gesture.moveBy(const Offset(40, 12));
+    await gesture.up();
+    await tester.pump();
+    expect(doc.activePage!.strokes.length, 1);
+
+    await tester.tap(find.byTooltip('Select'));
+    await tester.pump();
+    // select-tap where the stroke starts — the stage center
+    await tester.tap(find.byType(CanvasStage));
+    await tester.pump();
+    expect(
+      tester.widget<ToolDock>(find.byType(ToolDock)).hasSelection,
+      isTrue,
+    );
+    // the pill portal shows in a post-frame callback — one more frame
+    await tester.pump();
+    expect(find.text('Delete stroke'), findsOneWidget);
+
+    await tester.tap(find.text('Delete stroke'));
+    await tester.pump();
+    expect(doc.activePage!.strokes, isEmpty);
+    doc.dispose();
+  });
 }

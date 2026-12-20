@@ -104,14 +104,22 @@ class CommittedLayerPainter extends CustomPainter {
       picture = recorder.endRecording();
       cache.put(key, picture);
     }
+    if (punches.punches.isEmpty) {
+      canvas.drawPicture(picture);
+      return;
+    }
+    // destination-out circles — exactly the web eraser's punch behavior.
+    // The picture + punches are isolated in a saveLayer: without it the
+    // clear op punches through the whole raster surface (paper, page
+    // shadow — and on Impeller renders as black fill instead of a hole).
+    canvas.saveLayer(ui.Offset.zero & size, ui.Paint());
     canvas.drawPicture(picture);
-    if (punches.punches.isEmpty) return;
-    // destination-out circles — exactly the web eraser's punch behavior
     final r = math.max(8.0, (eraserRadiusPx / 1000) * size.width) + 1;
     final clearPaint = ui.Paint()..blendMode = ui.BlendMode.clear;
     for (final p in punches.punches) {
       canvas.drawCircle(ui.Offset(fx(p.xF, t), fy(p.yF, t)), r, clearPaint);
     }
+    canvas.restore();
   }
 
   @override

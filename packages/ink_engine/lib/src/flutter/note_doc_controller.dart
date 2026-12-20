@@ -278,8 +278,13 @@ class NoteDocController extends ChangeNotifier {
     if (nb != null) await _store.putNotebook(nb);
   }
 
+  bool _disposed = false;
+
   @override
   void dispose() {
+    // idempotent — hosts may dispose both explicitly and via the editor
+    if (_disposed) return;
+    _disposed = true;
     unawaited(_saver.flush());
     super.dispose();
   }
