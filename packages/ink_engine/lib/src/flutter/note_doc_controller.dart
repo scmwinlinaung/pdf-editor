@@ -56,6 +56,9 @@ class NoteDocController extends ChangeNotifier {
   NotePage? get activePage =>
       _pageIndex >= 0 && _pageIndex < _pages.length ? _pages[_pageIndex] : null;
 
+  /// backing store — hosts (and the editor's image flow) write assets here
+  NoteStore get store => _store;
+
   bool get canUndo => _past.isNotEmpty;
   bool get canRedo => _future.isNotEmpty;
 
