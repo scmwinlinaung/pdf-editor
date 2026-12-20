@@ -39,9 +39,19 @@ jobs:
       - name: flutter analyze
         working-directory: packages/ink_engine
         run: flutter analyze --fatal-infos
-      - name: flutter test (core + flutter layer + goldens)
+      - name: flutter test (core + flutter layer)
         working-directory: packages/ink_engine
-        run: flutter test
+        shell: bash
+        run: |
+          set -o pipefail
+          flutter test --machine | tee test-output.jsonl
+      - name: upload machine test log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-log-${{ matrix.os }}
+          path: packages/ink_engine/test-output.jsonl
+          if-no-files-found: ignore
       - name: example pub get + analyze + widget tests
         working-directory: packages/ink_engine/example
         run: |

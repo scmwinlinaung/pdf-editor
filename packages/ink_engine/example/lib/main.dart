@@ -506,7 +506,8 @@ class _InkDemoAppState extends State<InkDemoApp> {
   // The package default (pickImageViaFileSelector) opens the OS chooser;
   // under `flutter run` on macOS the un-activated app may never surface
   // that panel. The demo ships its own in-app chooser over runtime-generated
-  // cards — always works, and films cleanly for the README GIF.
+  // cards — always works, and films cleanly for the README GIF — plus a
+  // 'From file…' tile that hands off to the real OS chooser.
 
   Future<PickedImage?> _pickDemoImage() async {
     final choice = await showModalBottomSheet<int>(
@@ -514,21 +515,33 @@ class _InkDemoAppState extends State<InkDemoApp> {
       builder: (sheetContext) => SafeArea(
         child: SizedBox(
           height: 132,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              for (var i = 0; i < 3; i++)
-                DemoThumb(
-                  key: _thumbKeys[i],
-                  index: i,
-                  onTap: () => Navigator.pop(sheetContext, i),
-                ),
-            ],
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var i = 0; i < 3; i++) ...[
+                    DemoThumb(
+                      key: _thumbKeys[i],
+                      index: i,
+                      onTap: () => Navigator.pop(sheetContext, i),
+                    ),
+                    const SizedBox(width: 12),
+                  ],
+                  _FromFileTile(
+                    onTap: () => Navigator.pop(sheetContext, -1),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
     );
     if (choice == null || !mounted) return null;
+    if (choice == -1) return pickImageViaFileSelector();
     return PickedImage(
       bytes: await _demoCardPng(choice),
       mime: 'image/png',
@@ -661,6 +674,42 @@ class DemoThumb extends StatelessWidget {
         child: ClipRRect(
           borderRadius: BorderRadius.circular(10),
           child: CustomPaint(painter: _DemoCardPainter(index: index)),
+        ),
+      ),
+    );
+  }
+}
+
+/// 'From file…' tile — routes through the package default
+/// [pickImageViaFileSelector] (native open dialog, image-filtered).
+class _FromFileTile extends StatelessWidget {
+  const _FromFileTile({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 176,
+        height: 112,
+        decoration: BoxDecoration(
+          color: const Color(0xFFF8FAFC),
+          border: Border.all(color: const Color(0xFFCBD5E1)),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: const Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.folder_open_outlined,
+                size: 34, color: Color(0xFF475569)),
+            SizedBox(height: 8),
+            Text(
+              'From file…',
+              style: TextStyle(fontSize: 13, color: Color(0xFF334155)),
+            ),
+          ],
         ),
       ),
     );
