@@ -4,7 +4,7 @@
 // recording + playback, OCR search, PDF underlay loading, and export/backup
 // wiring — then renders the package's <NoteEditor> through its slots.
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FileSearch, Sparkles } from 'lucide-react';
 import { newId, type NoteStroke } from '@winlinaung/ink-engine/core';
 import { defaultNoteStore, getAsset } from '@winlinaung/ink-engine/web';
@@ -12,6 +12,9 @@ import { NoteEditor, useNoteDoc } from '@winlinaung/ink-engine/react';
 import { exportNotebookToPdf } from '@winlinaung/ink-engine/pdf';
 import { buildBackupZip, collectNotebookAssets } from '@/lib/notes/backup';
 import { mimeToExt } from '@/lib/notes/audioTimeline';
+import { syncNotebookToDrive } from '@/lib/notes/sync/syncService';
+import { driveIsConnected } from '@/lib/notes/sync/googleDrive';
+import { announceAutoSync } from '@/lib/notes/sync/autoSync';
 import { saveBlob, zipAndSave } from '@/lib/download';
 import { useUnderlayDoc } from './hooks/useUnderlayDoc';
 import { useNoteRecording } from './hooks/useNoteRecording';
@@ -27,6 +30,41 @@ export function NoteEditorHost({ notebookId, onClose }: { notebookId: string; on
   const doc = useNoteDoc(notebookId, true, defaultNoteStore);
   const [searchOpen, setSearchOpen] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
+  // refs so the unmount cleanup below always sees the latest doc/notebook
+  const docRef = useRef(doc);
+  docRef.current = doc;
+  const notebookRef = useRef(doc.notebook);
+  notebookRef.current = doc.notebook;
+  const backedUpRef = useRef(false);
+  /** back up THIS note immediately (best-effort) instead of waiting for the
+   * next sweep tick — the sweep's 15s quiet guard would otherwise skip the
+   * just-edited note, delaying its backup ~75s. Runs once per editor
+   * session, from either exit path (close button or browser back). */
+  const backupOnExit = useCallback(() => {
+    if (backedUpRef.current) return;
+    backedUpRef.current = true;
+    const nb = notebookRef.current;
+    void (async () => {
+      try {
+        if (!nb || !driveIsConnected()) return;
+        await docRef.current.flush();
+        const res = await syncNotebookToDrive(nb);
+        if (res.action === 'push') announceAutoSync('Note backed up to Google Drive.', true);
+      } catch (err) {
+        announceAutoSync(
+          err instanceof Error ? `${err.message} — your note is saved on this device.` : 'Auto-backup failed — your note is saved on this device.',
+          false,
+        );
+      }
+    })();
+  }, []);
+  // the close button's exit AND browser-back (hashchange unmounts us without
+  // touching onClose) both land here — no exit path skips the backup
+  useEffect(() => backupOnExit, [backupOnExit]);
+  const closeAndSync = useCallback(() => {
+    backupOnExit();
+    onClose();
+  }, [backupOnExit, onClose]);
   // palm-rejection mode is a persisted preference — pencil users pick
   // "Pencil only" once and every future note honors it
   const [palm, setPalm] = useState<'auto' | 'strict' | 'off'>('auto');
@@ -168,7 +206,7 @@ export function NoteEditorHost({ notebookId, onClose }: { notebookId: string; on
   return (
     <NoteEditor
       doc={doc}
-      onClose={onClose}
+      onClose={closeAndSync}
       underlayDoc={underlayDoc}
       clock={recording.clockMs}
       palmRejection={palm}

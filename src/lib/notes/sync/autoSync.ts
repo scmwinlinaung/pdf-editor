@@ -124,6 +124,12 @@ export function startAutoSync(): void {
   chain = chain.then(sweep, sweep);
 }
 
+/** One-shot sweep with no recurring timer — the library view (no note open)
+ * uses this instead of holding an interval for the page's lifetime. */
+export function runAutoSyncOnce(): void {
+  chain = chain.then(sweep, sweep);
+}
+
 export function stopAutoSync(): void {
   if (timer) clearInterval(timer);
   timer = null;

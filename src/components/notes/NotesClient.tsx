@@ -4,14 +4,16 @@
 // Deep links use location.hash (#n=<notebookId>) so they survive static
 // hosting and refresh without dynamic routes. Also owns the Drive
 // auto-backup lifecycle: returning visitors with a previous connection get a
-// silent Google reconnect, then background sweeps keep every note backed up
-// until they explicitly Disconnect.
+// silent Google reconnect, then sweeps keep every note backed up while a
+// note is OPEN (the editing session owns the recurring timer). With no note
+// open there is no timer — connecting runs a one-shot sweep, and closing the
+// editor pushes the just-edited note immediately (see NoteEditorHost).
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { LibraryView } from './LibraryView';
 import { NoteEditorHost } from './NoteEditorHost';
 import { driveCompleteRedirectAuth, driveIsConnected, driveTrySilentConnect } from '@/lib/notes/sync/googleDrive';
-import { announceAutoSync, startAutoSync, stopAutoSync } from '@/lib/notes/sync/autoSync';
+import { announceAutoSync, runAutoSyncOnce, startAutoSync, stopAutoSync } from '@/lib/notes/sync/autoSync';
 
 function notebookIdFromHash(): string | null {
   const m = /^#n=([\w-]+)$/.exec(window.location.hash);
@@ -20,6 +22,25 @@ function notebookIdFromHash(): string | null {
 
 export function NotesClient() {
   const [activeId, setActiveId] = useState<string | null>(null);
+  // the Drive effects below mount before this state's first render — a ref
+  // lets them see the deep-linked editor without a stale closure
+  const activeIdRef = useRef<string | null>(null);
+  activeIdRef.current = activeId;
+
+  /** resume background backups for the current view: an open editing session
+   * gets the recurring sweep, the library gets a one-shot pass (no timer) */
+  const resumeAutoSync = useCallback(() => {
+    if (activeIdRef.current && driveIsConnected()) startAutoSync();
+    else runAutoSyncOnce();
+  }, []);
+
+  // the recurring sweep exists only while a note is open — closing it (or
+  // landing in the library) tears the timer down; the editor's close handler
+  // pushes that note immediately either way
+  useEffect(() => {
+    if (activeId && driveIsConnected()) startAutoSync();
+    else stopAutoSync();
+  }, [activeId]);
 
   useEffect(() => {
     setActiveId(notebookIdFromHash());
@@ -52,7 +73,7 @@ export function NotesClient() {
     void (async () => {
       try {
         if (await driveCompleteRedirectAuth()) {
-          startAutoSync(); // sweep pushes every not-yet-backed-up note
+          resumeAutoSync(); // sweep pushes every not-yet-backed-up note
           announceAutoSync('Connected to Google Drive — backing up your notes…', true);
         } else {
           // stale ?code= URL with no stored verifier — just clean it up
@@ -76,7 +97,7 @@ export function NotesClient() {
     let busy = false;
     const onReconnected = () => {
       if (cancelled) return;
-      startAutoSync(); // kicks an immediate sweep (no-op if already sweeping)
+      resumeAutoSync(); // kicks an immediate sweep (no-op if already sweeping)
       announceAutoSync('Reconnected to Google Drive — backing up your notes…', true);
     };
     const attempt = async () => {
@@ -106,7 +127,7 @@ export function NotesClient() {
     };
     void (async () => {
       if (driveIsConnected()) {
-        startAutoSync();
+        resumeAutoSync();
         return;
       }
       const ok = await attempt();
