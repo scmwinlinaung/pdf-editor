@@ -244,9 +244,10 @@ export function NoteEditor({
   // --- images ---------------------------------------------------------------
 
   /** Picked from the toolbar icon's chooser → decode/downsample → store the
-   * blob → place centered. The current tool is kept — inserting a photo is
-   * an action, not a mode. The asset is written BEFORE the page mutation so
-   * the first render always finds its bitmap. */
+   * blob → place centered → select it on the Select tool, so the move/resize
+   * handles are visible the moment the photo lands (tap elsewhere or pick a
+   * tool to deselect). The asset is written BEFORE the page mutation so the
+   * first render always finds its bitmap. */
   const insertImage = useCallback(
     async (file: File) => {
       if (!doc.activePage || !doc.notebook) return;
@@ -272,6 +273,9 @@ export function NoteEditor({
         id: newId(),
       };
       doc.mutatePage(doc.activePage.id, (draft) => ({ ...draft, images: [...draft.images, placed] }));
+      setSelectedStrokeId(null);
+      setSelectedImageId(placed.id);
+      setTool('select');
     },
     [doc],
   );

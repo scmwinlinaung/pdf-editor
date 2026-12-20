@@ -1102,7 +1102,7 @@ if (!process.env.SKIP_TTS_E2E) {
   const pageAspect = 1.4142; // A4 blank page
 
   // insert via the toolbar Image icon — it opens the chooser directly
-  // (square icon PNG → aspect 1); the current tool is kept
+  // (square icon PNG → aspect 1) and the editor auto-selects the result
   const [chooser] = await Promise.all([
     page.waitForEvent('filechooser', { timeout: 5000 }),
     page.getByRole('button', { name: 'Image', exact: true }).click(),
@@ -1145,12 +1145,11 @@ if (!process.env.SKIP_TTS_E2E) {
     await page.mouse.click(cx, cy);
   };
 
-  // select tool → tap the image → overlay with corner handles
-  await page.getByRole('button', { name: 'Select', exact: true }).click();
-  const box = await bringImageCenterIntoView(img0);
-  await tapImage(img0, box);
+  // insert auto-selects the new image — the overlay with corner handles is
+  // visible right away, no Select-tool click needed
   const sel = page.locator('div[aria-label="Selected image"]');
   await sel.waitFor({ timeout: 5000 });
+  check('notes image: insert auto-selects the image (overlay + handles)', await sel.isVisible());
   const selRatio = await sel.evaluate((el) => {
     const b = el.getBoundingClientRect();
     return b.height / b.width;
@@ -1189,11 +1188,17 @@ if (!process.env.SKIP_TTS_E2E) {
   const afterDel = await page.evaluate(() => window.__notesDebug.images());
   check('notes image: overlay delete removes the image', afterDel.length === 0, JSON.stringify(afterDel));
 
-  // undo restores it
+  // undo restores it (deselected — deleteImage cleared the selection)
   await page.keyboard.press('Control+z');
   await page.waitForTimeout(400);
   const afterUndo = await page.evaluate(() => window.__notesDebug.images());
   check('notes image: undo restores the deleted image', afterUndo.length === 1, JSON.stringify(afterUndo));
+
+  // tap-to-select still works with the Select tool (delete dropped the selection)
+  const tapBox = await bringImageCenterIntoView(afterUndo[0]);
+  await tapImage(afterUndo[0], tapBox);
+  await sel.waitFor({ timeout: 5000 });
+  check('notes image: tap re-selects with the Select tool', await sel.isVisible());
 
   // eraser touching the image removes it whole (no strokes on the page yet)
   await page.getByRole('button', { name: 'Eraser', exact: true }).click();
