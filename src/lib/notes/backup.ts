@@ -26,10 +26,13 @@ export interface BundleManifest {
   assets: Array<{ id: string; mime: string; file: string }>;
 }
 
-/** Collect every asset referenced by the notebook (underlays + audio + thumb). */
+/** Collect every asset referenced by the notebook (underlays + images + audio + thumb). */
 export async function collectNotebookAssets(nb: NoteNotebook, pages: NotePage[]): Promise<AssetRecord[]> {
   const ids = new Set<string>();
-  for (const p of pages) if (p.underlay) ids.add(p.underlay.assetId);
+  for (const p of pages) {
+    if (p.underlay) ids.add(p.underlay.assetId);
+    for (const i of p.images) ids.add(i.assetId);
+  }
   for (const id of nb.audioIds) ids.add(id);
   if (nb.thumbAssetId) ids.add(nb.thumbAssetId);
   const out: AssetRecord[] = [];
@@ -108,7 +111,14 @@ export async function restoreBackup(parsed: ParsedBackup): Promise<string> {
     await putAsset({
       id: newId_,
       notebookId: newNbId,
-      kind: a.mime === 'application/pdf' ? 'pdf' : a.mime.startsWith('audio/') ? 'audio' : 'thumb',
+      kind:
+        a.mime === 'application/pdf'
+          ? 'pdf'
+          : a.mime.startsWith('audio/')
+            ? 'audio'
+            : a.mime.startsWith('image/')
+              ? 'image'
+              : 'thumb',
       mime: a.mime,
       blob: new Blob([a.bytes.buffer as ArrayBuffer], { type: a.mime }),
       createdAt: Date.now(),
@@ -128,6 +138,7 @@ export async function restoreBackup(parsed: ParsedBackup): Promise<string> {
     id: newId(),
     notebookId: newNbId,
     underlay: p.underlay ? { ...p.underlay, assetId: assetIdMap.get(p.underlay.assetId) ?? p.underlay.assetId } : undefined,
+    images: p.images.map((i) => ({ ...i, assetId: assetIdMap.get(i.assetId) ?? i.assetId })),
     rev: 1,
     updatedAt: Date.now(),
   }));

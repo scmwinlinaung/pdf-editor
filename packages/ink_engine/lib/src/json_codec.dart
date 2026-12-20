@@ -22,8 +22,8 @@ Map<String, dynamic> encodeNotebook(NoteNotebook nb) => {
       'audioIds': List<String>.of(nb.audioIds),
     };
 
-/// Encode a page (with all strokes/texts/shapes) for storage. Pair with
-/// [migratePage] to read back.
+/// Encode a page (with all strokes/texts/shapes/images) for storage. Pair
+/// with [migratePage] to read back.
 Map<String, dynamic> encodePage(NotePage page) => {
       'id': page.id,
       'notebookId': page.notebookId,
@@ -32,6 +32,7 @@ Map<String, dynamic> encodePage(NotePage page) => {
       'strokes': [for (final s in page.strokes) _encodeStroke(s)],
       'texts': [for (final t in page.texts) _encodeText(t)],
       'shapes': [for (final s in page.shapes) _encodeShape(s)],
+      'images': [for (final i in page.images) _encodeImage(i)],
       if (page.underlay != null)
         'underlay': {
           'assetId': page.underlay!.assetId,
@@ -83,6 +84,15 @@ Map<String, dynamic> _encodeShape(NoteShapeItem s) => {
       'color': s.color,
       'widthFrac': s.widthFrac,
       if (s.fill != null) 'fill': s.fill,
+    };
+
+Map<String, dynamic> _encodeImage(NoteImageItem i) => {
+      'id': i.id,
+      'assetId': i.assetId,
+      'x': i.x,
+      'y': i.y,
+      'wFrac': i.wFrac,
+      'aspect': i.aspect,
     };
 
 /// Encode an asset — bytes are base64 text, safe for any JSON store.

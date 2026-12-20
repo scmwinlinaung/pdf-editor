@@ -1913,5 +1913,74 @@ globalThis.fetch = realFetch;
   }
 }
 
+// 48. images in notes — pure math, migration, export burn, backup round-trip
+{
+  const img = await import('../packages/ink-engine/src/core/image.ts');
+  const ht = await import('../packages/ink-engine/src/core/hitTest.ts');
+  const model = await import('../packages/ink-engine/src/core/model.ts');
+  const A4 = 1.4142;
+
+  const ins = img.insertImageFrac('a1', 1.0, A4);
+  check('image insert: square photo centers at half width', Math.abs(ins.x - 0.25) < 1e-9 && Math.abs(ins.wFrac - 0.5) < 1e-9, JSON.stringify(ins));
+  const tall = img.insertImageFrac('a1', 4.0, A4);
+  check('image insert: tall photo shrinks to fit the page height', img.imageHFrac(tall, A4) <= 0.8 + 1e-9, `${img.imageHFrac(tall, A4).toFixed(3)}`);
+
+  const moved = img.moveImageFrac({ ...ins }, 5, 5, A4);
+  check('image move: clamped inside the page', Math.abs(moved.x - (1 - ins.wFrac)) < 1e-9 && moved.y <= 1 - img.imageHFrac(moved, A4) + 1e-9, JSON.stringify(moved));
+  const movedOff = img.moveImageFrac(ins, -5, -5, A4);
+  check('image move: never leaves the page at the top-left', movedOff.x === 0 && movedOff.y === 0);
+
+  const item = { id: 'i1', assetId: 'a1', x: 0.2, y: 0.2, wFrac: 0.4, aspect: 1.0 };
+  const r = img.resizeImageCornerFrac(item, 'nw', 0.6, 0.9, A4);
+  check('image resize: opposite (se) corner stays anchored', Math.abs(r.x + r.wFrac - 0.6) < 1e-9, JSON.stringify(r));
+  check('image resize: bottom edge stays put (aspect-locked)', Math.abs(r.y + img.imageHFrac(r, A4) - (item.y + img.imageHFrac(item, A4))) < 0.01);
+  const rMin = img.resizeImageCornerFrac(item, 'nw', 0.605, 0.9, A4);
+  check('image resize: crossing the anchor floors at min width', Math.abs(rMin.wFrac - img.IMAGE_MIN_W_FRAC) < 1e-9, JSON.stringify(rMin));
+  const rCap = img.resizeImageCornerFrac({ ...item, aspect: 4 }, 'se', 0.9, 0.9, A4);
+  check('image resize: tall photo caps at the page bottom', img.imageHFrac(rCap, A4) <= 0.8 + 1e-9, `${img.imageHFrac(rCap, A4).toFixed(3)}`);
+
+  const imgs = [item, { id: 'i2', assetId: 'a2', x: 0.55, y: 0.5, wFrac: 0.3, aspect: 1 }];
+  check('findImageAt: bbox hit, topmost first', ht.findImageAt(imgs, 0.6, 0.55, A4)?.id === 'i2' && ht.findImageAt(imgs, 0.25, 0.25, A4)?.id === 'i1');
+  check('findImageAt: miss returns null', ht.findImageAt(imgs, 0.01, 0.01, A4) === null);
+
+  const migrated = model.migratePage({
+    id: 'p1', notebookId: 'n1', aspect: A4, strokes: [], texts: [], shapes: [],
+    images: [
+      { id: 'i1', assetId: 'a1', x: 0.1, y: 0.1, wFrac: 0.3, aspect: 1 },
+      { id: 'bad', assetId: 'a2', x: 'x', y: 0, wFrac: 0.3, aspect: 1 },
+      { id: 'bad2', assetId: 'a2', x: 0.1, y: 0, wFrac: 0.0001, aspect: 1 },
+      { id: 'bad3', assetId: 'a2', x: 0.1, y: 0, wFrac: 0.3, aspect: 999 },
+    ],
+  });
+  check('model: images migrate, garbage rows dropped', migrated?.images.length === 1 && migrated.images[0].id === 'i1', JSON.stringify(migrated?.images));
+  const legacy = model.migratePage({ id: 'p2', notebookId: 'n1', aspect: A4 });
+  check('model: legacy pages get an empty images list', Array.isArray(legacy?.images) && legacy.images.length === 0);
+
+  // export burn — a placed PNG lands in the PDF (XObject present, bytes grow)
+  const { exportNotebookToPdf } = await import('../packages/ink-engine/src/pdf/exportPdf.ts');
+  const pngBytes = new Uint8Array(await readFileAsset('public/icons/icon-192.png'));
+  const epage = model.createPage('nb1', 0, A4);
+  epage.images = [{ id: 'i1', assetId: 'pic', x: 0.2, y: 0.1, wFrac: 0.3, aspect: 1 }];
+  const withImg = Buffer.from(await (await exportNotebookToPdf({ paper: 'a4', pages: [epage], loadImageBytes: async () => pngBytes })).arrayBuffer());
+  const noImg = Buffer.from(await (await exportNotebookToPdf({ paper: 'a4', pages: [epage] })).arrayBuffer());
+  check('export: placed image burned as an /Image XObject', withImg.includes('/Image') && withImg.length > noImg.length, `${withImg.length} vs ${noImg.length} bytes`);
+
+  // backup bundle round-trip keeps images + their assets together
+  const backup = await import('../src/lib/notes/backup.ts');
+  const nb = model.createNotebook('Image bundle');
+  const bpage = model.createPage(nb.id, 0, A4);
+  bpage.images = [{ id: 'i1', assetId: 'pic-1', x: 0.1, y: 0.1, wFrac: 0.4, aspect: 0.75 }];
+  const assets = [{
+    id: 'pic-1', notebookId: nb.id, kind: 'image', mime: 'image/png',
+    blob: new Blob([pngBytes], { type: 'image/png' }), createdAt: Date.now(),
+  }];
+  const zip = await backup.buildBackupZip(nb, [bpage], assets);
+  const parsed = await backup.parseBackupZip(zip);
+  check('backup: page images survive the bundle', parsed.pages[0].images.length === 1 && parsed.pages[0].images[0].assetId === 'pic-1');
+  check('backup: image asset bytes survive', parsed.assets.length === 1 && parsed.assets[0].mime === 'image/png' && Buffer.from(parsed.assets[0].bytes).equals(Buffer.from(pngBytes)));
+  const restoredId = await backup.restoreBackup(parsed);
+  check('backup: restore mints fresh ids (images rewritten)', typeof restoredId === 'string' && restoredId !== nb.id);
+}
+
 console.log(out.join('\n'));
 console.log(`\n${out.filter((l) => l.startsWith('PASS')).length}/${out.length} passed`);

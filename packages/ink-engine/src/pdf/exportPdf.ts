@@ -3,7 +3,7 @@
 // from it — notes owns its export path. Runs in browser AND Node (smoke).
 
 import { LineCapStyle, PDFDocument, StandardFonts, rgb } from '@cantoo/pdf-lib';
-import type { NotePage, NoteShapeItem, NoteStroke, NoteTextItem, PaperKind } from '../core/model';
+import type { NoteImageItem, NotePage, NoteShapeItem, NoteStroke, NoteTextItem, PaperKind } from '../core/model';
 import { PAPER_ASPECTS } from '../core/model';
 
 const BASE_W = 595.28; // A4 width in pt; blank pages scale by aspect
@@ -114,6 +114,35 @@ function burnText(
   }
 }
 
+/** Sniff the container format — backup restores may not carry the mime. */
+function sniffImageMime(bytes: Uint8Array): 'png' | 'jpg' | null {
+  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'png';
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpg';
+  return null;
+}
+
+async function burnImage(
+  doc: import('@cantoo/pdf-lib').PDFDocument,
+  page: import('@cantoo/pdf-lib').PDFPage,
+  item: NoteImageItem,
+  bytes: Uint8Array,
+  pageW: number,
+  pageH: number,
+): Promise<void> {
+  const mime = sniffImageMime(bytes);
+  if (!mime) return; // only PNG/JPEG embed (prepareImageFile re-encodes to these)
+  let img;
+  try {
+    img = mime === 'png' ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
+  } catch {
+    return;
+  }
+  const w = item.wFrac * pageW;
+  const h = w * item.aspect;
+  // fractions are top-left origin; PDF is bottom-left — same Y-flip as strokes
+  page.drawImage(img, { x: item.x * pageW, y: pageH - item.y * pageH - h, width: w, height: h });
+}
+
 export interface ExportInput {
   paper: PaperKind;
   /** ruled writing lines on plain pages (matches the on-screen paper) */
@@ -121,6 +150,8 @@ export interface ExportInput {
   pages: NotePage[];
   /** underlay PDF bytes loader (browser: IndexedDB asset; Node: fixtures) */
   loadUnderlayBytes?(assetId: string): Promise<Uint8Array | null>;
+  /** placed-image bytes loader (browser: IndexedDB asset; Node: fixtures) */
+  loadImageBytes?(assetId: string): Promise<Uint8Array | null>;
 }
 
 /** Flatten all pages (ink + shapes + text) onto blank or PDF-underlay pages. */
@@ -164,6 +195,13 @@ export async function exportNotebookToPdf(input: ExportInput): Promise<Blob> {
           thickness: 0.5,
           color: lineColor,
         });
+      }
+    }
+    // images sit below ink on screen (own layer over the paper) — burn first
+    if (input.loadImageBytes) {
+      for (const img of np.images) {
+        const bytes = await input.loadImageBytes(img.assetId);
+        if (bytes) await burnImage(doc, page, img, bytes, pageW, pageH);
       }
     }
     for (const s of np.strokes) burnStroke(page, s, pageW, pageH);

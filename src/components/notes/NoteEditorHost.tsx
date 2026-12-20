@@ -135,6 +135,11 @@ export function NoteEditorHost({ notebookId, onClose }: { notebookId: string; on
         if (!rec) return null;
         return new Uint8Array(await rec.blob.arrayBuffer());
       },
+      loadImageBytes: async (assetId) => {
+        const rec = await getAsset(assetId);
+        if (!rec) return null;
+        return new Uint8Array(await rec.blob.arrayBuffer());
+      },
     });
     saveBlob(blob, `${doc.notebook.name.replace(/[^\w-]+/g, '-')}.pdf`);
   }, [doc.notebook, doc.pages]);

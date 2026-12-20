@@ -5,4 +5,6 @@ export * from './renderer';
 export * from './engine';
 export * from './noteStore';
 export * from './pageRaster';
+export * from './imageCache';
+export * from './imageFile';
 export type { UnderlayDoc, UnderlayPage } from './underlayDoc';

@@ -4,8 +4,8 @@
 // width presets, palm-rejection toggle. Deliberately flat — no nested
 // dropdowns that fight iOS Safari stacking quirks.
 
-import { useState } from 'react';
-import { ChevronDown, Circle, Highlighter, Eraser, Minus, MousePointer2, Pen, Ruler, Settings2, Square, Trash2, Type } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { ChevronDown, Circle, Highlighter, Eraser, ImagePlus, Minus, MousePointer2, Pen, Ruler, Settings2, Square, Trash2, Type } from 'lucide-react';
 import type { InkStyle, NoteTool } from '../core/types';
 import type { ShapeKind } from '../core/model';
 
@@ -32,6 +32,7 @@ const TOOLS: Array<{ tool: NoteTool; label: string; icon: typeof Pen }> = [
   { tool: 'select', label: 'Select', icon: MousePointer2 },
   { tool: 'text', label: 'Text', icon: Type },
   { tool: 'shape', label: 'Shapes', icon: Square },
+  { tool: 'image', label: 'Image', icon: ImagePlus },
 ];
 
 const SHAPE_KINDS: Array<{ kind: ShapeKind; label: string; icon: typeof Pen }> = [
@@ -55,11 +56,14 @@ export interface ToolDockProps {
   onRulerToggle(on: boolean): void;
   onHide(): void;
   onDeleteSelection(): void;
+  /** file picked by the Image tool's chooser — host decodes + places it */
+  onInsertImage(file: File): void;
 }
 
 export function ToolDock(props: ToolDockProps) {
   const { tool, style, palmRejection, rulerOn, hasSelection } = props;
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
   const isPenKind = tool === 'pen' || tool === 'highlighter';
 
   return (
@@ -104,7 +108,29 @@ export function ToolDock(props: ToolDockProps) {
           </button>
         </div>
 
-        {tool === 'shape' ? (
+        {tool === 'image' ? (
+          <div className="flex flex-1 items-center justify-center gap-3" aria-label="Insert image">
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) props.onInsertImage(f);
+                e.target.value = ''; // allow re-picking the same file
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              className="flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700"
+            >
+              <ImagePlus className="h-4 w-4" aria-hidden="true" /> Insert image
+            </button>
+            <span className="text-xs text-slate-400">JPG · PNG · WebP — placed centered, stays on-device</span>
+          </div>
+        ) : tool === 'shape' ? (
           <div className="flex items-center gap-1" aria-label="Shape type">
             {SHAPE_KINDS.map(({ kind, label, icon: Icon }) => (
               <button
@@ -183,10 +209,10 @@ export function ToolDock(props: ToolDockProps) {
         ) : (
           <div className="flex-1 text-center text-xs text-slate-400">
             {tool === 'eraser'
-              ? 'Eraser removes only the touched ink'
+              ? 'Eraser removes ink — and whole images it touches'
               : tool === 'text'
                 ? 'Tap the page to place text'
-                : 'Tap a stroke to select'}
+                : 'Tap a stroke or image to select'}
           </div>
         )}
 

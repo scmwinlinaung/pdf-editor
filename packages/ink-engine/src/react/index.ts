@@ -5,5 +5,6 @@ export { CanvasStage, type CanvasStageProps } from './CanvasStage';
 export { ToolDock, type ToolDockProps } from './ToolDock';
 export { PageRail, type PageRailProps } from './PageRail';
 export { RulerOverlay, type RulerOverlayProps } from './RulerOverlay';
+export { ImageOverlay, type ImageOverlayProps } from './ImageOverlay';
 export { useNoteDoc, type UseNoteDoc } from './useNoteDoc';
 export { useViewportSize, type ViewportSize } from './useViewportSize';

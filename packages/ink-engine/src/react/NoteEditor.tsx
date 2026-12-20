@@ -11,6 +11,7 @@ import { ArrowLeft, ChevronUp, Pen, Redo2, Undo2, ZoomIn, ZoomOut } from 'lucide
 import type {
   EraseUpdate,
   InkStyle,
+  NoteImageItem,
   NotePage,
   NoteShapeItem,
   NoteStroke,
@@ -20,7 +21,11 @@ import type {
   ShapeKind,
 } from '../core';
 import { DEFAULT_RULER, defaultLenFrac, rulerBarH, rulerBarHClamp } from '../core/ruler';
+import { insertImageFrac } from '../core/image';
+import { newId } from '../core/model';
 import { inkCounters } from '../web/engine';
+import { putAsset } from '../web/noteStore';
+import { prepareImageFile } from '../web/imageFile';
 import type { UnderlayDoc } from '../web/underlayDoc';
 import { CanvasStage } from './CanvasStage';
 import { ToolDock } from './ToolDock';
@@ -89,6 +94,7 @@ export function NoteEditor({
   };
   const [zoom, setZoom] = useState(1);
   const [selectedStrokeId, setSelectedStrokeId] = useState<string | null>(null);
+  const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
   const [shapeKind, setShapeKind] = useState<ShapeKind>('line');
   // drawing straightedge (session-level; position survives toggle off/on)
   const [ruler, setRuler] = useState<RulerState | null>(null);
@@ -133,6 +139,7 @@ export function NoteEditor({
   const handleToolChange = useCallback((t: NoteTool) => {
     setTool(t);
     setSelectedStrokeId(null);
+    setSelectedImageId(null);
     if (t === 'pen' || t === 'highlighter') {
       setStyle((s) => ({ ...s, kind: t === 'pen' ? 'pen' : 'highlighter' }));
     }
@@ -162,22 +169,32 @@ export function NoteEditor({
           ...draft,
           strokes: [...draft.strokes.filter((s) => !dead.has(s.id)), ...update.added],
           shapes: draft.shapes.filter((sh) => !dead.has(sh.id)),
+          images: draft.images.filter((i) => !dead.has(i.id)),
         }),
         { undo: 'none' },
       );
       if (selectedStrokeId && dead.has(selectedStrokeId)) setSelectedStrokeId(null);
+      if (selectedImageId && dead.has(selectedImageId)) setSelectedImageId(null);
     },
-    [doc, selectedStrokeId],
+    [doc, selectedStrokeId, selectedImageId],
   );
 
   const deleteSelection = useCallback(() => {
-    if (!doc.activePage || !selectedStrokeId) return;
-    doc.mutatePage(doc.activePage.id, (draft) => ({
-      ...draft,
-      strokes: draft.strokes.filter((s) => s.id !== selectedStrokeId),
-    }));
-    setSelectedStrokeId(null);
-  }, [doc, selectedStrokeId]);
+    if (!doc.activePage) return;
+    if (selectedStrokeId) {
+      doc.mutatePage(doc.activePage.id, (draft) => ({
+        ...draft,
+        strokes: draft.strokes.filter((s) => s.id !== selectedStrokeId),
+      }));
+      setSelectedStrokeId(null);
+    } else if (selectedImageId) {
+      doc.mutatePage(doc.activePage.id, (draft) => ({
+        ...draft,
+        images: draft.images.filter((i) => i.id !== selectedImageId),
+      }));
+      setSelectedImageId(null);
+    }
+  }, [doc, selectedStrokeId, selectedImageId]);
 
   const handleSelect = useCallback(
     (strokeId: string | null) => {
@@ -224,6 +241,70 @@ export function NoteEditor({
     [doc],
   );
 
+  // --- images ---------------------------------------------------------------
+
+  /** Pick → decode/downsample → store the blob → place centered, then return
+   * to the pen. The asset is written BEFORE the page mutation so the first
+   * render always finds its bitmap. */
+  const insertImage = useCallback(
+    async (file: File) => {
+      if (!doc.activePage || !doc.notebook) return;
+      let prepared: Awaited<ReturnType<typeof prepareImageFile>>;
+      try {
+        prepared = await prepareImageFile(file);
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'That image could not be added.');
+        return;
+      }
+      const assetId = newId();
+      await putAsset({
+        id: assetId,
+        notebookId: doc.notebook.id,
+        kind: 'image',
+        mime: prepared.mime,
+        blob: prepared.blob,
+        createdAt: Date.now(),
+      });
+      const aspect = Number.isFinite(prepared.aspect) && prepared.aspect > 0 ? prepared.aspect : 1;
+      const placed = {
+        ...insertImageFrac(assetId, aspect, doc.activePage.aspect),
+        id: newId(),
+      };
+      doc.mutatePage(doc.activePage.id, (draft) => ({ ...draft, images: [...draft.images, placed] }));
+      setTool('pen');
+    },
+    [doc],
+  );
+
+  const imageEditStart = useCallback(() => {
+    if (!doc.activePage) return;
+    doc.mutatePage(doc.activePage.id, (d) => d, { undo: 'snapshot' });
+  }, [doc]);
+
+  const updateImage = useCallback(
+    (item: NoteImageItem) => {
+      if (!doc.activePage) return;
+      doc.mutatePage(
+        doc.activePage.id,
+        (draft) => ({ ...draft, images: draft.images.map((i) => (i.id === item.id ? item : i)) }),
+        { undo: 'none' },
+      );
+    },
+    [doc],
+  );
+
+  const deleteImage = useCallback(
+    (id: string) => {
+      if (!doc.activePage) return;
+      doc.mutatePage(doc.activePage.id, (draft) => ({
+        ...draft,
+        images: draft.images.filter((i) => i.id !== id),
+      }));
+      if (selectedImageId === id) setSelectedImageId(null);
+    },
+    [doc, selectedImageId],
+  );
+
   // keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -235,7 +316,7 @@ export function NoteEditor({
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
         const el = document.activeElement;
         if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return;
-        if (selectedStrokeId) {
+        if (selectedStrokeId || selectedImageId) {
           e.preventDefault();
           deleteSelection();
         }
@@ -243,7 +324,7 @@ export function NoteEditor({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [doc, selectedStrokeId, deleteSelection]);
+  }, [doc, selectedStrokeId, selectedImageId, deleteSelection]);
 
   // flush pending writes when the editor unmounts
   useEffect(() => {
@@ -261,6 +342,8 @@ export function NoteEditor({
         doc.activePage?.strokes.map((s) => ({ hasAudio: Boolean(s.audioId), t0: s.t0 ?? null })) ?? [],
       texts: () => doc.activePage?.texts.map((t) => t.text) ?? [],
       shapes: () => doc.activePage?.shapes.length ?? 0,
+      images: () =>
+        doc.activePage?.images.map((i) => ({ assetId: i.assetId, x: i.x, y: i.y, wFrac: i.wFrac, aspect: i.aspect })) ?? [],
       ink: { ...inkCounters },
     };
   });
@@ -400,6 +483,11 @@ export function NoteEditor({
             onUpdateText={updateText}
             onDeleteText={deleteText}
             onCommitShape={commitShape}
+            selectedImageId={selectedImageId}
+            onSelectImage={setSelectedImageId}
+            onImageEditStart={imageEditStart}
+            onUpdateImage={updateImage}
+            onDeleteImage={deleteImage}
           />
           {stageOverlay}
           {!dockHidden && (
@@ -409,7 +497,7 @@ export function NoteEditor({
               shapeKind={shapeKind}
               palmRejection={palmRejection}
               rulerOn={rulerOn}
-              hasSelection={Boolean(selectedStrokeId) && tool === 'select'}
+              hasSelection={(Boolean(selectedStrokeId) || Boolean(selectedImageId)) && tool === 'select'}
               onToolChange={handleToolChange}
               onStyleChange={setStyle}
               onShapeKindChange={setShapeKind}
@@ -417,6 +505,7 @@ export function NoteEditor({
               onRulerToggle={setRulerOn}
               onHide={() => setDockHidden(true)}
               onDeleteSelection={deleteSelection}
+              onInsertImage={(f) => void insertImage(f)}
             />
           )}
           {dockHidden && (

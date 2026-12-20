@@ -182,6 +182,35 @@ class NoteUnderlay {
   const NoteUnderlay({required this.assetId, required this.pageIndex});
 }
 
+/// A raster image placed on a note page (photo/screenshot insert).
+class NoteImageItem {
+  /// stable id — sync + undo identity
+  final String id;
+
+  /// assets-store row holding the bitmap blob (kind 'image')
+  final String assetId;
+
+  /// top-left anchor, fractions
+  final double x;
+  final double y;
+
+  /// width as a fraction of page width — height follows via aspect
+  final double wFrac;
+
+  /// natural bitmap w/h — resize stays aspect-locked even before load
+  final double aspect;
+
+  /// Constant items make test fixtures cheap.
+  const NoteImageItem({
+    required this.id,
+    required this.assetId,
+    required this.x,
+    required this.y,
+    required this.wFrac,
+    required this.aspect,
+  });
+}
+
 /// Blank-page paper sizes (underlay pages derive their aspect from the PDF).
 enum PaperKind { a4, letter, square }
 
@@ -230,6 +259,9 @@ class NotePage {
   /// committed shapes
   final List<NoteShapeItem> shapes;
 
+  /// placed raster images (below ink in paint order)
+  final List<NoteImageItem> images;
+
   /// imported PDF page backing this page; null on blank pages
   final NoteUnderlay? underlay;
 
@@ -251,6 +283,7 @@ class NotePage {
     required this.strokes,
     required this.texts,
     required this.shapes,
+    this.images = const [],
     this.underlay,
     this.ocr,
     required this.rev,
@@ -266,6 +299,7 @@ class NotePage {
         strokes: strokes,
         texts: texts,
         shapes: shapes,
+        images: images,
         underlay: underlay,
         ocr: ocr,
         rev: rev ?? this.rev + 1,
@@ -321,7 +355,7 @@ class NoteNotebook {
 }
 
 /// Binary asset types stored alongside notebooks.
-enum AssetKind { pdf, audio, thumb }
+enum AssetKind { pdf, audio, thumb, image }
 
 /// An immutable binary asset: PDF underlay, audio recording, or cover JPEG.
 class AssetRecord {
@@ -424,6 +458,7 @@ NotePage createPage(String notebookId, int order, double aspect) => NotePage(
       strokes: [],
       texts: [],
       shapes: [],
+      images: [],
       rev: 1,
       updatedAt: DateTime.now().millisecondsSinceEpoch,
     );
@@ -439,6 +474,7 @@ NotePage clonePage(NotePage page) => NotePage(
       ],
       texts: List.of(page.texts),
       shapes: List.of(page.shapes),
+      images: List.of(page.images),
       underlay: page.underlay,
       ocr: page.ocr,
       rev: page.rev,
@@ -521,6 +557,14 @@ NotePage? migratePage(Map<String, dynamic>? raw) {
       for (final s in (raw['shapes'] as List))
         if (s is Map) _migrateShape(s.cast<String, dynamic>()),
   ];
+  final images = <NoteImageItem>[];
+  if (raw['images'] is List) {
+    for (final i in (raw['images'] as List)) {
+      if (i is! Map) continue;
+      final migrated = _migrateImage(i.cast<String, dynamic>());
+      if (migrated != null) images.add(migrated);
+    }
+  }
   final revRaw = raw['rev'];
   final rev = revRaw is num && revRaw >= 1 ? revRaw.toInt() : 1;
   final aspect = _numOr(raw['aspect'], paperAspects[PaperKind.a4]!);
@@ -532,6 +576,7 @@ NotePage? migratePage(Map<String, dynamic>? raw) {
     strokes: strokes,
     texts: texts,
     shapes: shapes,
+    images: images,
     underlay: _migrateUnderlay(raw['underlay']),
     ocr: _migrateOcr(raw['ocr']),
     rev: rev,
@@ -639,5 +684,26 @@ NoteShapeItem _migrateShape(Map<String, dynamic> raw) {
     color: _strOr(raw['color'], '#1f2937'),
     widthFrac: _numOr(raw['widthFrac'], 0.004),
     fill: raw['fill'] is String ? raw['fill'] as String : null,
+  );
+}
+
+/// Validate a raw image record — drops garbage rows instead of trusting them.
+NoteImageItem? _migrateImage(Map<String, dynamic> raw) {
+  final id = raw['id'];
+  final assetId = raw['assetId'];
+  if (id is! String || assetId is! String) return null;
+  if (!_finiteIn(raw['x']) || !_finiteIn(raw['y'])) return null;
+  if (!_finiteIn(raw['wFrac'], 0.005, 2)) return null;
+  final aspect = raw['aspect'];
+  if (aspect is! num || !aspect.isFinite || aspect < 0.05 || aspect > 20) {
+    return null;
+  }
+  return NoteImageItem(
+    id: id,
+    assetId: assetId,
+    x: (raw['x'] as num).toDouble(),
+    y: (raw['y'] as num).toDouble(),
+    wFrac: (raw['wFrac'] as num).toDouble(),
+    aspect: aspect.toDouble(),
   );
 }

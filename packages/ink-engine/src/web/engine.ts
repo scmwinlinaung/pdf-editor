@@ -15,9 +15,10 @@ import type { InkSample, InkStyle, NoteTool, StrokeDraft, CanvasTransform } from
 import { effectivePressure, smoothPressure, segmentWidthPx } from '../core/width';
 import { predictPoint } from '../core/predict';
 import { eraseAtPoint, findShapeAt, type EraseUpdate } from '../core/erase';
+import { findImageAt } from '../core/hitTest';
 import { drawDot, drawQuadSegment, clearCanvas } from './renderer';
 import { projectOnEdge, RULER_TOL_PX, type RulerEdge } from '../core/ruler';
-import type { NoteShapeItem, NoteStroke } from '../core/model';
+import type { NoteImageItem, NoteShapeItem, NoteStroke } from '../core/model';
 import { notePenActivity, palmRejectsTouch, penSeenThisSession } from '../core/palmRejection';
 
 export interface InkEngineCallbacks {
@@ -99,6 +100,7 @@ export class InkEngine {
   private penSeenReported = false;
   private strokeProvider: (() => NoteStroke[]) | null = null;
   private shapeProvider: (() => NoteShapeItem[]) | null = null;
+  private imageProvider: (() => NoteImageItem[]) | null = null;
 
   private detach: (() => void) | null = null;
   private activeId: number | null = null;
@@ -120,6 +122,8 @@ export class InkEngine {
   private workingStrokes: NoteStroke[] | null = null;
   /** same for shapes (atomic removal only) */
   private workingShapes: NoteShapeItem[] | null = null;
+  /** same for images (atomic removal only) */
+  private workingImages: NoteImageItem[] | null = null;
   /** eraser tip position — ink samples aren't pushed while erasing, so the
    * ring needs its own tracker or it freezes at the touch-down point */
   private lastErasePt: { x: number; y: number } | null = null;
@@ -211,6 +215,10 @@ export class InkEngine {
 
   setShapeProvider(fn: () => NoteShapeItem[]): void {
     this.shapeProvider = fn;
+  }
+
+  setImageProvider(fn: () => NoteImageItem[]): void {
+    this.imageProvider = fn;
   }
 
   private clock(): number {
@@ -465,6 +473,7 @@ export class InkEngine {
     this.pendingAdded = new Map();
     this.workingStrokes = null;
     this.workingShapes = null;
+    this.workingImages = null;
     this.eraseStarted = false;
   }
 
@@ -677,6 +686,7 @@ export class InkEngine {
       this.eraseStarted = true;
       this.workingStrokes = [...this.strokeProvider()];
       this.workingShapes = this.shapeProvider ? [...this.shapeProvider()] : null;
+      this.workingImages = this.imageProvider ? [...this.imageProvider()] : null;
       this.opts.callbacks.onEraseStart();
     }
     const update = eraseAtPoint(this.workingStrokes ?? [], xF, yF, ERASER_RADIUS_PX, this.aspect);
@@ -687,6 +697,16 @@ export class InkEngine {
         if (shapeId) {
           this.workingShapes = this.workingShapes.filter((s) => s.id !== shapeId);
           this.pendingRemoved.add(shapeId);
+          this.flushErase(false, now);
+          return;
+        }
+      }
+      // images erase whole too — one touch deletes the element
+      if (this.workingImages && this.workingImages.length > 0) {
+        const img = findImageAt(this.workingImages, xF, yF, this.aspect);
+        if (img) {
+          this.workingImages = this.workingImages.filter((i) => i.id !== img.id);
+          this.pendingRemoved.add(img.id);
           this.flushErase(false, now);
         }
       }
@@ -779,6 +799,7 @@ export class InkEngine {
       this.eraseStarted = false;
       this.workingStrokes = null;
       this.workingShapes = null;
+      this.workingImages = null;
       return;
     }
     clearCanvas(this.canvas);
@@ -885,6 +906,7 @@ export class InkEngine {
     this.pendingAdded = new Map();
     this.workingStrokes = null;
     this.workingShapes = null;
+    this.workingImages = null;
     this.opts.callbacks.onCancel();
   }
 

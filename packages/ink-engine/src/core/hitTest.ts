@@ -3,7 +3,8 @@
 // fraction coords are non-isotropic, so raw fraction distance is wrong on
 // A4-style pages.
 
-import type { NoteStroke } from './model';
+import type { NoteImageItem, NoteStroke } from './model';
+import { imageBBox } from './image';
 
 export function distToSegmentPx(
   px: number,
@@ -84,6 +85,24 @@ export function findStrokeAt(
     const bb = strokeBBox(stroke, tolFrac);
     if (xF < bb.x0 || xF > bb.x1 || yF < bb.y0 || yF > bb.y1) continue;
     if (strokeHitDistance(stroke, xF, yF, aspect) <= tolPx) return stroke;
+  }
+  return null;
+}
+
+/** Topmost image whose bbox (padded for touch) contains the point.
+ * Images sit below ink, so callers try strokes first. */
+export function findImageAt(
+  images: NoteImageItem[],
+  xF: number,
+  yF: number,
+  pageAspect: number,
+  padFrac = 0.01,
+): NoteImageItem | null {
+  for (let i = images.length - 1; i >= 0; i--) {
+    const bb = imageBBox(images[i], pageAspect);
+    if (xF >= bb.x0 - padFrac && xF <= bb.x1 + padFrac && yF >= bb.y0 - padFrac && yF <= bb.y1 + padFrac) {
+      return images[i];
+    }
   }
   return null;
 }

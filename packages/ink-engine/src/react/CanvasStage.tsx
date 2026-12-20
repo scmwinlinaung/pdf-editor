@@ -7,17 +7,19 @@
 
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { InkStyle, NoteTool } from '../core/types';
-import type { ShapeKind, NoteShapeItem, NoteStroke, NoteTextItem, NotePage } from '../core/model';
+import type { ShapeKind, NoteImageItem, NoteShapeItem, NoteStroke, NoteTextItem, NotePage } from '../core/model';
 import { newId } from '../core/model';
 import { InkEngine } from '../web/engine';
 import { buildStrokeFromDraft } from '../core/commit';
-import { findStrokeAt } from '../core/hitTest';
+import { findImageAt, findStrokeAt } from '../core/hitTest';
 import { isShapeDrag, normalizeRect } from '../core/shapes';
 import { rulerEdgeLine, straightenStroke, RULER_TOL_PX, type RulerState } from '../core/ruler';
 import type { EraseUpdate } from '../core/erase';
-import { renderCommittedHighlight, renderCommittedInk, renderShape, sizeCanvas, drawRuledLines } from '../web/renderer';
+import { renderCommittedHighlight, renderCommittedInk, renderImage, renderShape, sizeCanvas, drawRuledLines } from '../web/renderer';
+import { loadImageAsset, peekImageAsset } from '../web/imageCache';
 import type { UnderlayDoc } from '../web/underlayDoc';
 import { RulerOverlay } from './RulerOverlay';
+import { ImageOverlay } from './ImageOverlay';
 import { useViewportSize } from './useViewportSize';
 
 const MAX_RENDER_WIDTH = 1200;
@@ -56,12 +58,21 @@ export interface CanvasStageProps {
   onUpdateText(id: string, text: string): void;
   onDeleteText(id: string): void;
   onCommitShape(shape: NoteShapeItem): void;
+  /** selected placed image (select-tool tap) — null deselects */
+  selectedImageId: string | null;
+  onSelectImage(imageId: string | null): void;
+  /** snapshot the page for undo — once per drag gesture, before the first change */
+  onImageEditStart(): void;
+  /** live replacement during a drag (host applies with undo:'none') */
+  onUpdateImage(item: NoteImageItem): void;
+  onDeleteImage(id: string): void;
 }
 
 export function CanvasStage(props: CanvasStageProps) {
   const { page, tool, style, palmRejection, zoom, ruled, underlayDoc, ruler } = props;
   const scrollRef = useRef<HTMLDivElement>(null);
   const paperRef = useRef<HTMLCanvasElement>(null);
+  const imageRef = useRef<HTMLCanvasElement>(null);
   const highlightRef = useRef<HTMLCanvasElement>(null);
   const inkRef = useRef<HTMLCanvasElement>(null);
   const liveRef = useRef<HTMLCanvasElement>(null);
@@ -78,12 +89,18 @@ export function CanvasStage(props: CanvasStageProps) {
   viewportRef.current = viewport;
   const strokesRef = useRef<NoteStroke[]>(page.strokes);
   const shapesRef = useRef<NoteShapeItem[]>(page.shapes);
+  const imagesRef = useRef<NoteImageItem[]>(page.images);
   const propsRef = useRef(props);
   propsRef.current = props;
+  // bumps when a pending image decode lands — repaints the image layer
+  const [imageVer, setImageVer] = useState(0);
 
   const cssW = availW > 0 ? Math.min(availW * zoom, MAX_RENDER_WIDTH * zoom) : 0;
   const cssH = cssW > 0 ? cssW * page.aspect : 0;
   const dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+  const selectedImage = props.selectedImageId
+    ? (page.images.find((i) => i.id === props.selectedImageId) ?? null)
+    : null;
 
   // measure the available width
   useEffect(() => {
@@ -117,7 +134,7 @@ export function CanvasStage(props: CanvasStageProps) {
   useEffect(() => {
     transformRef.current = { cssW, cssH, dpr };
     if (cssW > 0) {
-      for (const c of [paperRef.current, highlightRef.current, inkRef.current, liveRef.current, predRef.current]) {
+      for (const c of [paperRef.current, imageRef.current, highlightRef.current, inkRef.current, liveRef.current, predRef.current]) {
         if (c) sizeCanvas(c, cssW, cssH, dpr);
       }
       const paperCtx = paperRef.current?.getContext('2d');
@@ -175,6 +192,7 @@ export function CanvasStage(props: CanvasStageProps) {
     if (cssW <= 0) return;
     strokesRef.current = page.strokes;
     shapesRef.current = page.shapes;
+    imagesRef.current = page.images;
     const hlCtx = highlightRef.current?.getContext('2d');
     const inkCtx = inkRef.current?.getContext('2d');
     const t = transformRef.current;
@@ -183,6 +201,28 @@ export function CanvasStage(props: CanvasStageProps) {
     engineRef.current?.invalidate();
     engineRef.current?.setAspect(page.aspect);
   }, [page, cssW, cssH]);
+
+  // image layer: between paper and highlight — repaints on page/image-cache
+  // changes; undecoded assets load async and bump imageVer to repaint
+  useEffect(() => {
+    if (cssW <= 0) return;
+    const canvas = imageRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+    sizeCanvas(canvas, cssW, cssH, dpr);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const t = transformRef.current;
+    for (const item of page.images) {
+      const hit = peekImageAsset(item.assetId);
+      if (hit) {
+        renderImage(ctx, item, hit.bitmap, t);
+      } else {
+        void loadImageAsset(item.assetId).then((loaded) => {
+          if (loaded) setImageVer((v) => v + 1);
+        });
+      }
+    }
+  }, [page.images, cssW, cssH, dpr, page.id, imageVer]);
 
   // create + attach the engine once
   useEffect(() => {
@@ -235,7 +275,15 @@ export function CanvasStage(props: CanvasStageProps) {
           const { tool: currentTool } = propsRef.current;
           if (currentTool === 'select') {
             const hit = findStrokeAt(strokesRef.current, xF, yF, 0.01, page.aspect);
-            propsRef.current.onSelect(hit?.id ?? null);
+            if (hit) {
+              propsRef.current.onSelect(hit.id);
+              propsRef.current.onSelectImage(null);
+              return;
+            }
+            // images sit below ink — only checked when no stroke was hit
+            const img = findImageAt(imagesRef.current, xF, yF, page.aspect);
+            propsRef.current.onSelectImage(img?.id ?? null);
+            propsRef.current.onSelect(null);
           }
         },
         onCancel: () => {},
@@ -244,6 +292,7 @@ export function CanvasStage(props: CanvasStageProps) {
     });
     engine.setStrokeProvider(() => strokesRef.current);
     engine.setShapeProvider(() => shapesRef.current);
+    engine.setImageProvider(() => imagesRef.current);
     engine.attach();
     engineRef.current = engine;
     return () => {
@@ -418,6 +467,8 @@ export function CanvasStage(props: CanvasStageProps) {
           }}
         >
           <canvas ref={paperRef} className="absolute inset-0" />
+          {/* placed images — own layer so eraser punches and ink repaints never touch them */}
+          <canvas ref={imageRef} className="pointer-events-none absolute inset-0" />
           <canvas ref={highlightRef} className="absolute inset-0" />
           <canvas ref={inkRef} className="absolute inset-0" />
           <canvas ref={liveRef} className="absolute inset-0" style={{ touchAction: 'none' }} />
@@ -486,6 +537,19 @@ export function CanvasStage(props: CanvasStageProps) {
               );
             })}
           </div>
+          {/* selected image chrome — box + corner handles (select tool only) */}
+          {tool === 'select' && selectedImage && cssW > 0 && (
+            <ImageOverlay
+              item={selectedImage}
+              cssW={cssW}
+              cssH={cssH}
+              rectRef={rectRef as RefObject<DOMRect | null>}
+              transformRef={transformRef as RefObject<{ cssW: number; cssH: number; dpr: number }>}
+              onEditStart={props.onImageEditStart}
+              onUpdateImage={props.onUpdateImage}
+              onDeleteImage={() => props.onDeleteImage(selectedImage.id)}
+            />
+          )}
           {/* ruler straightedge — body moves, knob rotates, end handles resize
               the length, the top grip resizes thickness (screen-clamped) */}
           {ruler && cssW > 0 && (

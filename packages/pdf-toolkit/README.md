@@ -111,10 +111,12 @@ Publishing is automated on push to main.
 note-taking ink engine behind pdfeditor.asia's notes app. This package is the
 PDF half; notes stay out by design.
 
-## Buy me a coffee
+## Buy me a coffee ☕
 
-If this package saved you time, consider buying me a coffee ($10) via
-**Binance Pay** — scan the QR with the Binance app:
+If this package has been helpful to you, please kindly consider supporting its
+development by buying me a coffee — it would truly mean a lot! You can send
+$10 via **Binance Pay** by scanning the QR code below with the Binance app.
+Thank you very much for your kind support! 🙏
 
 ![Binance Pay QR — scan with the Binance app to send $10](https://raw.githubusercontent.com/scmwinlinaung/pdf-editor/main/assets/binance-coffee-qr.jpg)
 

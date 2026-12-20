@@ -979,7 +979,7 @@ if (!process.env.SKIP_TTS_E2E) {
   const shapeCount = await page.evaluate(() => window.__notesDebug.shapes());
   check('notes shape: drag commits a line', shapeCount === 1, `${shapeCount}`);
   const inkHasShape = await page.evaluate(() => {
-    const ink = document.querySelectorAll('canvas')[2];
+    const ink = document.querySelectorAll('canvas')[3];
     const data = ink.getContext('2d').getImageData(0, 0, ink.width, ink.height).data;
     for (let i = 3; i < data.length; i += 4) if (data[i] > 0) return true;
     return false;
@@ -1089,6 +1089,119 @@ if (!process.env.SKIP_TTS_E2E) {
   const wMin = await bar.evaluate((el) => el.offsetWidth);
   check('notes ruler: length handle dragged to the center → 140px floor', Math.abs(wMin - 140) < 4, `${wMin}px`);
   await page.setViewportSize({ width: 1280, height: 720 }); // reset for later tests
+  await page.close();
+}
+
+// --- Test 22b3: notes — image insert, aspect-locked corner resize, move, delete, undo, eraser ---
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/notes/`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'New note' }).first().click();
+  await page.locator('canvas').first().waitFor({ timeout: 15000 });
+  await page.waitForTimeout(600);
+  const pageAspect = 1.4142; // A4 blank page
+
+  // insert via the Image tool's file chooser (square icon PNG → aspect 1)
+  await page.getByRole('button', { name: 'Image', exact: true }).click();
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser', { timeout: 5000 }),
+    page.getByRole('button', { name: 'Insert image' }).click(),
+  ]);
+  await chooser.setFiles('public/icons/icon-192.png');
+  await page.waitForFunction(() => (window.__notesDebug?.images?.() ?? []).length === 1, null, { timeout: 10000 });
+  const img0 = (await page.evaluate(() => window.__notesDebug.images()))[0];
+  check('notes image: file insert commits centered at half width', Math.abs(img0.wFrac - 0.5) < 0.01 && Math.abs(img0.aspect - 1) < 0.01, JSON.stringify(img0));
+
+  // pixels land on the image layer (canvas order: paper, image, highlight, ink, …)
+  const imgLayerHasPixels = await page.evaluate(() => {
+    const c = document.querySelectorAll('canvas')[1];
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 0) return true;
+    return false;
+  });
+  check('notes image: bitmap renders on the image layer', imgLayerHasPixels);
+
+  // The A4 page is far taller than the viewport and the insert centers the
+  // image mid-page — raw mouse coordinates don't auto-scroll like locator
+  // actions, so bring the image's center into the visible band before every
+  // pointer interaction, then re-measure the canvas box.
+  const bringImageCenterIntoView = async (im) => {
+    await page.evaluate(({ im, pageAspect }) => {
+      const sc = document.querySelector('div.overflow-auto');
+      const c = document.querySelector('canvas');
+      if (!sc || !c) return;
+      const cb = c.getBoundingClientRect();
+      const sb = sc.getBoundingClientRect();
+      const hFrac = (im.wFrac * im.aspect) / pageAspect;
+      const centerContentY = cb.top - sb.top + sc.scrollTop + (im.y + hFrac / 2) * cb.height;
+      sc.scrollTop = Math.max(0, centerContentY - sc.clientHeight * 0.35);
+    }, { im, pageAspect });
+    await page.waitForTimeout(300); // rect caches refresh on scroll
+    return canvasBox(page);
+  };
+  const tapImage = async (im, b) => {
+    const cx = b.x + (im.x + im.wFrac / 2) * b.width;
+    const cy = b.y + (im.y + (im.wFrac * im.aspect) / pageAspect / 2) * b.height;
+    await page.mouse.click(cx, cy);
+  };
+
+  // select tool → tap the image → overlay with corner handles
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
+  const box = await bringImageCenterIntoView(img0);
+  await tapImage(img0, box);
+  const sel = page.locator('div[aria-label="Selected image"]');
+  await sel.waitFor({ timeout: 5000 });
+  const selRatio = await sel.evaluate((el) => {
+    const b = el.getBoundingClientRect();
+    return b.height / b.width;
+  });
+  // on-screen h/w of the box equals the bitmap aspect (square icon → 1),
+  // independent of the page aspect
+  check('notes image: selection box keeps the photo aspect (h/w = aspect)', Math.abs(selRatio - img0.aspect) < 0.05, selRatio.toFixed(3));
+
+  // corner resize — drag the se handle out; width grows, aspect stays locked.
+  // Re-scroll after selection: the grown box must keep its se handle in view.
+  await bringImageCenterIntoView(img0);
+  const seHandle = page.locator('div[aria-label="Resize image se"]');
+  const hb = await seHandle.boundingBox();
+  await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(hb.x + 80, hb.y + 80, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  const img1 = (await page.evaluate(() => window.__notesDebug.images()))[0];
+  check('notes image: corner drag grows the image', img1.wFrac > img0.wFrac + 0.03, `${img0.wFrac.toFixed(3)} → ${img1.wFrac.toFixed(3)}`);
+  check('notes image: aspect stays locked while resizing', Math.abs(img1.aspect - 1) < 0.001, `${img1.aspect}`);
+
+  // move — drag the box body; x and y both change
+  const sb = await sel.boundingBox();
+  await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(sb.x + sb.width / 2 - 60, sb.y + sb.height / 2 - 40, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  const img2 = (await page.evaluate(() => window.__notesDebug.images()))[0];
+  check('notes image: body drag moves the image', img2.x < img1.x - 0.02 && img2.y < img1.y - 0.02, `x ${img1.x.toFixed(3)} → ${img2.x.toFixed(3)}, y ${img1.y.toFixed(3)} → ${img2.y.toFixed(3)}`);
+
+  // delete via the floating button
+  await page.getByRole('button', { name: 'Delete image' }).click();
+  await page.waitForTimeout(400);
+  const afterDel = await page.evaluate(() => window.__notesDebug.images());
+  check('notes image: overlay delete removes the image', afterDel.length === 0, JSON.stringify(afterDel));
+
+  // undo restores it
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(400);
+  const afterUndo = await page.evaluate(() => window.__notesDebug.images());
+  check('notes image: undo restores the deleted image', afterUndo.length === 1, JSON.stringify(afterUndo));
+
+  // eraser touching the image removes it whole (no strokes on the page yet)
+  await page.getByRole('button', { name: 'Eraser', exact: true }).click();
+  const eraseBox = await bringImageCenterIntoView(afterUndo[0]);
+  await tapImage(afterUndo[0], eraseBox);
+  await page.waitForTimeout(400);
+  const afterErase = await page.evaluate(() => window.__notesDebug.images());
+  check('notes image: eraser deletes the whole image', afterErase.length === 0, JSON.stringify(afterErase));
   await page.close();
 }
 
@@ -1406,7 +1519,7 @@ if (process.env.HANDWRITING_E2E) {
   await page.mouse.up();
   await page.waitForTimeout(400);
   const inkAt100 = await page.evaluate(() => {
-    const ink = document.querySelectorAll('canvas')[2];
+    const ink = document.querySelectorAll('canvas')[3];
     const data = ink.getContext('2d').getImageData(0, 0, ink.width, ink.height).data;
     for (let i = 3; i < data.length; i += 4) if (data[i] > 0) return true;
     return false;
@@ -1415,7 +1528,7 @@ if (process.env.HANDWRITING_E2E) {
   await page.getByRole('button', { name: 'Zoom in' }).click();
   await page.waitForTimeout(1000);
   const inkAt125 = await page.evaluate(() => {
-    const ink = document.querySelectorAll('canvas')[2];
+    const ink = document.querySelectorAll('canvas')[3];
     const data = ink.getContext('2d').getImageData(0, 0, ink.width, ink.height).data;
     for (let i = 3; i < data.length; i += 4) if (data[i] > 0) return true;
     return false;
@@ -1466,7 +1579,7 @@ if (process.env.HANDWRITING_E2E) {
 
   const inkCanvasData = () =>
     page.evaluate(() => {
-      const ink = document.querySelectorAll('canvas')[2];
+      const ink = document.querySelectorAll('canvas')[3];
       if (!ink) return { empty: true };
       const ctx = ink.getContext('2d');
       const data = ctx.getImageData(0, 0, ink.width, ink.height).data;

@@ -7,6 +7,7 @@ export * from './shapes';
 export * from './smoothing';
 export * from './predict';
 export * from './hitTest';
+export * from './image';
 export * from './erase';
 export * from './commit';
 export * from './ruler';

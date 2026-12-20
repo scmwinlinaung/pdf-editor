@@ -520,6 +520,16 @@ void main() {
               fill: '#00ff00',
             ),
           ],
+          images: const [
+            NoteImageItem(
+              id: 'im1',
+              assetId: 'a2',
+              x: 0.25,
+              y: 0.3,
+              wFrac: 0.4,
+              aspect: 0.75,
+            ),
+          ],
           underlay: const NoteUnderlay(assetId: 'a1', pageIndex: 3),
           ocr: const NoteOcr(text: 'hi', rev: 2, doneAt: 42),
           rev: 7,
@@ -554,8 +564,49 @@ void main() {
           ('t1', 0.8, 'hello', '#ffffff'));
       final sh = p.shapes.single;
       expect((sh.kind, sh.x1, sh.fill), (ShapeKind.ellipse, 0.5, '#00ff00'));
+      final im = p.images.single;
+      expect(
+        (im.id, im.assetId, im.x, im.y, im.wFrac, im.aspect),
+        ('im1', 'a2', 0.25, 0.3, 0.4, 0.75),
+      );
       expect((p.underlay!.assetId, p.underlay!.pageIndex), ('a1', 3));
       expect((p.ocr!.text, p.ocr!.rev, p.ocr!.doneAt), ('hi', 2, 42));
+    });
+
+    test('migratePage preserves web-created images and drops garbage rows', () {
+      final raw = <String, dynamic>{
+        'id': 'p1',
+        'notebookId': 'n1',
+        'aspect': 1.4142,
+        'strokes': <Object>[],
+        'texts': <Object>[],
+        'shapes': <Object>[],
+        'images': [
+          {
+            'id': 'im1',
+            'assetId': 'a2',
+            'x': 0.25,
+            'y': 0.3,
+            'wFrac': 0.4,
+            'aspect': 0.75,
+          },
+          {'id': 'bad', 'assetId': 'a3', 'x': 'nope', 'y': 0.1, 'wFrac': 0.4, 'aspect': 1.0},
+          {'id': 'bad2', 'assetId': 'a3', 'x': 0.1, 'y': 0.1, 'wFrac': 0.0001, 'aspect': 1.0},
+          {'id': 'bad3', 'assetId': 'a3', 'x': 0.1, 'y': 0.1, 'wFrac': 0.4, 'aspect': 999},
+          'garbage',
+        ],
+      };
+      final p = migratePage(raw);
+      expect(p, isNotNull);
+      expect(p!.images.length, 1);
+      expect(p.images.single.id, 'im1');
+      // old records without an images field migrate to an empty list
+      final old = migratePage(<String, dynamic>{
+        'id': 'p2',
+        'notebookId': 'n1',
+        'aspect': 1.4142,
+      });
+      expect(old!.images, isEmpty);
     });
 
     test('encodeNotebook → migrateNotebook round-trips', () {

@@ -65,6 +65,20 @@ export interface NoteShapeItem {
   fill?: string;
 }
 
+/** Raster image placed on a note page (photo/screenshot insert). */
+export interface NoteImageItem {
+  id: string;
+  /** assets-store row holding the bitmap blob (kind 'image') */
+  assetId: string;
+  /** top-left anchor, fractions */
+  x: number;
+  y: number;
+  /** width as a fraction of page width — height follows via aspect */
+  wFrac: number;
+  /** natural bitmap w/h — resize stays aspect-locked even before load */
+  aspect: number;
+}
+
 /** Imported PDF page backing this note page. */
 export interface NoteUnderlay {
   /** assets-store id of the imported PDF */
@@ -91,6 +105,7 @@ export interface NotePage {
   strokes: NoteStroke[];
   texts: NoteTextItem[];
   shapes: NoteShapeItem[];
+  images: NoteImageItem[];
   underlay?: NoteUnderlay;
   /** handwriting OCR cache, valid while ocr.rev === rev */
   ocr?: { text: string; rev: number; doneAt: number };
@@ -117,7 +132,7 @@ export interface NoteNotebook {
   audioIds: string[];
 }
 
-export type AssetKind = 'pdf' | 'audio' | 'thumb';
+export type AssetKind = 'pdf' | 'audio' | 'thumb' | 'image';
 
 export interface AssetRecord {
   id: string;
@@ -174,6 +189,7 @@ export function createPage(notebookId: string, order: number, aspect: number): N
     strokes: [],
     texts: [],
     shapes: [],
+    images: [],
     rev: 1,
     updatedAt: Date.now(),
   };
@@ -230,6 +246,7 @@ export function migratePage(raw: unknown): NotePage | null {
     : [];
   const texts = Array.isArray(r.texts) ? (r.texts as NoteTextItem[]) : [];
   const shapes = Array.isArray(r.shapes) ? (r.shapes as NoteShapeItem[]) : [];
+  const images = Array.isArray(r.images) ? r.images.map((i) => migrateImage(i)).filter((i): i is NoteImageItem => i !== null) : [];
   const rev = typeof r.rev === 'number' && r.rev >= 1 ? Math.floor(r.rev) : 1;
   const aspect = typeof r.aspect === 'number' && r.aspect > 0 ? r.aspect : PAPER_ASPECTS.a4;
   return {
@@ -240,6 +257,7 @@ export function migratePage(raw: unknown): NotePage | null {
     strokes,
     texts,
     shapes,
+    images,
     underlay: migrateUnderlay(r.underlay),
     ocr: migrateOcr(r.ocr),
     rev,
@@ -263,6 +281,16 @@ function migrateOcr(raw: unknown): NotePage['ocr'] {
   const r = raw as Record<string, unknown>;
   if (typeof r.text !== 'string' || typeof r.rev !== 'number') return undefined;
   return { text: r.text, rev: Math.floor(r.rev), doneAt: typeof r.doneAt === 'number' ? r.doneAt : Date.now() };
+}
+
+/** Validate a raw image record — drops garbage rows instead of trusting them. */
+function migrateImage(raw: unknown): NoteImageItem | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.id !== 'string' || typeof r.assetId !== 'string') return null;
+  if (!isFiniteIn(r.x) || !isFiniteIn(r.y) || !isFiniteIn(r.wFrac, 0.005, 2)) return null;
+  if (typeof r.aspect !== 'number' || !Number.isFinite(r.aspect) || r.aspect < 0.05 || r.aspect > 20) return null;
+  return { id: r.id, assetId: r.assetId, x: r.x, y: r.y, wFrac: r.wFrac, aspect: r.aspect };
 }
 
 function migrateStroke(raw: unknown): NoteStroke | null {

@@ -27,7 +27,7 @@ export interface InkStyle {
   widthFrac: number;
 }
 
-export type NoteTool = 'pen' | 'highlighter' | 'eraser' | 'select' | 'text' | 'shape';
+export type NoteTool = 'pen' | 'highlighter' | 'eraser' | 'select' | 'text' | 'shape' | 'image';
 
 /** Backing-store transform: fraction → canvas px. `fx(x) = x * cssW * dpr`. */
 export interface CanvasTransform {

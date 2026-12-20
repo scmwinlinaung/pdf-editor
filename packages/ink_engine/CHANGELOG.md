@@ -1,3 +1,12 @@
+## 0.2.0
+
+- Image elements in notes: `NoteImageItem` (id/assetId/x/y/wFrac/aspect,
+  geometry in page fractions, aspect-locked) on `NotePage.images`,
+  `AssetKind.image` in the assets store, and JSON codec round-trip parity
+  with the web engine — notebooks created on the web (images included)
+  load losslessly and old clients preserve unknown image rows on
+  re-save via `migratePage`.
+
 ## 0.1.9
 
 - README: added a "Buy me a coffee" section (Binance Pay QR). No code changes.

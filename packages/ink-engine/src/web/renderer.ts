@@ -3,7 +3,7 @@
 // same helpers. All geometry is page fractions → backing px via CanvasTransform.
 
 import type { InkStyle, CanvasTransform } from '../core/types';
-import type { NoteStroke, NoteShapeItem } from '../core/model';
+import type { NoteStroke, NoteShapeItem, NoteImageItem } from '../core/model';
 
 export const HIGHLIGHTER_ALPHA = 0.4;
 
@@ -143,7 +143,18 @@ export function renderShape(ctx: CanvasRenderingContext2D, shape: NoteShapeItem,
   ctx.restore();
 }
 
-/** Re-render every committed pen stroke + shape onto the ink layer. */
+/** Draw a placed image. `bitmap` is any CanvasImageSource with natural
+ * dimensions (ImageBitmap | HTMLImageElement). Height in backing px is
+ * width × stored aspect, so a photo never distorts, even mid-load. */
+export function renderImage(
+  ctx: CanvasRenderingContext2D,
+  item: NoteImageItem,
+  bitmap: CanvasImageSource,
+  t: CanvasTransform,
+): void {
+  const w = fx(item.wFrac, t);
+  ctx.drawImage(bitmap, fx(item.x, t), fy(item.y, t), w, w * item.aspect);
+}
 export function renderCommittedInk(
   ctx: CanvasRenderingContext2D,
   strokes: NoteStroke[],
