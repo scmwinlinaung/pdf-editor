@@ -10,7 +10,10 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  sembast: ^3.7.0 # io + web factories ship inside this one package
+  sembast: ^3.7.0 # no-sql store: core + io factory here, web factory in sembast_web
+  sembast_web: ^2.4.0 # IndexedDB factory (imported only by the web variant)
+  path_provider: ^2.1.0 # documents dir for the io store (imported by io variant)
+  path: ^1.9.0
   file_selector: ^1.0.0
   image: ^4.2.0
 

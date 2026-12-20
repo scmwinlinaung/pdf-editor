@@ -14,5 +14,7 @@ export 'src/flutter/engine.dart';
 export 'src/flutter/image_cache.dart';
 export 'src/flutter/ink_renderer.dart';
 export 'src/flutter/note_doc_controller.dart';
+export 'src/flutter/note_store_factory.dart';
+export 'src/flutter/note_store_sembast.dart';
 export 'src/flutter/painters.dart';
 export 'src/flutter/picture_cache.dart';
