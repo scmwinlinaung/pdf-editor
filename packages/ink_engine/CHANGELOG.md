@@ -1,3 +1,31 @@
+## 0.3.0
+
+- **Flutter editor, batteries included** — new `ink_engine_flutter.dart`
+  entry point exporting a full-screen `NoteEditorView` (pen, highlighter,
+  pixel eraser, select + delete, images, undo/redo, page rail, zoom,
+  autosave with lifecycle flush), the `InkEngineController` pointer state
+  machine (tap-vs-stroke, lazy stroke handoff for palm rejection, pen
+  takeover, iOS-style cancel partial-commit, prediction gating, ruler
+  straightening), layer painters with a committed-picture cache and
+  destination-out-style eraser punch, the `NoteDocController` document
+  owner, and `RulerOverlay` (drag/rotate/thickness/length with snap). All
+  six Flutter platforms; the page is responsive (fills the lane, 1200 css
+  px cap).
+- **Persistence**: `createPlatformNoteStore()` — Sembast over the app
+  documents directory (io) / IndexedDB (web); the pure core stays at
+  `package:ink_engine/ink_engine.dart`, unchanged and widget-free.
+- **Theming**: `InkEditorTheme` + `InkEditorThemeScope` — one accent (or
+  full palette) recolors the dock, handles, ruler knob, selection chrome,
+  and rail ring at runtime; wraps the core `InkTheme` ints.
+- **Images**: `prepareImageBytes` (25 MB reject, ≤2048 px stored verbatim,
+  oversized downsampled), `ImageCacheFlutter` LRU (32 assets,
+  inflight-deduped), injectable `pickImage` (defaults to `file_selector` on
+  all platforms).
+- **Breaking-ish**: `NoteTool` gains `image` — exhaustive switches over it
+  need a case (treat it as an action: open the picker, keep the tool). The
+  package now depends on Flutter; pure-Dart/server consumers can pin 0.2.x.
+- The old `example/example.dart` ruler snippet moved into this README.
+
 ## 0.2.0
 
 - Image elements in notes: `NoteImageItem` (id/assetId/x/y/wFrac/aspect,

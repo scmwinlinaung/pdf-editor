@@ -1,0 +1,78 @@
+name: ink_engine (Flutter)
+
+# The pub.dev package's editor surface is exercised on the three desktop
+# OSes — macOS (the only machine it's developed on) plus the runners this
+# repo can't reach locally (ubuntu, windows). The example app adds a web
+# build (canvas/renderer compile for the web target) and a windows build
+# (platform scaffolding + plugin registrant compile). Flutter is pinned to
+# the version the suites are verified against — an unpinned `channel:
+# stable` floats and lands new analyzer infos as red --fatal-infos.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'packages/ink_engine/**'
+      - '.github/workflows/ink_engine_flutter.yml'
+  pull_request:
+    paths:
+      - 'packages/ink_engine/**'
+      - '.github/workflows/ink_engine_flutter.yml'
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.47.6
+      - name: flutter pub get
+        working-directory: packages/ink_engine
+        run: flutter pub get
+      - name: flutter analyze
+        working-directory: packages/ink_engine
+        run: flutter analyze --fatal-infos
+      - name: flutter test (core + flutter layer + goldens)
+        working-directory: packages/ink_engine
+        run: flutter test
+      - name: example pub get + analyze + widget tests
+        working-directory: packages/ink_engine/example
+        run: |
+          flutter pub get
+          flutter analyze --fatal-infos
+          flutter test
+
+  web-build:
+    name: example web build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.47.6
+      - run: flutter pub get
+        working-directory: packages/ink_engine/example
+      - run: flutter build web
+        working-directory: packages/ink_engine/example
+
+  windows-build:
+    name: example windows build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.47.6
+      - run: flutter pub get
+        working-directory: packages/ink_engine/example
+      - run: flutter build windows --debug
+        working-directory: packages/ink_engine/example

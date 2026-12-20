@@ -180,40 +180,50 @@ class _ToolDockState extends State<ToolDock> {
     );
   }
 
-  /// the floating 'Delete stroke' pill, centered above the dock bar
+  /// the floating 'Delete stroke' pill, centered above the dock bar.
+  /// OverlayPortal lays its overlay child out with tight fullscreen
+  /// constraints, so the follower's child must be a Stack that loosens them
+  /// for the (non-positioned, bottom-centered) pill — a bare pill Container
+  /// would inflate to cover the whole overlay.
   Widget _pillOverlay(BuildContext context) {
     return CompositedTransformFollower(
       link: _link,
       targetAnchor: Alignment.topCenter,
       followerAnchor: Alignment.bottomCenter,
       offset: const Offset(0, -20),
-      child: GestureDetector(
-        onTap: widget.callbacks.onDeleteSelection,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          decoration: BoxDecoration(
-            color: const Color(0xFFDC2626),
-            borderRadius: BorderRadius.circular(999),
-            boxShadow: const [
-              BoxShadow(blurRadius: 10, color: Color(0x44000000)),
-            ],
-          ),
-          child: const Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.delete_outline, size: 16, color: Color(0xFFFFFFFF)),
-              SizedBox(width: 6),
-              Text(
-                'Delete stroke',
-                style: TextStyle(
-                  color: Color(0xFFFFFFFF),
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                ),
+      child: Stack(
+        alignment: Alignment.bottomCenter,
+        children: [
+          GestureDetector(
+            onTap: widget.callbacks.onDeleteSelection,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFDC2626),
+                borderRadius: BorderRadius.circular(999),
+                boxShadow: const [
+                  BoxShadow(blurRadius: 10, color: Color(0x44000000)),
+                ],
               ),
-            ],
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.delete_outline,
+                      size: 16, color: Color(0xFFFFFFFF)),
+                  SizedBox(width: 6),
+                  Text(
+                    'Delete stroke',
+                    style: TextStyle(
+                      color: Color(0xFFFFFFFF),
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
