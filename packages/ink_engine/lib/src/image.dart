@@ -27,7 +27,8 @@ double imageHFrac(NoteImageItem item, double pageAspect) =>
 /// Placement for a freshly inserted image: centered, [imageDefaultWFrac]
 /// wide, shrunk if needed to keep the height within [imageMaxHFrac] of the
 /// page. Pure — callers assign the real id and own persistence.
-NoteImageItem insertImageFrac(String assetId, double aspect, double pageAspect) {
+NoteImageItem insertImageFrac(
+    String assetId, double aspect, double pageAspect) {
   final wFrac = math.min(
       imageDefaultWFrac, (imageMaxHFrac * pageAspect) / math.max(aspect, 0.05));
   final hFrac = (wFrac * aspect) / pageAspect;

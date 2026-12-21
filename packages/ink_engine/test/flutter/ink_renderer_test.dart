@@ -120,8 +120,7 @@ void main() {
   });
 
   group('layer routing', () {
-    test('renderCommittedInk draws pen strokes + shapes, not highlighter',
-        () {
+    test('renderCommittedInk draws pen strokes + shapes, not highlighter', () {
       final pen = _stroke(color: '#111111');
       final hl = _stroke(kind: InkToolKind.highlighter, color: '#222222');
       final rect = const NoteShapeItem(
@@ -210,8 +209,7 @@ void main() {
         updatedAt: 0,
       );
       final picture = recordPageThumb(page, widthPx: 160);
-      final image =
-          await picture.toImage(160, (160 * 1.4142).ceil());
+      final image = await picture.toImage(160, (160 * 1.4142).ceil());
       expect(image.width, 160);
       image.dispose();
       picture.dispose();

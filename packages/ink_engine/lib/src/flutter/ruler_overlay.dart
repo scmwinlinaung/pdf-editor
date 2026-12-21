@@ -176,131 +176,135 @@ class _RulerOverlayState extends State<RulerOverlay> {
             width: lenPx,
             height: barH,
             child: Transform.rotate(
-        angle: _ruler.angle,
-        alignment: Alignment.center,
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            // body — white bar, drag = move
-            Positioned.fill(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onPanStart: (d) => _onStart(d, _DragKind.move),
-                onPanUpdate: _onUpdate,
-                onPanEnd: _onEnd,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: const ui.Color(0xF0FFFFFF), // rgba(255,255,255,.94)
-                    border: Border.all(color: const ui.Color(0xFFCBD5E1)),
-                    borderRadius: BorderRadius.circular(8),
-                    boxShadow: const [
-                      BoxShadow(
-                          blurRadius: 3,
-                          offset: Offset(0, 1),
-                          color: ui.Color(0x2E0F172A)),
-                      BoxShadow(
-                          blurRadius: 14,
-                          offset: Offset(0, 4),
-                          color: ui.Color(0x1F0F172A)),
-                    ],
-                  ),
-                  child: CustomPaint(
-                    painter: _RulerTicksPainter(ticks: ticks, k: k),
-                  ),
-                ),
-              ),
-            ),
-            // thickness grip — top-center tab, drag perpendicular to the bar
-            Positioned(
-              left: lenPx / 2 - 17,
-              top: -9,
-              child: _Grip(
-                kind: _DragKind.thick,
-                onStart: _onStart,
-                onUpdate: _onUpdate,
-                onEnd: _onEnd,
-                width: 34,
-                height: 16,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: const ui.Color(0xFFF8FAFC),
-                    border: Border.all(color: const ui.Color(0xFFCBD5E1)),
-                    borderRadius: BorderRadius.circular(4),
-                    boxShadow: const [
-                      BoxShadow(blurRadius: 2, color: ui.Color(0x330F172A)),
-                    ],
-                  ),
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      for (var i = 0; i < 2; i++)
-                        Container(
-                          width: 22,
-                          height: 1.5,
-                          decoration: BoxDecoration(
-                            color: const ui.Color(0xFF94A3B8),
-                            borderRadius: BorderRadius.circular(2),
-                          ),
+              angle: _ruler.angle,
+              alignment: Alignment.center,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  // body — white bar, drag = move
+                  Positioned.fill(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onPanStart: (d) => _onStart(d, _DragKind.move),
+                      onPanUpdate: _onUpdate,
+                      onPanEnd: _onEnd,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: const ui.Color(
+                              0xF0FFFFFF), // rgba(255,255,255,.94)
+                          border: Border.all(color: const ui.Color(0xFFCBD5E1)),
+                          borderRadius: BorderRadius.circular(8),
+                          boxShadow: const [
+                            BoxShadow(
+                                blurRadius: 3,
+                                offset: Offset(0, 1),
+                                color: ui.Color(0x2E0F172A)),
+                            BoxShadow(
+                                blurRadius: 14,
+                                offset: Offset(0, 4),
+                                color: ui.Color(0x1F0F172A)),
+                          ],
                         ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            // length handles — both ends, center stays fixed
-            for (final left in const [true, false])
-              Positioned(
-                left: left ? -11 : null,
-                right: left ? null : -11,
-                top: barH / 2 - 10,
-                child: _Grip(
-                  kind: _DragKind.len,
-                  onStart: _onStart,
-                  onUpdate: _onUpdate,
-                  onEnd: _onEnd,
-                  width: 20,
-                  height: 20,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: const ui.Color(0xFF475569),
-                      border: Border.all(
-                          color: const ui.Color(0xFFFFFFFF), width: 2),
-                      boxShadow: const [
-                        BoxShadow(blurRadius: 3, color: ui.Color(0x4D000000)),
-                      ],
+                        child: CustomPaint(
+                          painter: _RulerTicksPainter(ticks: ticks, k: k),
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              ),
-            // rotate knob — top-right corner
-            Positioned(
-              right: -10,
-              top: -10,
-              child: _Grip(
-                kind: _DragKind.rotate,
-                onStart: _onStart,
-                onUpdate: _onUpdate,
-                onEnd: _onEnd,
-                width: 24,
-                height: 24,
-                child: Container(
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: InkEditorThemeScope.of(context).accent,
-                    border: Border.all(
-                        color: const ui.Color(0xFFFFFFFF), width: 2),
-                    boxShadow: const [
-                      BoxShadow(blurRadius: 3, color: ui.Color(0x4D000000)),
-                    ],
+                  // thickness grip — top-center tab, drag perpendicular to the bar
+                  Positioned(
+                    left: lenPx / 2 - 17,
+                    top: -9,
+                    child: _Grip(
+                      kind: _DragKind.thick,
+                      onStart: _onStart,
+                      onUpdate: _onUpdate,
+                      onEnd: _onEnd,
+                      width: 34,
+                      height: 16,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: const ui.Color(0xFFF8FAFC),
+                          border: Border.all(color: const ui.Color(0xFFCBD5E1)),
+                          borderRadius: BorderRadius.circular(4),
+                          boxShadow: const [
+                            BoxShadow(
+                                blurRadius: 2, color: ui.Color(0x330F172A)),
+                          ],
+                        ),
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            for (var i = 0; i < 2; i++)
+                              Container(
+                                width: 22,
+                                height: 1.5,
+                                decoration: BoxDecoration(
+                                  color: const ui.Color(0xFF94A3B8),
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
-                ),
+                  // length handles — both ends, center stays fixed
+                  for (final left in const [true, false])
+                    Positioned(
+                      left: left ? -11 : null,
+                      right: left ? null : -11,
+                      top: barH / 2 - 10,
+                      child: _Grip(
+                        kind: _DragKind.len,
+                        onStart: _onStart,
+                        onUpdate: _onUpdate,
+                        onEnd: _onEnd,
+                        width: 20,
+                        height: 20,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: const ui.Color(0xFF475569),
+                            border: Border.all(
+                                color: const ui.Color(0xFFFFFFFF), width: 2),
+                            boxShadow: const [
+                              BoxShadow(
+                                  blurRadius: 3, color: ui.Color(0x4D000000)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  // rotate knob — top-right corner
+                  Positioned(
+                    right: -10,
+                    top: -10,
+                    child: _Grip(
+                      kind: _DragKind.rotate,
+                      onStart: _onStart,
+                      onUpdate: _onUpdate,
+                      onEnd: _onEnd,
+                      width: 24,
+                      height: 24,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: InkEditorThemeScope.of(context).accent,
+                          border: Border.all(
+                              color: const ui.Color(0xFFFFFFFF), width: 2),
+                          boxShadow: const [
+                            BoxShadow(
+                                blurRadius: 3, color: ui.Color(0x4D000000)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-            ],
-          ),
-        ),
           ),
         ],
       ),

@@ -147,8 +147,8 @@ class _ImageOverlayState extends State<ImageOverlay> {
                 child: GestureDetector(
                   onTap: widget.onDeleteImage,
                   child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 6),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                     decoration: BoxDecoration(
                       color: const Color(0xFFE11D48),
                       borderRadius: BorderRadius.circular(999),

@@ -75,13 +75,15 @@ Future<PreparedImage> prepareImageBytes(
   try {
     headerBuffer = await ui.ImmutableBuffer.fromUint8List(input);
   } catch (_) {
-    throw ImagePrepException('That image could not be read — try a JPG or PNG.');
+    throw ImagePrepException(
+        'That image could not be read — try a JPG or PNG.');
   }
   final ui.ImageDescriptor descriptor;
   try {
     descriptor = await ui.ImageDescriptor.encoded(headerBuffer);
   } catch (_) {
-    throw ImagePrepException('That image could not be read — try a JPG or PNG.');
+    throw ImagePrepException(
+        'That image could not be read — try a JPG or PNG.');
   } finally {
     headerBuffer.dispose();
   }
@@ -103,8 +105,7 @@ Future<PreparedImage> prepareImageBytes(
   final scale = maxDimPx / (srcW > srcH ? srcW : srcH);
   final w = srcW * scale < 1 ? 1 : (srcW * scale).round();
   final h = srcH * scale < 1 ? 1 : (srcH * scale).round();
-  final keepPng =
-      effectiveMime == 'image/png' || effectiveMime == 'image/webp';
+  final keepPng = effectiveMime == 'image/png' || effectiveMime == 'image/webp';
   final ui.Codec codec;
   try {
     codec = await ui.instantiateImageCodec(
@@ -113,7 +114,8 @@ Future<PreparedImage> prepareImageBytes(
       targetHeight: h,
     );
   } catch (_) {
-    throw ImagePrepException('That image could not be read — try a JPG or PNG.');
+    throw ImagePrepException(
+        'That image could not be read — try a JPG or PNG.');
   }
   final frame = await codec.getNextFrame();
   final img = frame.image;
@@ -121,7 +123,8 @@ Future<PreparedImage> prepareImageBytes(
   try {
     final data = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
     if (data == null) {
-      throw ImagePrepException('That image could not be read — try a JPG or PNG.');
+      throw ImagePrepException(
+          'That image could not be read — try a JPG or PNG.');
     }
     final rgba = data.buffer.asUint8List();
     // no isolates on the web — encode inline there
@@ -131,7 +134,8 @@ Future<PreparedImage> prepareImageBytes(
   } on ImagePrepException {
     rethrow;
   } catch (_) {
-    throw ImagePrepException('That image could not be read — try a JPG or PNG.');
+    throw ImagePrepException(
+        'That image could not be read — try a JPG or PNG.');
   } finally {
     img.dispose();
     codec.dispose();
@@ -166,8 +170,14 @@ String _sniffMime(Uint8List b) {
     return 'image/png';
   }
   if (b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF) return 'image/jpeg';
-  if (b[0] == 0x52 && b[1] == 0x49 && b[2] == 0x46 && b[3] == 0x46 &&
-      b[8] == 0x57 && b[9] == 0x45 && b[10] == 0x42 && b[11] == 0x50) {
+  if (b[0] == 0x52 &&
+      b[1] == 0x49 &&
+      b[2] == 0x46 &&
+      b[3] == 0x46 &&
+      b[8] == 0x57 &&
+      b[9] == 0x45 &&
+      b[10] == 0x42 &&
+      b[11] == 0x50) {
     return 'image/webp';
   }
   if (b[0] == 0x47 && b[1] == 0x49 && b[2] == 0x46) return 'image/gif';

@@ -140,9 +140,10 @@ void main() {
   testWidgets('ruler toggles, drags, and the knob follows the accent',
       (tester) async {
     const red = 0xFFDC2626;
-    final doc = await _pumpEditor(tester, theme: const InkEditorTheme(
-      core: InkTheme(accent: red),
-    ));
+    final doc = await _pumpEditor(tester,
+        theme: const InkEditorTheme(
+          core: InkTheme(accent: red),
+        ));
 
     expect(find.byType(RulerOverlay), findsNothing);
     await tester.tap(find.byTooltip('Ruler'));
@@ -157,8 +158,7 @@ void main() {
     // drag the bar body: xF moves by dx / cssW (bar center = xF·cssW, yF·cssH)
     final spec = tester.widget<RulerOverlay>(overlay);
     final pageTl = tester.getTopLeft(overlay);
-    final start =
-        pageTl + Offset(0.3 * spec.cssW, 0.35 * spec.cssH);
+    final start = pageTl + Offset(0.3 * spec.cssW, 0.35 * spec.cssH);
     final gesture = await tester.startGesture(start);
     await gesture.moveBy(const Offset(40, 0));
     await gesture.up();

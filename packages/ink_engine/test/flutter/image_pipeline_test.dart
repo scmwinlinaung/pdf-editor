@@ -80,25 +80,27 @@ void main() {
     expect(
       () => prepareImageBytes(big, mime: 'image/png'),
       throwsA(
-        isA<ImagePrepException>()
-            .having((e) => e.message, 'message', 'Image is too large (max 25 MB).'),
+        isA<ImagePrepException>().having(
+            (e) => e.message, 'message', 'Image is too large (max 25 MB).'),
       ),
     );
   });
 
   test('non-image mime rejects', () async {
     expect(
-      () => prepareImageBytes(Uint8List.fromList([1, 2, 3]), mime: 'application/pdf'),
+      () => prepareImageBytes(Uint8List.fromList([1, 2, 3]),
+          mime: 'application/pdf'),
       throwsA(
-        isA<ImagePrepException>()
-            .having((e) => e.message, 'message', 'Please choose an image file.'),
+        isA<ImagePrepException>().having(
+            (e) => e.message, 'message', 'Please choose an image file.'),
       ),
     );
   });
 
   test('undecodable bytes reject with the friendly message', () async {
     expect(
-      () => prepareImageBytes(Uint8List.fromList([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])),
+      () => prepareImageBytes(
+          Uint8List.fromList([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])),
       throwsA(
         isA<ImagePrepException>().having(
           (e) => e.message,

@@ -48,8 +48,7 @@ class ImageLayerPainter extends CustomPainter {
 
   @override
   void paint(ui.Canvas canvas, ui.Size size) {
-    final t = CanvasTransform(
-        cssW: size.width, cssH: size.height, dpr: 1);
+    final t = CanvasTransform(cssW: size.width, cssH: size.height, dpr: 1);
     for (final item in page.images) {
       final bitmap = cache.peek(item.assetId);
       if (bitmap == null) {
@@ -89,8 +88,7 @@ class CommittedLayerPainter extends CustomPainter {
   void paint(ui.Canvas canvas, ui.Size size) {
     punches.clearForRev(page.rev);
     final t = CanvasTransform(cssW: size.width, cssH: size.height, dpr: 1);
-    final key =
-        '${highlightLayer ? 'hl' : 'ink'}:${page.id}:${page.rev}:'
+    final key = '${highlightLayer ? 'hl' : 'ink'}:${page.id}:${page.rev}:'
         '${size.width}x${size.height}';
     var picture = cache.get(key);
     if (picture == null) {

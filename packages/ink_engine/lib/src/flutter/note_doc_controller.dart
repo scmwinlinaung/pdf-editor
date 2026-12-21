@@ -233,7 +233,8 @@ class NoteDocController extends ChangeNotifier {
         if (_pages[i].id != pageId) _pages[i],
     ];
     final renumbered = [
-      for (var i = 0; i < remaining.length; i++) _rebuild(remaining[i], order: i),
+      for (var i = 0; i < remaining.length; i++)
+        _rebuild(remaining[i], order: i),
     ];
     await _store.deletePage(pageId);
     _pages = renumbered;
@@ -242,9 +243,7 @@ class NoteDocController extends ChangeNotifier {
     // web parity: clamp to [0, len-1] where len-1 can be -1 → 0 on empty
     _pageIndex = math.max(0, math.min(_pageIndex, remaining.length - 1));
     _activeId = remaining.isNotEmpty
-        ? remaining[
-                math.max(0, math.min(_pageIndex, remaining.length - 1))]
-            .id
+        ? remaining[math.max(0, math.min(_pageIndex, remaining.length - 1))].id
         : null;
     _past.clear();
     _future.clear();

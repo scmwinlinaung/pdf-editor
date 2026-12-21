@@ -30,7 +30,8 @@ class SembastNoteStore implements NoteStore {
 
   /// Open (creating if needed) at [path] on [factory] — pass
   /// databaseFactoryIo / databaseFactoryWeb / databaseFactoryMemory.
-  static Future<SembastNoteStore> open(DatabaseFactory factory, String path) async =>
+  static Future<SembastNoteStore> open(
+          DatabaseFactory factory, String path) async =>
       SembastNoteStore(await factory.openDatabase(path));
 
   // -- notebooks ---------------------------------------------------------
@@ -200,9 +201,8 @@ class SembastNoteStore implements NoteStore {
         lastSyncedAt: raw['lastSyncedAt'] is num
             ? (raw['lastSyncedAt'] as num).toInt()
             : 0,
-        driveFileId: raw['driveFileId'] is String
-            ? raw['driveFileId'] as String
-            : null,
+        driveFileId:
+            raw['driveFileId'] is String ? raw['driveFileId'] as String : null,
         dirty: raw['dirty'] == true,
       );
     } catch (_) {
@@ -213,9 +213,7 @@ class SembastNoteStore implements NoteStore {
   /// insert or update a sync record
   Future<void> putSyncMeta(SyncMetaRecord rec) async {
     try {
-      await _syncMeta
-          .record(rec.notebookId)
-          .put(db, encodeSyncMeta(rec));
+      await _syncMeta.record(rec.notebookId).put(db, encodeSyncMeta(rec));
     } catch (_) {
       // ignore
     }
@@ -248,9 +246,8 @@ class SembastNoteStore implements NoteStore {
             ? raw['mime'] as String
             : 'application/octet-stream',
         blob: bytes,
-        createdAt: raw['createdAt'] is num
-            ? (raw['createdAt'] as num).toInt()
-            : 0,
+        createdAt:
+            raw['createdAt'] is num ? (raw['createdAt'] as num).toInt() : 0,
       );
     } catch (_) {
       return null;

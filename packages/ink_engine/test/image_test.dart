@@ -6,7 +6,10 @@ import 'package:ink_engine/ink_engine.dart';
 import 'package:test/test.dart';
 
 NoteImageItem _img(
-        {double x = 0.2, double y = 0.1, double w = 0.4, double aspect = 1.5}) =>
+        {double x = 0.2,
+        double y = 0.1,
+        double w = 0.4,
+        double aspect = 1.5}) =>
     NoteImageItem(
       id: 'img1',
       assetId: 'a1',
@@ -82,7 +85,8 @@ void main() {
       final anchorY = 0.2 + hFrac;
       expect(out.wFrac, closeTo(0.2, 1e-9)); // |0.4 - 0.6|
       expect(out.x, closeTo(anchorX - 0.2, 1e-9));
-      expect(out.y + imageHFrac(out, a4), closeTo(anchorY, 1e-9)); // bottom kept
+      expect(
+          out.y + imageHFrac(out, a4), closeTo(anchorY, 1e-9)); // bottom kept
     });
 
     test('clamps to the minimum width', () {
@@ -97,7 +101,8 @@ void main() {
       final out = resizeImageCornerFrac(item, ImageCorner.se, 0.95, 0.5, a4);
       final cap = 0.9 * (a4 / 3.0);
       expect(out.wFrac, closeTo(cap, 1e-9));
-      expect(out.y + imageHFrac(out, a4), closeTo(1.0, 1e-9)); // fills to bottom
+      expect(
+          out.y + imageHFrac(out, a4), closeTo(1.0, 1e-9)); // fills to bottom
     });
   });
 

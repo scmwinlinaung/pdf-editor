@@ -86,8 +86,7 @@ class _PageRailState extends State<PageRail> {
   }
 
   Future<void> _delete(NotePage page, int index) async {
-    final confirm =
-        widget.confirmDelete ?? _defaultConfirm;
+    final confirm = widget.confirmDelete ?? _defaultConfirm;
     if (await confirm(page, index)) widget.onDelete(page.id);
   }
 
@@ -195,8 +194,7 @@ class _PageRailState extends State<PageRail> {
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(4),
                     child: CustomPaint(
-                      painter:
-                          _ThumbPainter(_thumbFor(page), _thumbRecordPx),
+                      painter: _ThumbPainter(_thumbFor(page), _thumbRecordPx),
                     ),
                   ),
                 ),

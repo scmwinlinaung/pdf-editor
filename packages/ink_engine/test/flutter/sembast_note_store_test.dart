@@ -35,8 +35,7 @@ void main() {
       store.db.close();
     });
 
-    test('listNotebooks sorts newest-first and skips garbage rows',
-        () async {
+    test('listNotebooks sorts newest-first and skips garbage rows', () async {
       final store = await _fresh();
       final older = createNotebook('older');
       await store.putNotebook(older);
@@ -179,7 +178,8 @@ void main() {
       expect(await store.getSyncMeta(nb.id), isNull);
       // sibling untouched
       expect((await store.getNotebook(other.id))!.name, 'kept');
-      expect((await store.listPages(other.id)).map((p) => p.id), [otherPage.id]);
+      expect(
+          (await store.listPages(other.id)).map((p) => p.id), [otherPage.id]);
       store.db.close();
     });
 

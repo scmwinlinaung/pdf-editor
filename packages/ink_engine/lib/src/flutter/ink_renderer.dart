@@ -43,8 +43,8 @@ double widthPx(double widthFrac, CanvasTransform t) =>
     (widthFrac * t.cssW * t.dpr).clamp(1.0, double.infinity);
 
 ui.Paint _inkPaint(String color, InkToolKind kind) => ui.Paint()
-  ..color = colorFromHex(color)
-      .withAlpha(((kind == InkToolKind.highlighter ? highlighterAlpha : 1) * 255).round())
+  ..color = colorFromHex(color).withAlpha(
+      ((kind == InkToolKind.highlighter ? highlighterAlpha : 1) * 255).round())
   ..strokeCap = ui.StrokeCap.round
   ..strokeJoin = ui.StrokeJoin.round
   ..style = ui.PaintingStyle.stroke;
@@ -59,7 +59,8 @@ void drawQuadSegment(
   InkStyle style,
   CanvasTransform t,
 ) {
-  final paint = _inkPaint(style.color, style.kind)..strokeWidth = widthBackingPx;
+  final paint = _inkPaint(style.color, style.kind)
+    ..strokeWidth = widthBackingPx;
   final path = ui.Path()
     ..moveTo(fx(p0.x, t), fy(p0.y, t))
     ..quadraticBezierTo(fx(c.x, t), fy(c.y, t), fx(p1.x, t), fy(p1.y, t));
@@ -122,10 +123,10 @@ void renderStroke(ui.Canvas canvas, NoteStroke stroke, CanvasTransform t) {
     anchorY = endY;
   }
   // tail: last midpoint -> raw last point (where the pen actually lifted)
-  paint.strokeWidth = (stroke.widths != null &&
-          pts.length - 1 < stroke.widths!.length)
-      ? widthPx(stroke.widths![pts.length - 1], t)
-      : base;
+  paint.strokeWidth =
+      (stroke.widths != null && pts.length - 1 < stroke.widths!.length)
+          ? widthPx(stroke.widths![pts.length - 1], t)
+          : base;
   canvas.drawLine(
     ui.Offset(anchorX, anchorY),
     ui.Offset(fx(pts[pts.length - 1].x, t), fy(pts[pts.length - 1].y, t)),
@@ -223,8 +224,7 @@ void drawRuledLines(ui.Canvas canvas, double cssW, double cssH, double dpr) {
 /// Draw committed text boxes (thumbnail parity with the web pageRaster).
 /// The text tool's editing overlay lands later; this only paints stored
 /// [NoteTextItem]s.
-void drawTexts(
-    ui.Canvas canvas, List<NoteTextItem> texts, CanvasTransform t) {
+void drawTexts(ui.Canvas canvas, List<NoteTextItem> texts, CanvasTransform t) {
   for (final item in texts) {
     final fontSizePx = (item.fontSizeFrac * t.cssW).clamp(6.0, double.infinity);
     final painter = TextPainter(
@@ -237,7 +237,8 @@ void drawTexts(
         ),
       ),
       textDirection: ui.TextDirection.ltr,
-    )..layout(maxWidth: item.wFrac != null ? fx(item.wFrac!, t) : double.infinity);
+    )..layout(
+        maxWidth: item.wFrac != null ? fx(item.wFrac!, t) : double.infinity);
     painter.paint(canvas, ui.Offset(fx(item.x, t), fy(item.y, t)));
   }
 }

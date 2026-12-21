@@ -12,8 +12,8 @@ import 'package:test/test.dart';
 ui.Picture _picture() {
   final recorder = ui.PictureRecorder();
   final canvas = ui.Canvas(recorder);
-  canvas.drawRect(
-      const ui.Rect.fromLTRB(0, 0, 10, 10), ui.Paint()..color = const ui.Color(0xFF000000));
+  canvas.drawRect(const ui.Rect.fromLTRB(0, 0, 10, 10),
+      ui.Paint()..color = const ui.Color(0xFF000000));
   return recorder.endRecording();
 }
 

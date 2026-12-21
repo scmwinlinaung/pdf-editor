@@ -105,8 +105,7 @@ void main() {
       doc.dispose();
     });
 
-    test('rev advances exactly +1 per mutation (no fn double-bump)',
-        () async {
+    test('rev advances exactly +1 per mutation (no fn double-bump)', () async {
       final store = MemoryNoteStore();
       final (doc, _, page) = await _seeded(store);
       _addStroke(doc, page.id, 's1'); // withStrokes bumps +1, controller same
@@ -191,8 +190,7 @@ void main() {
       doc.dispose();
     });
 
-    test('duplicatePage inserts after, renumbers, fresh id + rev 1',
-        () async {
+    test('duplicatePage inserts after, renumbers, fresh id + rev 1', () async {
       final store = MemoryNoteStore();
       final (doc, nb, page) = await _seeded(store);
       await doc.addPage();
