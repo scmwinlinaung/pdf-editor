@@ -65,6 +65,14 @@ const ERASER_RADIUS_PX = 18;
 const CANCEL_COMMIT_TRAVEL_PX = 12;
 /** how long a buffered overlapping contact waits for the active stroke to end */
 const HANDOFF_TIMEOUT_MS = 400;
+/** desynchronized lowers pen latency on desktop Chromium (Safari ignores the
+ * hint). NOT enabled on Android: the low-latency compositor path composites
+ * solid black on several Android GPU drivers (PowerVR GE8320 — Galaxy Tab
+ * A7 Lite; also some Mali) — low- and high-end devices alike — and the
+ * failure is presentation-level (backing pixels are correct), so no runtime
+ * read-back probe can detect it; platform gating is the only reliable
+ * split. The prediction canvas compensates pen latency on Android. */
+const DESYNCHRONIZED = typeof navigator !== 'undefined' && !/android/i.test(navigator.userAgent);
 
 /** Diagnostics (inkdebug overlay): how strokes reached ink, and how
  * overlapped contacts were resolved. Static — survives engine re-creation. */
@@ -161,11 +169,10 @@ export class InkEngine {
   constructor(opts: InkEngineOpts) {
     this.opts = opts;
     this.canvas = opts.liveCanvas;
-    // desynchronized lowers latency on Chromium; Safari ignores the hint
-    this.ctx = this.canvas.getContext('2d', { desynchronized: true }) as CanvasRenderingContext2D;
+    this.ctx = this.canvas.getContext('2d', DESYNCHRONIZED ? { desynchronized: true } : undefined) as CanvasRenderingContext2D;
     this.predCanvas = opts.predCanvas ?? null;
     this.predCtx = this.predCanvas
-      ? (this.predCanvas.getContext('2d', { desynchronized: true }) as CanvasRenderingContext2D)
+      ? (this.predCanvas.getContext('2d', DESYNCHRONIZED ? { desynchronized: true } : undefined) as CanvasRenderingContext2D)
       : null;
     this.aspect = opts.pageAspect;
   }
