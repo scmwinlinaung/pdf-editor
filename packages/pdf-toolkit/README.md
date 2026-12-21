@@ -3,9 +3,9 @@
 **The client-side PDF engine behind [pdfeditor.asia](https://pdfeditor.asia) — now yours.**
 17 tool engines covering the full PDF workflow: organize (merge / split / rearrange /
 rotate), optimize (compress), edit (annotate, redact, page numbers, watermark), secure
-(protect / unlock), convert (PDF ⇄ images, PDF → Word / Excel, PDF ⇄ speech, OCR), and
-the shared pdf-lib/pdf.js plumbing underneath. Every byte stays on the user's device —
-no uploads, no server, no CDN.
+(protect / unlock), convert (PDF ⇄ images, PDF → Word / Excel, PDF ⇄ speech, OCR), plus
+post-quantum whole-file encryption (`.pqc`) and the shared pdf-lib/pdf.js plumbing
+underneath. Every byte stays on the user's device — no uploads, no server, no CDN.
 
 Same engines, same code paths, same tests as the website: this package is extracted
 verbatim from pdfeditor.asia's `src/lib`, and the site imports it as a workspace
@@ -61,6 +61,72 @@ const outputs = await mergePdfs({
 | `annotatePdf` | ✅ (text/ink/rect/stamp) | true-redaction flattening + image decode need a browser |
 | `scanForSensitive` | ✅ | pure regex/Luhn scanner |
 | `pdfToSpeech`, `speechToPdf` | ✅ (text/chunking) | wasm models load via the `speech` entry in a browser |
+| `encryptPqc`, `decryptPqc`, `inspectEnvelope` | ✅ | `crypto` entry — pure WebCrypto; encrypts any bytes, not just PDFs |
+
+## Post-quantum encryption (`.pqc`)
+
+The `crypto` entry wraps a whole file (typically a PDF, but any bytes work) in a
+**quantum-safe `.pqc` container**: a fresh AES-256-GCM key encrypts every byte,
+and that file key is wrapped for each recipient — a **password**
+(PBKDF2-HMAC-SHA256, 600 000 iterations by default) and/or an **X-Wing** hybrid
+quantum key (**ML-KEM-768 + X25519**, from `@winlinaung/post-quantum`). Up to 8
+recipients per file; wrong credentials are retriable in place; decryption
+restores the exact original bytes under the original filename.
+
+```ts
+import {
+  encryptPqc,
+  decryptPqc,
+  inspectEnvelope,
+  generateXwingKeypair,
+} from '@winlinaung/pdf-toolkit/crypto';
+
+// 1. Encrypt with a password, quantum key(s), or both at once.
+const sealed = await encryptPqc({
+  files: [file],                                   // output is `<name>.pqc`
+  options: { password: 'correct horse', keySeeds: [secretKey] },
+  report: (p) => console.log(`${p.percent}% ${p.label ?? ''}`),
+  signal: new AbortController().signal,
+});
+// → [{ name: 'report.pqc', blob }]
+
+// 2. See what can open a .pqc file — header-only, no keys involved.
+const info = inspectEnvelope(new Uint8Array(await sealed[0].blob.arrayBuffer()));
+// → { version: 1, name: 'report.pdf',
+//     recipients: [{ type: 'password' }, { type: 'xwing', keyFpHex: 'a033ffdf8b0f288d' }] }
+
+// 3. Decrypt — pass a password, X-Wing secret keys, or both; the first
+//    credential that matches a recipient wins. The key is tried first when
+//    its fingerprint matches a recipient record.
+const opened = await decryptPqc({
+  files: [pqcFile],
+  options: { password: 'correct horse', keys: [secretKey] },
+  report: (p) => updateProgress(p),
+  signal: new AbortController().signal,
+});
+// → [{ name: 'report.pdf', blob }]   — byte-for-byte the original file
+
+// 4. Keys are 32-byte X-Wing secret seeds; keep them safe, share nothing.
+const { secretKey, publicKey } = generateXwingKeypair();
+```
+
+Key facts (useful for your UI copy):
+
+- **Nothing leaves the device.** Password derivation, key wrapping, and bulk
+  encryption all run locally through WebCrypto — this entry has no server
+  round-trip.
+- **No recovery backdoor.** Lose every password and key and the file stays
+  encrypted. For redundancy, encrypt to a password *and* your own key in one
+  file (both unlock methods live in the envelope).
+- **`.pqc` is not a PDF on purpose.** No PDF reader can quietly decrypt it —
+  only this entry, the Dart twin below, or
+  [pdfeditor.asia/post-quantum-encryption](https://pdfeditor.asia/post-quantum-encryption/)
+  can open it.
+- **Interoperable by construction.** The `PQC1` container is implemented
+  byte-identically in the Dart twin
+  [`pdf_toolkit`](https://pub.dev/packages/pdf_toolkit) — a file encrypted here
+  decrypts there, and vice versa.
+- Requires Node ≥ 20.19 (global WebCrypto) or any modern browser.
 
 ## Self-hosted assets
 
@@ -97,6 +163,9 @@ configureToolkitAssets({
 | `PdfEncryptedError` | Document is encrypted and no password was supplied |
 | `PdfPasswordError` | Supplied password did not unlock the document |
 | `ToolSuggestError` | Input would be better served by another tool (`suggestSlug`) |
+| `PqcUnlockError` | `.pqc` file: supplied password / keys did not unlock it — retriable |
+| `PqcDataError` | `.pqc` file: key unwrapped but the body failed AES-GCM verification — corrupted, not retriable |
+| `EnvelopeFormatError` | `.pqc` bytes are malformed or the envelope version is unsupported |
 
 ## Development
 

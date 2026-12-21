@@ -23,11 +23,11 @@ export async function aesGcmSeal(
   aad?: Uint8Array,
 ): Promise<Uint8Array> {
   const key = await importAesKey(keyBytes, ['encrypt']);
-  const ct = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv: buf(nonce), additionalData: aad ? buf(aad) : undefined, tagLength: TAG_LEN * 8 },
-    key,
-    buf(plaintext),
-  );
+  // Chrome rejects `additionalData: undefined` outright (Node treats it as
+  // absent) — the member must be omitted, not set to undefined.
+  const params: AesGcmParams = { name: 'AES-GCM', iv: buf(nonce), tagLength: TAG_LEN * 8 };
+  if (aad) params.additionalData = buf(aad);
+  const ct = await crypto.subtle.encrypt(params, key, buf(plaintext));
   return new Uint8Array(ct);
 }
 
@@ -39,14 +39,10 @@ export async function aesGcmOpen(
   aad?: Uint8Array,
 ): Promise<Uint8Array> {
   const key = await importAesKey(keyBytes, ['decrypt']);
+  const params: AesGcmParams = { name: 'AES-GCM', iv: buf(nonce), tagLength: TAG_LEN * 8 };
+  if (aad) params.additionalData = buf(aad);
   try {
-    return new Uint8Array(
-      await crypto.subtle.decrypt(
-        { name: 'AES-GCM', iv: buf(nonce), additionalData: aad ? buf(aad) : undefined, tagLength: TAG_LEN * 8 },
-        key,
-        buf(ciphertextAndTag),
-      ),
-    );
+    return new Uint8Array(await crypto.subtle.decrypt(params, key, buf(ciphertextAndTag)));
   } catch {
     throw new WrapError();
   }

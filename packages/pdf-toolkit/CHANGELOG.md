@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.8 — browser fix for AES-GCM `additionalData`
+
+- **Browsers only:** Chromium rejects
+  `crypto.subtle.encrypt({ ..., additionalData: undefined })` outright
+  ("AeadParams: additionalData: Not a BufferSource") — an explicitly-`undefined`
+  dictionary member is validated, not treated as absent. The wrap layer passed
+  `additionalData` unconditionally, so **every GCM call without AAD (all key
+  wraps) threw in Chrome, Edge, and Safari while Node kept working** — which
+  is why the Node smoke suite stayed green while the browser failed. The
+  member is now omitted entirely when there is no AAD. No format change: 0.1.6
+  / 0.1.7 envelopes are unaffected.
+
 ## 0.1.6 — post-quantum encryption (`/crypto` subpath)
 
 - New **`@winlinaung/pdf-toolkit/crypto`** entry point: a versioned `.pqc`
