@@ -1,9 +1,9 @@
 name: pdf_toolkit
 description: >-
-  Pure-Dart PDF toolkit: merge, split, organize (reorder/rotate), JPEG-to-PDF,
-  page numbers, text watermarks, rubber stamps, and post-quantum (.pqc)
-  whole-file encryption with ML-KEM-768 + X25519 keys.
-version: 0.3.0
+  Pure-Dart PDF toolkit: merge, split, organize, JPEG-to-PDF, page numbers,
+  watermarks, stamps, and post-quantum (.pqc) whole-file encryption
+  (ML-KEM-768 + X25519).
+version: 0.3.1
 repository: https://github.com/scmwinlinaung/pdf-editor/tree/main/packages/pdf_toolkit
 
 environment:

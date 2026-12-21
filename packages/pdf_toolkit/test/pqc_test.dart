@@ -36,9 +36,9 @@ int indexOfBytes(List<int> b, List<int> pattern) {
 }
 
 void main() {
-  final golden =
-      jsonDecode(File('test/fixtures/pqc-envelope-golden-v1.json').readAsStringSync())
-          as Map<String, dynamic>;
+  final golden = jsonDecode(
+          File('test/fixtures/pqc-envelope-golden-v1.json').readAsStringSync())
+      as Map<String, dynamic>;
   final plaintext = hx(golden['plaintextHex'] as String);
   final envelope = hx(golden['envelopeHex'] as String);
   final password = golden['password'] as String;
@@ -72,8 +72,7 @@ void main() {
     test('unknown recipient type rejected', () {
       final bad = Uint8List.fromList(envelope);
       bad[6] = 9; // first recipient's type byte
-      expect(
-          () => inspectEnvelope(bad), throwsA(isA<PqcEnvelopeException>()));
+      expect(() => inspectEnvelope(bad), throwsA(isA<PqcEnvelopeException>()));
     });
 
     test('metadata not valid JSON rejected', () {
@@ -83,8 +82,7 @@ void main() {
       expect(metaAt, greaterThan(0));
       final bad = Uint8List.fromList(envelope);
       bad[metaAt + 8] = 0x78; // opening quote of the value → 'x'
-      expect(
-          () => inspectEnvelope(bad), throwsA(isA<PqcEnvelopeException>()));
+      expect(() => inspectEnvelope(bad), throwsA(isA<PqcEnvelopeException>()));
     });
   });
 
@@ -114,8 +112,8 @@ void main() {
     });
 
     test('decrypt with the password restores exact bytes + name', () async {
-      final out =
-          await decryptPqc(envelope, password: password, fileName: 'golden.pqc');
+      final out = await decryptPqc(envelope,
+          password: password, fileName: 'golden.pqc');
       expect(out.name, 'golden.pdf');
       expect(out.bytes, plaintext);
     });
@@ -132,7 +130,8 @@ void main() {
     test('wrong password → retriable PqcEnvelopeException (not data)',
         () async {
       await expectLater(
-        decryptPqc(envelope, password: 'definitely-wrong', fileName: 'golden.pqc'),
+        decryptPqc(envelope,
+            password: 'definitely-wrong', fileName: 'golden.pqc'),
         throwsA(allOf(
           isA<PqcEnvelopeException>(),
           isNot(isA<PqcDataException>()),
@@ -196,7 +195,8 @@ void main() {
 
     test('plain PDF input hints at unlockPdf', () async {
       await expectLater(
-        decryptPqc(fx('classic-3p.pdf'), password: 'x', fileName: 'classic-3p.pdf'),
+        decryptPqc(fx('classic-3p.pdf'),
+            password: 'x', fileName: 'classic-3p.pdf'),
         throwsA(isA<PqcEnvelopeException>()
             .having((e) => e.message, 'message', contains('unlockPdf'))),
       );

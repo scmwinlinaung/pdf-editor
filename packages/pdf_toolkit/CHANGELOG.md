@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1
+
+- pub.dev packaging polish, no code changes: description trimmed to the
+  180-character limit, pubspec `topics` trimmed to five
+  (pdf, documents, merge, post-quantum, encryption), sources `dart format`-clean.
+
 ## 0.3.0
 
 - **Post-quantum whole-file encryption** — the first async operations in this

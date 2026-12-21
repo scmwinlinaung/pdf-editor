@@ -11,7 +11,8 @@ import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 // both packages export an `Hmac` — this file only ever means AES-PBKDF2's
-import 'package:post_quantum_cryptography/post_quantum_cryptography.dart' hide Hmac;
+import 'package:post_quantum_cryptography/post_quantum_cryptography.dart'
+    hide Hmac;
 
 import 'envelope.dart';
 import 'errors.dart';
@@ -67,17 +68,21 @@ Uint8List xwingFingerprint(Uint8List publicKey) =>
 Uint8List xwingPublicKeyFromSeed(Uint8List secretKey) =>
     mlKem768X25519.keygen(secretKey).publicKey;
 
-Future<Uint8List> _deriveKekPassword(String password, Uint8List salt, int iterations) async {
-  final pbkdf2 = Pbkdf2(macAlgorithm: Hmac.sha256(), iterations: iterations, bits: 256);
-  final sk = await pbkdf2.deriveKeyFromPassword(password: password, nonce: salt);
+Future<Uint8List> _deriveKekPassword(
+    String password, Uint8List salt, int iterations) async {
+  final pbkdf2 =
+      Pbkdf2(macAlgorithm: Hmac.sha256(), iterations: iterations, bits: 256);
+  final sk =
+      await pbkdf2.deriveKeyFromPassword(password: password, nonce: salt);
   return Uint8List.fromList(await sk.extractBytes());
 }
 
-Uint8List _deriveKekXwing(Uint8List sharedSecret) =>
-    shake256([Uint8List.fromList(utf8.encode(XWING_KEK_LABEL)), sharedSecret], 32);
+Uint8List _deriveKekXwing(Uint8List sharedSecret) => shake256(
+    [Uint8List.fromList(utf8.encode(XWING_KEK_LABEL)), sharedSecret], 32);
 
 /// AES-256-GCM seal with empty AAD → ct || tag (the wrap format).
-Future<Uint8List> _seal(Uint8List key, Uint8List nonce, Uint8List clearText, [List<int> aad = const []]) async {
+Future<Uint8List> _seal(Uint8List key, Uint8List nonce, Uint8List clearText,
+    [List<int> aad = const []]) async {
   final box = await _aesGcm.encrypt(
     clearText,
     secretKey: SecretKey(key),
@@ -92,7 +97,8 @@ Future<Uint8List> _seal(Uint8List key, Uint8List nonce, Uint8List clearText, [Li
 
 /// AES-256-GCM open; null on authentication failure (wrong key or
 /// tampered bytes).
-Future<Uint8List?> _open(Uint8List key, Uint8List nonce, Uint8List sealed, [List<int> aad = const []]) async {
+Future<Uint8List?> _open(Uint8List key, Uint8List nonce, Uint8List sealed,
+    [List<int> aad = const []]) async {
   try {
     final body = Uint8List.sublistView(sealed, 0, sealed.length - TAG_LEN);
     final tag = Uint8List.sublistView(sealed, sealed.length - TAG_LEN);
@@ -125,7 +131,8 @@ Future<({String name, Uint8List bytes})> encryptPqc(
   }
   final plain = input is Uint8List ? input : Uint8List.fromList(input);
   if (isEnvelope(plain)) {
-    throw ArgumentError('This file is already quantum-encrypted. Decrypt it first.');
+    throw ArgumentError(
+        'This file is already quantum-encrypted. Decrypt it first.');
   }
 
   final nameBytes = utf8.encode(fileName);
@@ -137,7 +144,9 @@ Future<({String name, Uint8List bytes})> encryptPqc(
   final cek = rnd.cek ?? randomBytes(CEK_LEN);
   if (cek.length != CEK_LEN) throw ArgumentError('CEK must be 32 bytes');
   final contentNonce = rnd.contentNonce ?? randomBytes(NONCE_LEN);
-  if (contentNonce.length != NONCE_LEN) throw ArgumentError('Content nonce must be 12 bytes');
+  if (contentNonce.length != NONCE_LEN) {
+    throw ArgumentError('Content nonce must be 12 bytes');
+  }
 
   // All password records share one salt (mirrors the TS twin: the KDF
   // params are per-record, but a single salt dedupes derivation work and
@@ -155,8 +164,11 @@ Future<({String name, Uint8List bytes})> encryptPqc(
         final wrapNonce = pwWrapIdx < rnd.passwordWrapNonce.length
             ? rnd.passwordWrapNonce[pwWrapIdx++]
             : randomBytes(NONCE_LEN);
-        if (wrapNonce.length != NONCE_LEN) throw ArgumentError('Wrap nonce must be 12 bytes');
-        final kek = await _deriveKekPassword(rec.password, pwSalt, rec.iterations ?? iterations);
+        if (wrapNonce.length != NONCE_LEN) {
+          throw ArgumentError('Wrap nonce must be 12 bytes');
+        }
+        final kek = await _deriveKekPassword(
+            rec.password, pwSalt, rec.iterations ?? iterations);
         final wrapped = await _seal(kek, wrapNonce, cek);
         final b = BytesBuilder();
         b.addByte(RECIPIENT_PASSWORD);
@@ -169,18 +181,25 @@ Future<({String name, Uint8List bytes})> encryptPqc(
         b.add(wrapped);
         records.add(b.takeBytes());
       case RecipientXwing():
-        final pk = rec.secretKey.length == 1216 ? rec.secretKey : xwingPublicKeyFromSeed(rec.secretKey);
+        final pk = rec.secretKey.length == 1216
+            ? rec.secretKey
+            : xwingPublicKeyFromSeed(rec.secretKey);
         if (pk.length != 1216) {
-          throw ArgumentError('X-Wing secret key must be 32 bytes (or pass a 1216-byte public key)');
+          throw ArgumentError(
+              'X-Wing secret key must be 32 bytes (or pass a 1216-byte public key)');
         }
-        final encRand = xwEncIdx < rnd.xwingEncapRandomness.length ? rnd.xwingEncapRandomness[xwEncIdx++] : null;
+        final encRand = xwEncIdx < rnd.xwingEncapRandomness.length
+            ? rnd.xwingEncapRandomness[xwEncIdx++]
+            : null;
         final enc = encRand != null
             ? mlKem768X25519.encapsulate(pk, encRand)
             : mlKem768X25519.encapsulate(pk);
         final wrapNonce = xwWrapIdx < rnd.xwingWrapNonce.length
             ? rnd.xwingWrapNonce[xwWrapIdx++]
             : randomBytes(NONCE_LEN);
-        if (wrapNonce.length != NONCE_LEN) throw ArgumentError('Wrap nonce must be 12 bytes');
+        if (wrapNonce.length != NONCE_LEN) {
+          throw ArgumentError('Wrap nonce must be 12 bytes');
+        }
         final kek = _deriveKekXwing(enc.sharedSecret);
         final wrapped = await _seal(kek, wrapNonce, cek);
         final b = BytesBuilder();
@@ -195,7 +214,8 @@ Future<({String name, Uint8List bytes})> encryptPqc(
   }
 
   // header | records | metaLen | meta | contentNonce | body
-  final metaJson = Uint8List.fromList(utf8.encode('{"name":"${_escapeName(fileName)}"}'));
+  final metaJson =
+      Uint8List.fromList(utf8.encode('{"name":"${_escapeName(fileName)}"}'));
   if (metaJson.length > MAX_META_LEN) throw ArgumentError('Metadata too large');
   final head = BytesBuilder();
   head.add(utf8.encode(ENVELOPE_MAGIC));
@@ -211,7 +231,8 @@ Future<({String name, Uint8List bytes})> encryptPqc(
   out.add(aad);
   out.add(ciphertext);
 
-  final base = fileName.replaceFirst(RegExp(r'\.(pdf|pqc)$', caseSensitive: false), '');
+  final base =
+      fileName.replaceFirst(RegExp(r'\.(pdf|pqc)$', caseSensitive: false), '');
   return (name: '$base.pqc', bytes: out.toBytes());
 }
 
@@ -226,12 +247,17 @@ Future<({String name, Uint8List bytes})> decryptPqc(
 }) async {
   final bytes = input is Uint8List ? input : Uint8List.fromList(input);
   if (!isEnvelope(bytes)) {
-    if (bytes.length >= 4 && bytes[0] == 0x25 && bytes[1] == 0x50 && bytes[2] == 0x44 && bytes[3] == 0x46) {
+    if (bytes.length >= 4 &&
+        bytes[0] == 0x25 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x44 &&
+        bytes[3] == 0x46) {
       throw const PqcEnvelopeException(
         'This is a plain PDF. Use unlockPdf() for standard password-protected PDFs.',
       );
     }
-    throw const PqcEnvelopeException('This file is not a quantum-encrypted (.pqc) container.');
+    throw const PqcEnvelopeException(
+        'This file is not a quantum-encrypted (.pqc) container.');
   }
   final env = parseEnvelope(bytes);
 
@@ -242,9 +268,12 @@ Future<({String name, Uint8List bytes})> decryptPqc(
     if (rec is! ParsedXwingRecipient) continue;
     final recFp = bytesToHex(rec.keyFp);
     for (final sk in secretKeys) {
-      if (bytesToHex(xwingFingerprint(xwingPublicKeyFromSeed(sk))) != recFp) continue;
+      if (bytesToHex(xwingFingerprint(xwingPublicKeyFromSeed(sk))) != recFp) {
+        continue;
+      }
       try {
-        final ss = mlKem768X25519.decapsulate(rec.kemCt, sk); // throws on low-order points
+        final ss = mlKem768X25519.decapsulate(
+            rec.kemCt, sk); // throws on low-order points
         cek = await _open(_deriveKekXwing(ss), rec.wrapNonce, rec.wrappedCek);
       } catch (_) {
         cek = null; // bad point / malformed record — try the next candidate
@@ -271,16 +300,21 @@ Future<({String name, Uint8List bytes})> decryptPqc(
     );
   }
 
-  final plainBytes = await _open(cek, env.contentNonce, env.ciphertext, env.aad);
+  final plainBytes =
+      await _open(cek, env.contentNonce, env.ciphertext, env.aad);
   if (plainBytes == null) {
     throw const PqcDataException(
       'The encrypted contents failed verification — this .pqc file is corrupted.',
     );
   }
-  return (name: _safeName(env.name) ?? '${_stripExt(fileName)}-decrypted.pdf', bytes: plainBytes);
+  return (
+    name: _safeName(env.name) ?? '${_stripExt(fileName)}-decrypted.pdf',
+    bytes: plainBytes
+  );
 }
 
-String _stripExt(String name) => name.replaceFirst(RegExp(r'\.pqc$', caseSensitive: false), '');
+String _stripExt(String name) =>
+    name.replaceFirst(RegExp(r'\.pqc$', caseSensitive: false), '');
 
 String? _safeName(String name) {
   if (name.isEmpty || name.length > 255) return null;

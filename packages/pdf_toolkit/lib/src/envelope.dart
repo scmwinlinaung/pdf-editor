@@ -131,13 +131,19 @@ Never _fail(String m) => throw PqcEnvelopeException(m);
 /// truncation anywhere throws [PqcEnvelopeException].
 ParsedEnvelope parseEnvelope(List<int> input) {
   final bytes = input is Uint8List ? input : Uint8List.fromList(input);
-  if (bytes.length < 4 + 1 + 1) _fail('File is too short to be an encrypted container');
+  if (bytes.length < 4 + 1 + 1) {
+    _fail('File is too short to be an encrypted container');
+  }
   if (!_asciiEquals(bytes.sublist(0, 4), ENVELOPE_MAGIC)) {
     _fail('Not a quantum-encrypted container');
   }
-  if (bytes[4] != ENVELOPE_VERSION) _fail('Unsupported envelope version ${bytes[4]}');
+  if (bytes[4] != ENVELOPE_VERSION) {
+    _fail('Unsupported envelope version ${bytes[4]}');
+  }
   final count = bytes[5];
-  if (count < 1 || count > MAX_RECIPIENTS) _fail('Invalid recipient count $count');
+  if (count < 1 || count > MAX_RECIPIENTS) {
+    _fail('Invalid recipient count $count');
+  }
 
   final r = _Reader(bytes, o: 6);
   final recipients = <ParsedRecipient>[];
