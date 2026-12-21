@@ -99,14 +99,29 @@ export function renderStroke(
     ctx.globalAlpha = 1;
     return;
   }
+  // Quadratic midpoint chain — the same geometry the live stroke painted
+  // (engine.applyMove), so pen-up swaps canvases without changing the curve.
+  // Straight chords here made committed ink read rougher/faded next to wet.
+  let anchorX = fx(pts[0].x, t);
+  let anchorY = fy(pts[0].y, t);
   for (let i = 1; i < pts.length; i++) {
     // widths[] are fractions of page width — convert to backing px
     ctx.lineWidth = stroke.widths?.[i] != null ? widthPx(stroke.widths[i], t) : base;
+    const endX = fx((pts[i - 1].x + pts[i].x) / 2, t);
+    const endY = fy((pts[i - 1].y + pts[i].y) / 2, t);
     ctx.beginPath();
-    ctx.moveTo(fx(pts[i - 1].x, t), fy(pts[i - 1].y, t));
-    ctx.lineTo(fx(pts[i].x, t), fy(pts[i].y, t));
+    ctx.moveTo(anchorX, anchorY);
+    ctx.quadraticCurveTo(fx(pts[i - 1].x, t), fy(pts[i - 1].y, t), endX, endY);
     ctx.stroke();
+    anchorX = endX;
+    anchorY = endY;
   }
+  // tail: last midpoint → raw last point (where the pen actually lifted)
+  ctx.lineWidth = stroke.widths?.[pts.length - 1] != null ? widthPx(stroke.widths[pts.length - 1], t) : base;
+  ctx.beginPath();
+  ctx.moveTo(anchorX, anchorY);
+  ctx.lineTo(fx(pts[pts.length - 1].x, t), fy(pts[pts.length - 1].y, t));
+  ctx.stroke();
   ctx.globalAlpha = 1;
 }
 

@@ -7,6 +7,10 @@ export interface InkSample {
   y: number;
   p: number;
   t: number;
+  /** Live segment width as a fraction of page width, captured while the
+   * stroke was drawn. Commit reuses it so pen-up is pixel-identical to the
+   * wet ink instead of re-deriving (thinner) widths. */
+  wf?: number;
 }
 
 /** Minimal point shape accepted by the pure geometry helpers — works for both
@@ -15,6 +19,8 @@ export interface StrokePointLike {
   x: number;
   y: number;
   p?: number;
+  /** live width fraction carried through smoothing (see InkSample.wf) */
+  wf?: number;
 }
 
 export type InkToolKind = 'pen' | 'highlighter';

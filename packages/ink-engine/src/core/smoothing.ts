@@ -80,20 +80,25 @@ export interface SmoothPoint {
   x: number;
   y: number;
   p: number;
+  /** live width fraction interpolated alongside pressure (undefined when
+   * the input stroke carried none — see InkSample.wf) */
+  wf?: number;
 }
 
 /** One Chaikin corner-cutting pass (keeps endpoints). Iterations: 1 is
  * plenty for pen input that has already been decimated. */
 export function chaikinSmooth(points: StrokePointLike[], iterations: number): SmoothPoint[] {
-  let pts: SmoothPoint[] = points.map((p) => ({ x: p.x, y: p.y, p: p.p ?? 0.5 }));
+  let pts: SmoothPoint[] = points.map((p) => ({ x: p.x, y: p.y, p: p.p ?? 0.5, wf: p.wf }));
   for (let it = 0; it < iterations; it++) {
     if (pts.length < 3) break;
     const next: SmoothPoint[] = [pts[0]];
     for (let i = 0; i < pts.length - 1; i++) {
       const a = pts[i];
       const b = pts[i + 1];
-      next.push({ x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25, p: a.p * 0.75 + b.p * 0.25 });
-      next.push({ x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75, p: a.p * 0.25 + b.p * 0.75 });
+      const wf1 = a.wf != null && b.wf != null ? a.wf * 0.75 + b.wf * 0.25 : a.wf ?? b.wf;
+      const wf2 = a.wf != null && b.wf != null ? a.wf * 0.25 + b.wf * 0.75 : a.wf ?? b.wf;
+      next.push({ x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25, p: a.p * 0.75 + b.p * 0.25, wf: wf1 });
+      next.push({ x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75, p: a.p * 0.25 + b.p * 0.75, wf: wf2 });
     }
     next.push(pts[pts.length - 1]);
     pts = next;

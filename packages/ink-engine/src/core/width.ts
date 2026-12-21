@@ -45,8 +45,9 @@ export interface WidthPoint {
 }
 
 /** Compute per-sample widths (backing px) over a whole finished point run.
- * Velocity taper happened live during drawing; the commit pass derives
- * stable widths from smoothed pressure only. */
+ * Fallback for drafts without live widths (buffered-gesture commits): sample
+ * pressure is already EMA-smoothed by the engine, so use it directly — a
+ * second EMA here dragged short strokes visibly thinner at pen-up. */
 export function strokeWidthsPx(
   samples: WidthPoint[],
   baseWidthPx: number,
@@ -54,12 +55,10 @@ export function strokeWidthsPx(
 ): number[] {
   const out: number[] = [];
   let prev = 0;
-  let pressure = samples.length > 0 ? samples[0].p : 0.5;
   for (let i = 0; i < samples.length; i++) {
-    pressure = smoothPressure(pressure, samples[i].p);
     const w = segmentWidthPx({
       baseWidthPx,
-      pressure,
+      pressure: samples[i].p,
       speedPxPerMs: 0,
       prevPx: prev,
       kind,

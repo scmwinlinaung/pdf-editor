@@ -17,14 +17,21 @@ export interface CommitCtx {
 
 /** Convert a StrokeDraft into a persisted NoteStroke:
  * RDP-simplify (≈0.6 virtual px) → one Chaikin pass → per-point widths
- * (fraction of page width) aligned 1:1 with the smoothed points. */
+ * (fraction of page width) aligned 1:1 with the smoothed points.
+ * Drafts drawn live carry per-sample widths (InkSample.wf); reusing them
+ * keeps pen-up pixel-identical to the wet stroke — re-deriving widths from
+ * pressure alone produced visibly thinner strokes on short pen-downs. */
 export function buildStrokeFromDraft(draft: StrokeDraft, ctx: CommitCtx, id = newId()): NoteStroke {
   const simplified = rdpSimplify(draft.points, 0.6, ctx.aspect);
   const smoothed = chaikinSmooth(simplified, 1);
   const points: StrokePoint[] = smoothed.map((p) => ({ x: p.x, y: p.y, p: p.p }));
   const backing = ctx.cssW * ctx.dpr;
   const basePx = Math.max(1, draft.style.widthFrac * backing);
-  const widths = strokeWidthsPx(smoothed, basePx, draft.style.kind).map((w) => w / backing);
+  const live = (smoothed[1] ?? smoothed[0]).wf != null;
+  // wf is already a fraction of page width; the fallback derives backing px
+  const widths = live
+    ? smoothed.map((s) => s.wf ?? draft.style.widthFrac)
+    : strokeWidthsPx(smoothed, basePx, draft.style.kind).map((w) => w / backing);
   return {
     id,
     kind: draft.style.kind,

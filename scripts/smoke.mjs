@@ -1099,6 +1099,18 @@ const voice = await import('../src/lib/voice/commands.ts');
     `${smoothed.length}`,
   );
 
+  // live widths (wf) ride through chaikin like pressure — 0.75/0.25 blends
+  const wzig = zigzag.map((p, i) => ({ ...p, wf: 0.01 + i * 0.001 }));
+  const wSmoothed = sm.chaikinSmooth(wzig, 1);
+  check(
+    'chaikinSmooth interpolates live widths (wf)',
+    wSmoothed[0].wf === 0.01 &&
+      Math.abs(wSmoothed[1].wf - (0.01 * 0.75 + 0.011 * 0.25)) < 1e-9 &&
+      Math.abs(wSmoothed[2].wf - (0.01 * 0.25 + 0.011 * 0.75)) < 1e-9,
+    `[${wSmoothed[0].wf}, ${wSmoothed[1].wf?.toFixed(5)}, ${wSmoothed[2].wf?.toFixed(5)}]`,
+  );
+  check('chaikinSmooth leaves wf undefined when input lacks it', smoothed.every((p) => p.wf === undefined));
+
   const quads = sm.buildQuadSegments(pts);
   check('buildQuadSegments yields n-1 segments with monotone ends', quads.length === pts.length - 1 && quads[quads.length - 1].x === 1);
 
@@ -1121,6 +1133,14 @@ const voice = await import('../src/lib/voice/commands.ts');
   check('segmentWidthPx highlighter constant ×4.5', Math.abs(wHi - 45) < 1e-9, `${wHi}`);
   const widths = width.strokeWidthsPx(mk(20), 10, 'pen');
   check('strokeWidthsPx length matches points', widths.length === 20 && widths.every((w) => w > 0));
+  // sample pressure is already EMA-smoothed by the engine — used directly now
+  const widthsDirect = width.strokeWidthsPx([{ p: 0.2 }, { p: 0.9 }], 10, 'pen');
+  const expDirect = width.segmentWidthPx({ baseWidthPx: 10, pressure: 0.9, speedPxPerMs: 0, prevPx: widthsDirect[0], kind: 'pen' });
+  check(
+    'strokeWidthsPx uses sample pressure directly (no double EMA)',
+    Math.abs(widthsDirect[1] - expDirect) < 1e-9,
+    `${widthsDirect[1].toFixed(3)} vs ${expDirect.toFixed(3)}`,
+  );
 
   // prediction
   const now = 1000;
@@ -1230,6 +1250,40 @@ const voice = await import('../src/lib/voice/commands.ts');
     'buildStrokeFromDraft: highlighter widths ≈ 4.5× base fraction',
     hi.widths.every((w) => Math.abs(w - 0.004 * 4.5) < 0.0005),
     `${hi.widths[0].toFixed(5)}`,
+  );
+
+  // drafts drawn live carry per-sample widths (wf) — commit must reuse them
+  // so pen-up matches the wet stroke instead of re-deriving thinner widths
+  const liveCtx = { cssW: 800, dpr: 2, aspect: 1.4142 };
+  const liveDraft = {
+    points: Array.from({ length: 30 }, (_, i) => ({ x: i / 29, y: 0.5, p: 0.6, t: i * 5, wf: 0.005 + (i % 3) * 0.0005 })),
+    style: { kind: 'pen', color: '#111827', widthFrac: 0.004 },
+    t0Ms: 0,
+    t1Ms: 150,
+  };
+  const live = commit.buildStrokeFromDraft(liveDraft, liveCtx, 'live-id');
+  const noWf = commit.buildStrokeFromDraft(
+    { ...liveDraft, points: liveDraft.points.map(({ wf, ...p }) => p) },
+    liveCtx,
+    'fb-id',
+  );
+  check(
+    'buildStrokeFromDraft: live wf widths kept (not re-derived)',
+    live.widths.length === live.points.length &&
+      noWf.widths.length === live.widths.length &&
+      Math.abs(live.widths[1] - noWf.widths[1]) > 1e-7 &&
+      live.widths.every((w) => w >= 0.005 - 1e-9 && w <= 0.006 + 1e-9),
+    `live [${Math.min(...live.widths).toFixed(5)}..${Math.max(...live.widths).toFixed(5)}] fallback ${noWf.widths[1].toFixed(5)}`,
+  );
+  const dotLive = commit.buildStrokeFromDraft(
+    { ...liveDraft, points: [{ x: 0.5, y: 0.5, p: 0.1, t: 0, wf: 0.004 }], t1Ms: 10 },
+    liveCtx,
+    'dot-id',
+  );
+  check(
+    'buildStrokeFromDraft: dot keeps wet width (wf, not pressure-derived)',
+    dotLive.widths.length === 1 && Math.abs(dotLive.widths[0] - 0.004) < 1e-9,
+    `${dotLive.widths[0].toFixed(5)}`,
   );
 
   // page saver with injected writer: debounce collapses + flush wins

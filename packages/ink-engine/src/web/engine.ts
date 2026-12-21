@@ -352,7 +352,9 @@ export class InkEngine {
     this.strokeT0Ms = this.clock();
     this.lastMid = null;
     this.lastPressure = pressure;
-    this.samples.push({ x: pt.x, y: pt.y, p: pressure, t });
+    // wf = the wet dot's width — commit reuses it so the committed dot is
+    // the same size as the one just drawn
+    this.samples.push({ x: pt.x, y: pt.y, p: pressure, t, wf: this.style.widthFrac });
     if (this.tool === 'eraser' || this.tool === 'select') {
       this.lastErasePt = pt;
       return; // ring drawn on move
@@ -549,13 +551,15 @@ export class InkEngine {
     const speed = dist / dtMs;
     const pressure = smoothPressure(this.lastPressure, effectivePressure(rawPressure, pointerType));
     this.lastPressure = pressure;
-    this.samples.push({ x: pt.x, y: pt.y, p: pressure, t: timeStamp });
     // width of THIS segment
     const base = this.style.widthFrac * this.pxPerWidth();
     const w =
       this.style.kind === 'highlighter'
         ? base * 4.5
         : segmentWidthPx({ baseWidthPx: base, pressure, speedPxPerMs: speed, prevPx: this.lastWidthPx, kind: 'pen' });
+    // wf: capture THIS segment's live width (the exact value the quad below
+    // paints) — commit replays it so pen-up doesn't re-derive thinner widths
+    this.samples.push({ x: pt.x, y: pt.y, p: pressure, t: timeStamp, wf: w / this.pxPerWidth() });
     const newMid = { x: (last.x + pt.x) / 2, y: (last.y + pt.y) / 2 };
     // ruler straightening: while every sample hugs the edge, paint a straight
     // preview along it instead of the freehand curve; the first stray sample
