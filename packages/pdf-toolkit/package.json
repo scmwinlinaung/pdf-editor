@@ -1,6 +1,6 @@
 {
   "name": "@winlinaung/pdf-toolkit",
-  "version": "0.1.0",
+  "version": "0.1.5",
   "description": "17 client-side PDF tool engines (merge, split, organize, watermark, page numbers, protect/unlock, compress, OCR, Office/TTS/ASR convert) plus the shared pdf-lib/pdf.js plumbing behind pdfeditor.asia. Core is DOM-free and Node-safe.",
   "license": "Apache-2.0",
   "type": "module",
