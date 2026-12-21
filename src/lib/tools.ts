@@ -811,15 +811,11 @@ export const TOOLS: ToolConfig[] = [
     faqs: [
       {
         q: 'What can I edit in a PDF?',
-        a: 'Add text boxes and images anywhere on any page, then resize and reposition them freely. You can also click existing text to white it out and retype it, and use Edit Images to replace, cover, rotate, flip, or crop pictures already on the page.',
+        a: 'Add text boxes and images anywhere on any page, then resize and reposition them freely. You can also click existing text to white it out and retype it, and use Edit Images to replace, cover, rotate, flip, or crop pictures already on the page. Scanned forms work the same way — load the scan and type your answers directly on it.',
       },
       {
         q: 'Can I replace or delete an image in the PDF?',
         a: 'Yes — open Edit Images and click any picture on the page. Replace swaps it for an uploaded image; Cover paints a background-matched box over it. Like the white-out text flow, edits burn as overlay content, so the original pixels stay underneath the cover rather than being deleted from the file.',
-      },
-      {
-        q: 'Can I add notes to a scanned form?',
-        a: 'Yes — that is the most popular use. Load the scanned PDF, click where you need to type, and add your answers directly on the form.',
       },
       {
         q: 'Can I add a stamp like APPROVED or DRAFT to a PDF?',
