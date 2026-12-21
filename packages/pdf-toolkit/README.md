@@ -17,6 +17,7 @@ dependency, so app and package can never diverge.
 |---|---|---|
 | `@winlinaung/pdf-toolkit/engines` | All 17 tool engines + their option/result types | Node (subset, see matrix) / Browser |
 | `@winlinaung/pdf-toolkit/core` | pdf-lib & pdf.js lazy gateways (`loadPdf`, `probePdf`), fonts, page ranges, text layout, xlsx writer, asset config, file helpers | **Any** — DOM-free, Node-safe |
+| `@winlinaung/pdf-toolkit/crypto` | Post-quantum encryption: `.pqc` envelope (X-Wing/ML-KEM-768 keys + password recipients, AES-256-GCM), `encryptPqc`/`decryptPqc` engines, key helpers | **Any** — Node ≥20.19 (global WebCrypto) / Browser |
 | `@winlinaung/pdf-toolkit/render` | Canvas page rendering (`renderPageToBlob`) | Browser |
 | `@winlinaung/pdf-toolkit/speech` | Kokoro TTS + Whisper ASR (transformers.js), mp3 encoding, transcript PDF | Browser |
 | `@winlinaung/pdf-toolkit` | Convenience: engines + core + contract types + errors | Any |

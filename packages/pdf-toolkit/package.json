@@ -1,7 +1,7 @@
 {
   "name": "@winlinaung/pdf-toolkit",
   "version": "0.1.5",
-  "description": "17 client-side PDF tool engines (merge, split, organize, watermark, page numbers, protect/unlock, compress, OCR, Office/TTS/ASR convert) plus the shared pdf-lib/pdf.js plumbing behind pdfeditor.asia. Core is DOM-free and Node-safe.",
+  "description": "17 client-side PDF tool engines (merge, split, organize, watermark, page numbers, protect/unlock, compress, OCR, Office/TTS/ASR convert), a post-quantum encryption envelope (.pqc, ML-KEM/X-Wing keys), and the shared pdf-lib/pdf.js plumbing behind pdfeditor.asia. Core is DOM-free and Node-safe.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -28,6 +28,10 @@
       "types": "./dist/speech.d.ts",
       "import": "./dist/speech.js"
     },
+    "./crypto": {
+      "types": "./dist/crypto.d.ts",
+      "import": "./dist/crypto.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -36,7 +40,7 @@
     "LICENSE"
   ],
   "engines": {
-    "node": ">=18"
+    "node": ">=20.19"
   },
   "scripts": {
     "build": "tsup",
@@ -45,7 +49,8 @@
   },
   "dependencies": {
     "@cantoo/pdf-lib": "^2.11.1",
-    "@pdf-lib/fontkit": "^1.1.1"
+    "@pdf-lib/fontkit": "^1.1.1",
+    "@winlinaung/post-quantum": "^0.2.3"
   },
   "peerDependencies": {
     "@breezystack/lamejs": ">=1",
@@ -57,13 +62,27 @@
     "tesseract.js": ">=5"
   },
   "peerDependenciesMeta": {
-    "@breezystack/lamejs": { "optional": true },
-    "@huggingface/transformers": { "optional": true },
-    "docx": { "optional": true },
-    "jszip": { "optional": true },
-    "pdfjs-dist": { "optional": true },
-    "phonemizer": { "optional": true },
-    "tesseract.js": { "optional": true }
+    "@breezystack/lamejs": {
+      "optional": true
+    },
+    "@huggingface/transformers": {
+      "optional": true
+    },
+    "docx": {
+      "optional": true
+    },
+    "jszip": {
+      "optional": true
+    },
+    "pdfjs-dist": {
+      "optional": true
+    },
+    "phonemizer": {
+      "optional": true
+    },
+    "tesseract.js": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@breezystack/lamejs": "1.2.7",
@@ -89,6 +108,10 @@
     "ocr",
     "pdf-to-word",
     "pdf-to-excel",
+    "post-quantum",
+    "ml-kem",
+    "encryption",
+    "pqc",
     "client-side",
     "browser"
   ],

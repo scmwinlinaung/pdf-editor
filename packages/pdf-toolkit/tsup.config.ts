@@ -5,6 +5,7 @@ export default defineConfig({
     index: 'src/index.ts',
     core: 'src/core/index.ts',
     engines: 'src/engines/index.ts',
+    crypto: 'src/crypto/index.ts',
     render: 'src/render/index.ts',
     speech: 'src/speech/index.ts',
   },
@@ -19,6 +20,7 @@ export default defineConfig({
   external: [
     '@cantoo/pdf-lib',
     '@pdf-lib/fontkit',
+    '@winlinaung/post-quantum',
     'pdfjs-dist',
     'tesseract.js',
     'docx',

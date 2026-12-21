@@ -2144,5 +2144,162 @@ globalThis.fetch = realFetch;
   check('backup: restore mints fresh ids (images rewritten)', typeof restoredId === 'string' && restoredId !== nb.id);
 }
 
+// 49. post-quantum envelope (.pqc) — format, engines, error taxonomy
+{
+  const pq = await import('../packages/pdf-toolkit/src/crypto/index.ts');
+  const { buildEnvelope } = await import('../packages/pdf-toolkit/src/crypto/envelope.ts');
+  const { createHash } = await import('node:crypto');
+
+  const pdfBytes = new Uint8Array(await (await makeSamplePdf(2, 'secret')).arrayBuffer());
+  const pqFile = (name, bytes) => new File([bytes], name, { type: 'application/octet-stream' });
+  const ENCODER = new TextEncoder();
+
+  // password round-trip: magic, byte-identical restore, original name back
+  const enc = await pq.encryptPqc(ctx([await makeSamplePdf(2, 'secret')], { password: 'correct horse battery' }));
+  check('pqc encrypt: report-protected name + .pqc ext', enc.length === 1 && enc[0].name === 'secret.pqc', enc[0].name);
+  const envBytes = new Uint8Array(await enc[0].blob.arrayBuffer());
+  check('pqc magic PQC1 v1, 1 recipient', String.fromCharCode(...envBytes.subarray(0, 4)) === 'PQC1' && envBytes[4] === 1 && envBytes[5] === 1);
+  const dec = await pq.decryptPqc(ctx([pqFile('secret.pqc', envBytes)], { password: 'correct horse battery' }));
+  const restored = new Uint8Array(await dec[0].blob.arrayBuffer());
+  check('pqc password round-trip: byte-identical + name restored',
+    Buffer.from(restored).equals(Buffer.from(pdfBytes)) && dec[0].name === 'secret.pdf', dec[0].name);
+
+  // wrong password → retriable unlock error, never a throw-through
+  try {
+    await pq.decryptPqc(ctx([pqFile('s.pqc', envBytes)], { password: 'wrong password 1' }));
+    check('pqc wrong password rejected', false, 'no throw');
+  } catch (e) {
+    check('pqc wrong password rejected', e.name === 'PqcUnlockError', `${e.name}: ${e.message}`);
+  }
+
+  // short password rejected at the engine boundary
+  try {
+    await pq.encryptPqc(ctx([await makeSamplePdf(1, 'x')], { password: '7charok'.padEnd(7, 'a') }));
+    check('pqc 7-char password rejected', false, 'no throw');
+  } catch (e) {
+    check('pqc 7-char password rejected', /at least 8/.test(e.message), e.message);
+  }
+
+  // seeded X-Wing round-trip (deterministic key) + wrong key
+  const kp = pq.generateXwingKeypair(ENCODER.encode('a'.repeat(32)).slice(0, 32));
+  const kpOther = pq.generateXwingKeypair(ENCODER.encode('b'.repeat(32)).slice(0, 32));
+  const pdfFile = (name) => new File([pdfBytes], name, { type: 'application/pdf' });
+  const encKey = await pq.encryptPqc(ctx([pdfFile('keyed.pdf')], { keySeeds: [kp.secretKey] }));
+  const envKey = new Uint8Array(await encKey[0].blob.arrayBuffer());
+  const decKey = await pq.decryptPqc(ctx([pqFile('k.pqc', envKey)], { keys: [kp.secretKey] }));
+  check('pqc xwing round-trip', Buffer.from(new Uint8Array(await decKey[0].blob.arrayBuffer())).equals(Buffer.from(pdfBytes)) && decKey[0].name === 'keyed.pdf');
+  try {
+    await pq.decryptPqc(ctx([pqFile('k.pqc', envKey)], { keys: [kpOther.secretKey] }));
+    check('pqc wrong key rejected', false, 'no throw');
+  } catch (e) {
+    check('pqc wrong key rejected', e.name === 'PqcUnlockError', e.name);
+  }
+
+  // multi-recipient: password + 2 keys, every recipient unlocks
+  const encMulti = await pq.encryptPqc(ctx([pdfFile('multi.pdf')], { password: 'multipass phrase 1', keySeeds: [kp.secretKey, kpOther.secretKey] }));
+  const envMulti = new Uint8Array(await encMulti[0].blob.arrayBuffer());
+  check('pqc multi-recipient count', envMulti[5] === 3, `recipients=${envMulti[5]}`);
+  const dPw = await pq.decryptPqc(ctx([pqFile('m.pqc', envMulti)], { password: 'multipass phrase 1' }));
+  const dK1 = await pq.decryptPqc(ctx([pqFile('m.pqc', envMulti)], { keys: [kp.secretKey] }));
+  const dK2 = await pq.decryptPqc(ctx([pqFile('m.pqc', envMulti)], { keys: [kpOther.secretKey] }));
+  const eq = async (o) => Buffer.from(new Uint8Array(await o[0].blob.arrayBuffer())).equals(Buffer.from(pdfBytes));
+  check('pqc multi: password + both keys unlock', (await eq(dPw)) && (await eq(dK1)) && (await eq(dK2)));
+
+  // inspect: header look leaks only name + fingerprints
+  const info = pq.inspectEnvelope(envMulti);
+  const infoJson = JSON.stringify(info);
+  check('pqc inspect: name + fps, no secrets',
+    info.name === 'multi.pdf' && info.recipients.length === 3 &&
+    info.recipients[0].type === 'password' && info.recipients[1].type === 'xwing' &&
+    /^[0-9a-f]{16}$/.test(info.recipients[1].keyFpHex) && !infoJson.includes('secret'), infoJson);
+
+  // no credential at all → unlock error
+  try {
+    await pq.decryptPqc(ctx([pqFile('m.pqc', envMulti)], {}));
+    check('pqc no credential rejected', false, 'no throw');
+  } catch (e) {
+    check('pqc no credential rejected', e.name === 'PqcUnlockError', e.name);
+  }
+
+  // encrypt refuses already-encrypted input; decrypt hints at unlock-pdf for plain PDFs
+  try {
+    await pq.encryptPqc(ctx([pqFile('s.pqc', envBytes)], { password: 'another good pass' }));
+    check('pqc refuses PQC1 input', false, 'no throw');
+  } catch (e) {
+    check('pqc refuses PQC1 input', /already quantum-encrypted/.test(e.message), e.message);
+  }
+  try {
+    await pq.decryptPqc(ctx([await makeSamplePdf(1, 'plain')], { password: 'whatever pass 1' }));
+    check('pqc refuses plain PDF with unlock hint', false, 'no throw');
+  } catch (e) {
+    check('pqc refuses plain PDF with unlock hint', /unlock-pdf|Remove password/.test(e.message), e.message);
+  }
+
+  // tampering never succeeds silently: body flip → data error, header flip → format/unlock
+  const bodyFlip = Uint8Array.from(envBytes);
+  bodyFlip[bodyFlip.length - 1] ^= 0xff;
+  try {
+    await pq.decryptPqc(ctx([pqFile('t.pqc', bodyFlip)], { password: 'correct horse battery' }));
+    check('pqc tampered body never decrypts', false, 'no throw');
+  } catch (e) {
+    check('pqc tampered body never decrypts', e.name === 'PqcDataError', e.name);
+  }
+  const headFlip = Uint8Array.from(envBytes);
+  headFlip[6] ^= 0xff; // inside the recipient record
+  try {
+    await pq.decryptPqc(ctx([pqFile('t.pqc', headFlip)], { password: 'correct horse battery' }));
+    check('pqc tampered header never unlocks', false, 'no throw');
+  } catch (e) {
+    check('pqc tampered header never unlocks', e.name === 'PqcUnlockError' || e.name === 'EnvelopeFormatError', e.name);
+  }
+
+  // fail-closed parse: truncation + bad wrapLen
+  try {
+    pq.parseEnvelope(envBytes.slice(0, 12));
+    check('pqc truncated header rejected', false, 'no throw');
+  } catch (e) {
+    check('pqc truncated header rejected', e.name === 'EnvelopeFormatError', `${e.name}: ${e.message}`);
+  }
+  const badWrap = Uint8Array.from(envBytes);
+  {
+    // password record layout: type@6 | kdfId@7 | iterations@8-11 | saltLen@12
+    // | salt@13-28 | wrapNonce@29-40 | wrapLen u16 @41-42 — corrupt it
+    const dv = new DataView(badWrap.buffer);
+    dv.setUint16(41, 47, false);
+  }
+  try {
+    pq.parseEnvelope(badWrap);
+    check('pqc wrapLen≠48 rejected', false, 'no throw');
+  } catch (e) {
+    check('pqc wrapLen≠48 rejected', e.name === 'EnvelopeFormatError' && /wrap/.test(e.message), `${e.name}: ${e.message}`);
+  }
+
+  // deterministic rebuild: injectable randomness → identical bytes; freeze the format with a pinned hash
+  const fixed = {
+    cek: ENCODER.encode('C'.repeat(32)),
+    contentNonce: ENCODER.encode('n'.repeat(12)),
+    passwordSalt: ENCODER.encode('s'.repeat(16)),
+    passwordWrapNonce: [ENCODER.encode('p'.repeat(12))],
+    xwingWrapNonce: [ENCODER.encode('w'.repeat(12)), ENCODER.encode('x'.repeat(12))],
+    xwingEncapRandomness: [ENCODER.encode('e'.repeat(64)), ENCODER.encode('f'.repeat(64))],
+  };
+  const goldenOpts = {
+    plaintext: ENCODER.encode('golden plaintext — fixed bytes, no pdf-lib timestamps'),
+    meta: { name: 'golden.pdf' },
+    recipients: [
+      { type: 'password', password: 'golden pass phrase', iterations: 1000 },
+      { type: 'xwing', publicKey: kp.publicKey },
+      { type: 'xwing', publicKey: kpOther.publicKey },
+    ],
+  };
+  const g1 = await buildEnvelope({ ...goldenOpts, randomness: fixed });
+  const g2 = await buildEnvelope({ ...goldenOpts, randomness: fixed });
+  check('pqc deterministic rebuild: identical bytes', Buffer.from(g1).equals(Buffer.from(g2)));
+  const goldenHex = createHash('sha256').update(g1).digest('hex');
+  // v1 format freeze: PQC1 layout + RFC derivations + noble bytes (this hash
+  // must move ONLY with a deliberate, cross-language format change)
+  check('pqc golden envelope hash frozen', goldenHex === '39ff362c1098158e99a73656229f7b0679cd9f54be2753e9edc067ad4ccae8e0', goldenHex);
+}
+
 console.log(out.join('\n'));
 console.log(`\n${out.filter((l) => l.startsWith('PASS')).length}/${out.length} passed`);
