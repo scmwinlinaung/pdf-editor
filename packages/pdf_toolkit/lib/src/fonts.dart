@@ -39,11 +39,31 @@ String encodeWinAnsi(String text) {
 }
 
 /// Helvetica advance width of the WinAnsi-encoded [text] at [size] (points).
-/// Mirrors pdf-lib's `widthOfTextAtSize` for standard fonts.
-double widthOfTextAtSize(String text, double size) {
+/// Mirrors pdf-lib's `widthOfTextAtSize` for standard fonts, including the
+/// AFM kerning it adds for every adjacent glyph pair.
+double widthOfTextAtSize(String text, double size) =>
+    _widthOf(text, size, kHelveticaWidths, kHelveticaKerning);
+
+/// Helvetica-Bold advance width of the WinAnsi-encoded [text] at [size]
+/// (points) — the stamp font, matching the website's Helvetica-Bold path.
+double boldWidthOfTextAtSize(String text, double size) =>
+    _widthOf(text, size, kHelveticaBoldWidths, kHelveticaBoldKerning);
+
+double _widthOf(
+  String text,
+  double size,
+  List<int> widths,
+  Map<int, int> kerning,
+) {
+  final codes = encodeWinAnsi(text).codeUnits;
   var total = 0;
-  for (final unit in encodeWinAnsi(text).codeUnits) {
-    total += unit < kHelveticaWidths.length ? kHelveticaWidths[unit] : 0;
+  for (var i = 0; i < codes.length; i++) {
+    final left = codes[i];
+    final right = i + 1 < codes.length ? codes[i + 1] : null;
+    total += left < widths.length ? widths[left] : 0;
+    if (right != null) {
+      total += kerning[(left << 8) | right] ?? 0;
+    }
   }
   return total / 1000 * size;
 }
@@ -57,5 +77,16 @@ double heightAtSize(double size) {
   final yTop = kHelveticaAscender > kHelveticaBBoxYMax
       ? kHelveticaAscender
       : kHelveticaBBoxYMax;
+  return (yTop - yBottom) / 1000 * size;
+}
+
+/// `heightAtSize` for Helvetica-Bold.
+double boldHeightAtSize(double size) {
+  final yBottom = kHelveticaBoldDescender < kHelveticaBoldBBoxYMin
+      ? kHelveticaBoldDescender
+      : kHelveticaBoldBBoxYMin;
+  final yTop = kHelveticaBoldAscender > kHelveticaBoldBBoxYMax
+      ? kHelveticaBoldAscender
+      : kHelveticaBoldBBoxYMax;
   return (yTop - yBottom) / 1000 * size;
 }

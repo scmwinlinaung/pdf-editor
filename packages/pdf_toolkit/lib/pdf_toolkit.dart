@@ -1,7 +1,7 @@
 /// Pure-Dart PDF toolkit: merge, split, organize (reorder/rotate),
-/// JPEG-to-PDF, page numbers, and text watermarks — the document-engine
-/// companion to the @winlinaung/pdf-toolkit npm package behind
-/// pdfeditor.asia.
+/// JPEG-to-PDF, page numbers, text watermarks, and rubber stamps — the
+/// document-engine companion to the @winlinaung/pdf-toolkit npm package
+/// behind pdfeditor.asia.
 ///
 /// ```dart
 /// import 'dart:io';
@@ -17,6 +17,7 @@
 /// throws [PdfStructureException].
 library;
 
+export 'src/annotations.dart' show AnnotationHistory;
 export 'src/colors.dart' show hexToRgb01;
 export 'src/document.dart' show PdfDocument;
 export 'src/errors.dart'
@@ -26,7 +27,13 @@ export 'src/errors.dart'
         PdfToolkitException,
         UnsupportedFeatureException;
 export 'src/fonts.dart'
-    show encodeWinAnsi, heightAtSize, isWinAnsi, widthOfTextAtSize;
+    show
+        boldHeightAtSize,
+        boldWidthOfTextAtSize,
+        encodeWinAnsi,
+        heightAtSize,
+        isWinAnsi,
+        widthOfTextAtSize;
 export 'src/objects.dart'
     show
         PdfArray,
@@ -58,3 +65,17 @@ export 'src/operations.dart'
         watermarkPdf;
 export 'src/page_ranges.dart' show RangeParseResult, parsePageRanges;
 export 'src/reader.dart' show PageInfo, PdfReader;
+export 'src/stamps.dart'
+    show
+        StampBorder,
+        StampItem,
+        StampLayout,
+        stampBurnOps,
+        stampLayout,
+        stampPdf,
+        wrapText,
+        kStampBorderW,
+        kStampDoubleInset,
+        kStampLineHeight,
+        kStampPadX,
+        kStampPadY;

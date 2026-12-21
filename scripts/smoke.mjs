@@ -280,6 +280,7 @@ const stampOut = await annotatePdf(ctx([stampFile], {
   items: [
     { id: 'sp1', type: 'stamp', pageIndex: 0, xFrac: 0.2, yFrac: 0.3, wFrac: 0.4, text: 'REVIEWED', fontSizeFrac: 0.05, color: '#dc2626', rotDeg: 15, opacity: 0.85, border: 'double' },
     { id: 'sp2', type: 'stamp', pageIndex: 0, xFrac: 0.2, yFrac: 0.5, wFrac: 0.4, text: 'PAID', fontSizeFrac: 0.05, color: '#1d4ed8', rotDeg: 0, opacity: 1, border: 'single' },
+    { id: 'sp3', type: 'stamp', pageIndex: 0, xFrac: 0.2, yFrac: 0.7, wFrac: 0.4, text: 'DRAFT', fontSizeFrac: 0.05, color: '#111111', rotDeg: 0, opacity: 1, border: 'none' },
   ],
   outputSuffix: 'edited',
 }));
@@ -287,7 +288,7 @@ const sbytes = new Uint8Array(await stampOut[0].blob.arrayBuffer());
 const stdoc = await PDFDocument.load(sbytes);
 const stampAssets = await stdoc.getPage(0).extractContents();
 const stampText = stampAssets.filter((as) => as.kind === 'text').map((as) => as.getText?.() ?? '').join(' ');
-check('stamp text extractable', stampText.includes('REVIEWED') && stampText.includes('PAID'), stampText.slice(0, 80));
+check('stamp text extractable', stampText.includes('REVIEWED') && stampText.includes('PAID') && stampText.includes('DRAFT'), stampText.slice(0, 80));
 
 // rotated baseline anchor: recompute with REAL Helvetica-Bold metrics and
 // compare against the Tm translation pdf-lib actually wrote (<1 pt)
@@ -347,7 +348,7 @@ if (gsDict) {
 }
 check('stamp opacity → ExtGState /ca 0.85', stampCas.some((v) => Math.abs(v - 0.85) < 1e-9), JSON.stringify(stampCas));
 const stampBorders = stampStreams.split('\n').filter((l) => l.trim() === 'S').length;
-check('stamp borders burned: double(2) + single(1) rects', stampBorders === 3, `S ops: ${stampBorders}`);
+check('stamp borders burned: double(2) + single(1) + none(0) rects', stampBorders === 3, `S ops: ${stampBorders}`);
 
 // metrics probe the overlay/StampPad share with the burn
 const { getStampFontFor } = await import('../packages/pdf-toolkit/src/core/fonts.ts');

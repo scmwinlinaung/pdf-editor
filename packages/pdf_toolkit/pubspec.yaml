@@ -1,8 +1,8 @@
 name: pdf_toolkit
 description: >-
   Pure-Dart PDF toolkit: merge, split, organize (reorder/rotate), JPEG-to-PDF,
-  page numbers, and text watermarks.
-version: 0.1.2
+  page numbers, text watermarks, and rubber stamps.
+version: 0.2.0
 repository: https://github.com/scmwinlinaung/pdf-editor/tree/main/packages/pdf_toolkit
 
 environment:

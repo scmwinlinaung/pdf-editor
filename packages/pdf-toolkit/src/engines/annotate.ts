@@ -365,16 +365,20 @@ export async function annotatePdf({ files, options, report, signal }: ToolContex
             opacity: item.opacity,
           });
         }
-        page.drawRectangle({
-          x: ax,
-          y: ay,
-          width: boxWpt,
-          height: boxHpt,
-          rotate: deg,
-          borderColor: rgb(c.r, c.g, c.b),
-          borderWidth: bw,
-          borderOpacity: item.opacity,
-        });
+        // 'none' burns no border — the DOM overlay renders no CSS border for
+        // 'none' either (WYSIWYG; this rect used to be emitted unconditionally)
+        if (item.border !== 'none') {
+          page.drawRectangle({
+            x: ax,
+            y: ay,
+            width: boxWpt,
+            height: boxHpt,
+            rotate: deg,
+            borderColor: rgb(c.r, c.g, c.b),
+            borderWidth: bw,
+            borderOpacity: item.opacity,
+          });
+        }
         if (item.border === 'double') {
           const inset = fsPt * STAMP_DOUBLE_INSET;
           page.drawRectangle({

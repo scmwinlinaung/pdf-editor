@@ -68,14 +68,63 @@ String imageDrawOps({
       '$imageName Do\nQ\n';
 }
 
-double _cosDeg(double degrees) {
+/// `q … cm … re … S|f Q` block for a rectangle rotated about its bottom-left
+/// corner (x, y) — the pivot convention pdf-lib's drawRectangle(rotate:) uses.
+/// [angleDeg] is CCW-positive, like [textStampOps]' matrix, so a stamp's
+/// border rects and text lines share one angle. Exactly one paint operator is
+/// emitted: `f` (fill only), `S` (stroke only), or `B` (both).
+String rectStampOps({
+  required double x,
+  required double y,
+  required double width,
+  required double height,
+  ({double r, double g, double b})? stroke,
+  double strokeWidth = 0,
+  ({double r, double g, double b})? fill,
+  String? gsName,
+  double angleDeg = 0,
+}) {
+  if (stroke == null && fill == null) {
+    throw ArgumentError('A rectangle needs a stroke, a fill, or both');
+  }
+  final b = StringBuffer();
+  b.write('q\n');
+  if (gsName != null) b.write('$gsName gs\n');
+  if (fill != null) {
+    b.write('${pdfNum(fill.r)} ${pdfNum(fill.g)} ${pdfNum(fill.b)} rg\n');
+  }
+  if (stroke != null) {
+    b.write('${pdfNum(stroke.r)} ${pdfNum(stroke.g)} ${pdfNum(stroke.b)} RG\n');
+    b.write('${pdfNum(strokeWidth)} w\n');
+  }
+  final cos = angleDeg == 0 ? '1' : pdfNum(_cosDeg(angleDeg));
+  final sin = angleDeg == 0 ? '0' : pdfNum(_sinDeg(angleDeg));
+  final negSin = angleDeg == 0 ? '0' : pdfNum(-_sinDeg(angleDeg));
+  b.write('$cos $sin $negSin $cos ${pdfNum(x)} ${pdfNum(y)} cm\n');
+  b.write('0 0 ${pdfNum(width)} ${pdfNum(height)} re\n');
+  b.write(switch ((fill, stroke)) {
+    (null, _) => 'S\n',
+    (_, null) => 'f\n',
+    (_, _) => 'B\n',
+  });
+  b.write('Q\n');
+  return b.toString();
+}
+
+double _cosDeg(double degrees) => cosDeg(degrees);
+double _sinDeg(double degrees) => sinDeg(degrees);
+
+/// Cosine of an angle in degrees, with exact values at the multiples of 90 —
+/// shared by the text and rect op builders so their rotation matrices agree.
+double cosDeg(double degrees) {
   if (degrees % 360 == 0) return 1;
   if (degrees % 360 == 180) return -1;
   if (degrees % 360 == 90 || degrees % 360 == 270) return 0;
   return _round(math.cos(_rad(degrees)));
 }
 
-double _sinDeg(double degrees) {
+/// Sine of an angle in degrees, with exact values at the multiples of 90.
+double sinDeg(double degrees) {
   if (degrees % 360 == 0 || degrees % 360 == 180) return 0;
   if (degrees % 360 == 90) return 1;
   if (degrees % 360 == 270) return -1;
