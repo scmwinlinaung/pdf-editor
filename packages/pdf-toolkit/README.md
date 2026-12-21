@@ -57,7 +57,7 @@ const outputs = await mergePdfs({
 | `compressPdf` | `lossless` mode only | raster modes render to canvas |
 | `pdfToImages` | ❌ | canvas rendering → use `render` entry in a browser |
 | `ocrPdf` | helpers only | tesseract.js wasm; rasterize + recognize need a browser |
-| `annotatePdf` | ✅ (text/ink/rect) | true-redaction flattening + image decode need a browser |
+| `annotatePdf` | ✅ (text/ink/rect/stamp) | true-redaction flattening + image decode need a browser |
 | `scanForSensitive` | ✅ | pure regex/Luhn scanner |
 | `pdfToSpeech`, `speechToPdf` | ✅ (text/chunking) | wasm models load via the `speech` entry in a browser |
 
