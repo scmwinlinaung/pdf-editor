@@ -68,6 +68,11 @@ class InkPointerEvent {
   /// event timestamp in ms, consistent within a session (velocity + taps)
   final double tMs;
 
+  /// touch contact major axis in logical px (0 = platform doesn't report
+  /// it) — feeds the palm-size classifier; the widget fills it from
+  /// PointerEvent.size / radiusMax, which Android digitizers report.
+  final double contactPx;
+
   /// Constant events make test fixtures cheap.
   const InkPointerEvent({
     required this.kind,
@@ -76,6 +81,7 @@ class InkPointerEvent {
     required this.xF,
     required this.yF,
     required this.tMs,
+    this.contactPx = 0,
   });
 }
 
@@ -178,8 +184,10 @@ class LiveInkSnapshot {
   });
 
   const LiveInkSnapshot.empty()
-      : this(tool: NoteTool.pen, style: const InkStyle(
-            kind: InkToolKind.pen, color: '#1f2937', widthFrac: 0.004));
+      : this(
+            tool: NoteTool.pen,
+            style: const InkStyle(
+                kind: InkToolKind.pen, color: '#1f2937', widthFrac: 0.004));
 
   bool get isEmpty =>
       segments.isEmpty && dot == null && straight == null && pred == null;
@@ -224,6 +232,9 @@ class InkCounters {
 
   /// second pen contact took over from an unfinished stroke
   int penTakeover = 0;
+
+  /// touch contact rejected by SIZE (palm-sized) or strict second-contact rule
+  int palmSizeReject = 0;
 }
 
 /// Buffered overlapping contact (fast handwriting vs two-finger pan).
@@ -278,8 +289,8 @@ class InkEngineController {
   double Function() _clockFn;
   double _aspect;
   NoteTool _tool = NoteTool.pen;
-  InkStyle _style = const InkStyle(
-      kind: InkToolKind.pen, color: '#1f2937', widthFrac: 0.004);
+  InkStyle _style =
+      const InkStyle(kind: InkToolKind.pen, color: '#1f2937', widthFrac: 0.004);
   String _palmRejection = 'auto'; // 'auto' | 'strict' | 'off'
   bool _penSeenReported = false;
   List<NoteStroke> Function()? _strokeProvider;
@@ -447,7 +458,9 @@ class InkEngineController {
       notePenActivity(_wallNow());
       _reportPenSeen();
     }
-    if (_activeId != null && e.pointerId == _activeId) return; // one stroke per pointer
+    if (_activeId != null && e.pointerId == _activeId) {
+      return; // one stroke per pointer
+    }
     if (_tool != NoteTool.pen &&
         _tool != NoteTool.highlighter &&
         _tool != NoteTool.eraser &&
@@ -467,10 +480,24 @@ class InkEngineController {
             (_palmRejection == 'strict' && penSeenThisSession()));
     if (touchIsPalm) return;
 
+    // Pen-less tablets (Galaxy Tab A7 Lite + capacitive stylus, finger
+    // writers) never emit stylus events, so the window above is inert there.
+    // The digitizer still tells palm from pen by CONTACT SIZE — see
+    // palm_rejection.dart. Strict adds a crude guarantee for devices whose
+    // size reports are unusable: while a stroke is in flight, ANY second
+    // touch is a palm (fast-writing handoff is sacrificed there).
+    if (e.kind == 'touch' && _palmRejection != 'off') {
+      noteContactSize(e.contactPx);
+      final strictSecond = _palmRejection == 'strict' && _activeId != null;
+      if (strictSecond || palmSizedContact(e.contactPx)) {
+        counters.palmSizeReject++;
+        return;
+      }
+    }
+
     // Another stroke is still in flight — hand off instead of dropping.
     if (_activeId != null) {
-      final drawsInk =
-          _tool == NoteTool.pen || _tool == NoteTool.highlighter;
+      final drawsInk = _tool == NoteTool.pen || _tool == NoteTool.highlighter;
       if (!drawsInk) return; // eraser/select: a second contact is a gesture
       if (e.kind == 'pen') {
         // a second pen contact means the first pen's up was lost — commit
@@ -485,8 +512,8 @@ class InkEngineController {
       }
     }
 
-    _startStroke(e.pointerId, e.kind,
-        InkPt(e.xF, e.yF), effectivePressure(e.pressure, e.kind), e.tMs);
+    _startStroke(e.pointerId, e.kind, InkPt(e.xF, e.yF),
+        effectivePressure(e.pressure, e.kind), e.tMs);
   }
 
   /// Common stroke-start state (pointerdown + buffered-handoff activation).
@@ -508,8 +535,8 @@ class InkEngineController {
     _lastPressure = pressure;
     // wf = the wet dot's width — commit reuses it so the committed dot is
     // the same size as the one just drawn
-    _samples.add(InkSample(
-        x: pt.x, y: pt.y, p: pressure, t: t, wf: _style.widthFrac));
+    _samples.add(
+        InkSample(x: pt.x, y: pt.y, p: pressure, t: t, wf: _style.widthFrac));
 
     // fresh live snapshot: dot or eraser ring
     _liveSegments.clear();
@@ -561,7 +588,8 @@ class InkEngineController {
     ];
     var lastP = p.pressure;
     for (final m in p.moves) {
-      final pressure = smoothPressure(lastP, effectivePressure(m.pressure, p.pointerType));
+      final pressure =
+          smoothPressure(lastP, effectivePressure(m.pressure, p.pointerType));
       pts.add(InkSample(x: m.pt.x, y: m.pt.y, p: pressure, t: m.t));
       lastP = pressure;
     }
@@ -655,8 +683,8 @@ class InkEngineController {
 
   /// One move sample → travel tracking, decimation, width, live paint.
   /// Shared by pointerMove and buffered-handoff replay.
-  void _applyMove(InkPt pt, double rawPressure, String pointerType,
-      double timeStamp) {
+  void _applyMove(
+      InkPt pt, double rawPressure, String pointerType, double timeStamp) {
     if (_tool == NoteTool.eraser) {
       _lastErasePt = pt;
       _handleEraseAt(pt.x, pt.y, timeStamp);
@@ -673,8 +701,8 @@ class InkEngineController {
     if (dist < decimateMinDistPx) return;
     final dtMs = (timeStamp - last.t) < 1 ? 1.0 : timeStamp - last.t;
     final speed = dist / dtMs;
-    final pressure =
-        smoothPressure(_lastPressure, effectivePressure(rawPressure, pointerType));
+    final pressure = smoothPressure(
+        _lastPressure, effectivePressure(rawPressure, pointerType));
     _lastPressure = pressure;
     // width of THIS segment
     final base = _style.widthFrac * _pxPerWidth();
@@ -729,8 +757,7 @@ class InkEngineController {
     final b = projectOnEdge(_samples.last, edge, t.cssW, t.cssH);
     _liveSegments.clear();
     _liveDot = null;
-    _straightPreview =
-        StraightPreview(InkPt(a.x, a.y), InkPt(b.x, b.y), w);
+    _straightPreview = StraightPreview(InkPt(a.x, a.y), InkPt(b.x, b.y), w);
   }
 
   /// Replay the stroke's samples as a freehand curve (ruler release path).
@@ -892,8 +919,7 @@ class InkEngineController {
     _clearLive();
     if (_samples.isEmpty) return;
     final duration = e.tMs - _downAt;
-    final isTap =
-        duration < tapMaxDurationMs && _travelPx < tapMaxTravelPx;
+    final isTap = duration < tapMaxDurationMs && _travelPx < tapMaxTravelPx;
 
     if (_tool == NoteTool.select) {
       // taps select / seek; drags do nothing (v1)
@@ -932,9 +958,9 @@ class InkEngineController {
     // the partial stroke — discarding loses user text. Pen needs only one
     // move: a cancelled pen stroke at the next word's start has barely any
     // travel yet, and dropping it loses the whole word.
-    final enoughInk =
-        _tool != NoteTool.eraser && _samples.length >= 2 &&
-            (wasPen || _travelPx > cancelCommitTravelPx);
+    final enoughInk = _tool != NoteTool.eraser &&
+        _samples.length >= 2 &&
+        (wasPen || _travelPx > cancelCommitTravelPx);
     if (enoughInk) {
       counters.cancelCommit++;
       _clearLive();

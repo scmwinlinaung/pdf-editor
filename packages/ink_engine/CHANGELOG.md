@@ -1,3 +1,19 @@
+## 0.3.2
+
+- **Palm rejection by contact size** — pen-less tablets (Galaxy Tab A7 Lite
+  + capacitive stylus, finger writers) never emit stylus events, so the
+  pen-activity window was inert there and every contact drew, palms
+  included. Android digitizers report the touch contact's major axis
+  (`PointerEvent.size`/`radiusMax`, logical px): a stylus tip is ~15–30px, a
+  finger ~55–90px, a palm ~175px and up. `noteContactSize` /
+  `palmSizedContact` (palm line at 110px) now reject palm-sized touches in
+  auto and strict modes; the classifier self-calibrates per session (both a
+  small and a large contact seen) so a digitizer reporting one constant size
+  can never block all drawing. `InkPointerEvent` grew a `contactPx` field
+  (0 = platform doesn't report it); strict mode additionally treats ANY
+  second touch while a stroke is live as a palm.
+- Package-wide `dart format` refresh (current SDK formatter; no behavior
+  changes outside the palm feature).
 ## 0.3.1
 
 - **Pen-up no longer fades strokes** — committed strokes now reuse the

@@ -44,8 +44,9 @@ the box:
 - **Ruler** — draggable/rotatable/resizable straightedge; strokes drawn
   along the ticked edge commit as straight lines, stray strokes fall back to
   freehand.
-- **Palm rejection** — `auto` (2.5 s stylus window), `strict` (pencil only),
-  `off`.
+- **Palm rejection** — `auto` (2.5 s stylus window + palm-SIZE rejection for
+  pen-less tablets), `strict` (pencil only; any second touch while writing is
+  a palm), `off`.
 - **Undo/redo** (cap 49 per page), page rail with add/duplicate/delete,
   zoom, autosave with lifecycle flush.
 - **Runtime theming** — pass a new `InkEditorTheme` and every chip, handle,
@@ -115,8 +116,10 @@ usable from the server, tests, or your own renderer:
   perceived stylus latency.
 - **Palm rejection** (`palm_rejection`): session-global stylus tracking —
   feed it every stylus event (contact or hover) and reject touches while
-  the window is alive, so a resting palm never draws. Identical rule to
-  the web engine; survives page and note switches.
+  the window is alive, so a resting palm never draws. Plus contact-SIZE
+  rejection (`noteContactSize` / `palmSizedContact`, 110px palm line,
+  self-calibrating) for pen-less tablets where no stylus events ever fire.
+  Identical rule to the web engine; survives page and note switches.
 - **Note document model** (`model`): notebooks / pages / strokes / texts /
   shapes / images in page fractions, with tolerant migration from raw
   decoded JSON.

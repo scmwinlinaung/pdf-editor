@@ -277,6 +277,10 @@ class _CanvasStageState extends State<CanvasStage> {
       xF: (e.localPosition.dx / cssW).clamp(0.0, 1.0),
       yF: (e.localPosition.dy / cssH).clamp(0.0, 1.0),
       tMs: e.timeStamp.inMilliseconds.toDouble(),
+      // touch contact major axis (logical px): radiusMax is touchMajor/2 on
+      // Android; size covers platforms that report size but no radii. 0 on
+      // platforms that report neither — the palm-size classifier stays inert.
+      contactPx: math.max(e.size, e.radiusMax * 2),
     );
   }
 
@@ -378,17 +382,15 @@ class _CanvasStageState extends State<CanvasStage> {
           physics: const NeverScrollableScrollPhysics(),
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              minHeight: constraints.maxHeight.isFinite
-                  ? constraints.maxHeight
-                  : 0,
+              minHeight:
+                  constraints.maxHeight.isFinite ? constraints.maxHeight : 0,
             ),
             child: SingleChildScrollView(
               controller: _hScroll,
               scrollDirection: Axis.horizontal,
               physics: const NeverScrollableScrollPhysics(),
               child: ConstrainedBox(
-                constraints:
-                    BoxConstraints(minWidth: constraints.maxWidth),
+                constraints: BoxConstraints(minWidth: constraints.maxWidth),
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(12, 16, 12, 4),
                   child: Column(
@@ -410,8 +412,7 @@ class _CanvasStageState extends State<CanvasStage> {
                                   ],
                                 ),
                                 child: CustomPaint(
-                                  painter:
-                                      PaperPainter(ruled: widget.ruled),
+                                  painter: PaperPainter(ruled: widget.ruled),
                                   foregroundPainter: ImageLayerPainter(
                                     page: page,
                                     cache: widget.imageCache,
@@ -448,13 +449,13 @@ class _CanvasStageState extends State<CanvasStage> {
                                 behavior: HitTestBehavior.opaque,
                                 onPointerDown: (e) {
                                   _trackTouches(e, 'down', cssW, cssH);
-                                  _engine.pointerDown(
-                                      _toInkEvent(e, cssW, cssH));
+                                  _engine
+                                      .pointerDown(_toInkEvent(e, cssW, cssH));
                                 },
                                 onPointerMove: (e) {
                                   _trackTouches(e, 'move', cssW, cssH);
-                                  _engine.pointerMove(
-                                      _toInkEvent(e, cssW, cssH));
+                                  _engine
+                                      .pointerMove(_toInkEvent(e, cssW, cssH));
                                 },
                                 onPointerUp: (e) {
                                   _trackTouches(e, 'up', cssW, cssH);
@@ -471,8 +472,8 @@ class _CanvasStageState extends State<CanvasStage> {
                                         _toInkEvent(e, cssW, cssH)),
                                 onPointerSignal: _onPointerSignal,
                                 child: CustomPaint(
-                                  painter: LiveInkPainter(
-                                      engine: _engine, dpr: dpr),
+                                  painter:
+                                      LiveInkPainter(engine: _engine, dpr: dpr),
                                 ),
                               ),
                             ),
@@ -482,8 +483,7 @@ class _CanvasStageState extends State<CanvasStage> {
                                 item: selectedImage,
                                 cssW: cssW,
                                 cssH: cssH,
-                                onEditStart:
-                                    widget.callbacks.onImageEditStart,
+                                onEditStart: widget.callbacks.onImageEditStart,
                                 onUpdateImage: widget.callbacks.onUpdateImage,
                                 onDeleteImage: () {
                                   // closure loses the null promotion — pin it

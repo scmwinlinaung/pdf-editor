@@ -376,10 +376,11 @@ class _ToolDockState extends State<ToolDock> {
           const SizedBox(height: 8),
           Text(
             switch (widget.palmRejection) {
-              'off' => 'Finger draws like the pen.',
+              'off' => 'Everything draws.',
               'strict' =>
-                'Once the pencil has been used, finger never draws — best for pencil-first writing.',
-              _ => 'Finger draws again shortly after the pencil rests.',
+                'Once the pencil has been used, touch never draws — and while writing, any second contact is a palm.',
+              _ =>
+                'Rejects palm-sized contacts (works without a pencil — finger or any stylus); after the pencil rests, finger draws again.',
             },
             style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
           ),

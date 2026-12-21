@@ -79,8 +79,7 @@ void main() {
       expect(out[1].wf, closeTo(0.01 * 0.75 + 0.02 * 0.25, 1e-9));
       expect(out[2].wf, closeTo(0.01 * 0.25 + 0.02 * 0.75, 1e-9));
       // strokes without live widths keep wf null
-      final bare =
-          chaikinSmooth([const StrokePoint(x: 0, y: 0)], 1);
+      final bare = chaikinSmooth([const StrokePoint(x: 0, y: 0)], 1);
       expect(bare.first.wf, isNull);
     });
 
@@ -403,7 +402,11 @@ void main() {
     test('live wf widths are kept, not re-derived', () {
       final samples = [
         for (var i = 0; i <= 20; i++)
-          InkSample(x: i / 20, y: 0.5, p: 0.8, t: i * 10.0,
+          InkSample(
+              x: i / 20,
+              y: 0.5,
+              p: 0.8,
+              t: i * 10.0,
               wf: 0.005 + (i % 3) * 0.0005),
       ];
       final draft = StrokeDraft(
@@ -655,9 +658,30 @@ void main() {
             'wFrac': 0.4,
             'aspect': 0.75,
           },
-          {'id': 'bad', 'assetId': 'a3', 'x': 'nope', 'y': 0.1, 'wFrac': 0.4, 'aspect': 1.0},
-          {'id': 'bad2', 'assetId': 'a3', 'x': 0.1, 'y': 0.1, 'wFrac': 0.0001, 'aspect': 1.0},
-          {'id': 'bad3', 'assetId': 'a3', 'x': 0.1, 'y': 0.1, 'wFrac': 0.4, 'aspect': 999},
+          {
+            'id': 'bad',
+            'assetId': 'a3',
+            'x': 'nope',
+            'y': 0.1,
+            'wFrac': 0.4,
+            'aspect': 1.0
+          },
+          {
+            'id': 'bad2',
+            'assetId': 'a3',
+            'x': 0.1,
+            'y': 0.1,
+            'wFrac': 0.0001,
+            'aspect': 1.0
+          },
+          {
+            'id': 'bad3',
+            'assetId': 'a3',
+            'x': 0.1,
+            'y': 0.1,
+            'wFrac': 0.4,
+            'aspect': 999
+          },
           'garbage',
         ],
       };
@@ -802,6 +826,49 @@ void main() {
       expect(
           penSeenThisSession(), isTrue); // reject touch long after the window
       expect(palmRejectsTouch(1000 + palmRejectWindowMs * 100), isFalse);
+    });
+  });
+
+  group('palm rejection by contact size (pen-less tablets)', () {
+    setUp(resetContactSizeCalibration);
+    tearDown(resetContactSizeCalibration);
+
+    test('stylus/finger contacts sit below the palm line', () {
+      expect(palmMinContactPx, 110.0);
+    });
+
+    test('uncalibrated → even an obvious palm draws (calibrates instead)', () {
+      // nothing fed yet: rejecting before a small contact has been seen
+      // would brick constant-size digitizers
+      expect(palmSizedContact(280), isFalse);
+      noteContactSize(280);
+      expect(palmSizedContact(280), isFalse); // large alone still not enough
+    });
+
+    test('size not reported (≤1px) never calibrates', () {
+      noteContactSize(1);
+      noteContactSize(280);
+      expect(palmSizedContact(280), isFalse);
+    });
+
+    test('real session: stylus + finger calibrate, palm rejected', () {
+      noteContactSize(20); // stylus tip
+      expect(palmSizedContact(280), isFalse);
+      noteContactSize(100); // gap contact (89–109px) — neither bucket
+      expect(palmSizedContact(280), isFalse);
+      noteContactSize(280); // palm lands — rejected AND calibrates here
+      expect(palmSizedContact(280), isTrue);
+      expect(palmSizedContact(70), isFalse); // finger still draws
+      expect(palmSizedContact(20), isFalse); // stylus still draws
+      expect(palmSizedContact(200), isTrue); // second palm, immediately
+    });
+
+    test('reset returns to uncalibrated', () {
+      noteContactSize(20);
+      noteContactSize(280);
+      expect(palmSizedContact(280), isTrue);
+      resetContactSizeCalibration();
+      expect(palmSizedContact(280), isFalse);
     });
   });
 
