@@ -30,6 +30,9 @@ interface ToolWorkflowProps {
   actionDisabled?: boolean;
   /** Optional note shown under the action button in the ready phase. */
   readyNote?: ReactNode;
+  /** Show a pdf.js preview of the first PDF output in the done panel
+   * (decrypt restores a file the user otherwise can't see). */
+  previewPdf?: boolean;
   /**
    * Escape hatch for tools with a custom ready-phase UI (organize, sign, edit).
    * When provided it replaces the file list + options form in the ready phase.
@@ -54,6 +57,7 @@ export function ToolWorkflow({
   hideAction = false,
   actionDisabled = false,
   readyNote,
+  previewPdf = false,
   workspace,
   initialFiles,
 }: ToolWorkflowProps) {
@@ -139,7 +143,7 @@ export function ToolWorkflow({
       )}
 
       {tool.phase === 'done' && (
-        <ResultPanel outputs={tool.outputs} zipName={zip} onReset={tool.reset} />
+        <ResultPanel outputs={tool.outputs} zipName={zip} onReset={tool.reset} previewPdf={previewPdf} />
       )}
 
       {tool.phase === 'error' && tool.error && (

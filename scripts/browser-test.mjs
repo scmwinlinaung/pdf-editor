@@ -1830,6 +1830,24 @@ if (process.env.HANDWRITING_E2E) {
   await page.getByRole('button', { name: 'Decrypt', exact: true }).click();
   await page.getByText('Done!').waitFor({ timeout: 60000 });
   check('pqc: correct password decrypts', true);
+  // Wait for the pdf.js preview to actually PAINT (a rendered canvas is far
+  // larger than the 300×150 default) — sampling right after mount flakes.
+  try {
+    await page.waitForFunction(
+      () => {
+        const c = document.querySelector('[data-testid="pdf-preview"] canvas');
+        return !!c && c.width >= 400 && c.height >= 100;
+      },
+      { timeout: 30000 },
+    );
+    check('pqc: decrypted file shows a preview', true);
+  } catch {
+    const boxText = await page
+      .locator('[data-testid="pdf-preview"]')
+      .textContent()
+      .catch(() => '(preview box gone)');
+    check('pqc: decrypted file shows a preview', false, String(boxText).slice(0, 120));
+  }
   await page.close();
 }
 {
@@ -1875,6 +1893,14 @@ if (process.env.HANDWRITING_E2E) {
   const orig = await readFile('/tmp/test-a.pdf');
   const restored = await readFile('/tmp/test-restored.pdf');
   check('pqc: byte-identical restore', Buffer.compare(orig, restored) === 0, `${orig.length} vs ${restored.length} bytes`);
+  await page.waitForFunction(
+    () => {
+      const c = document.querySelector('[data-testid="pdf-preview"] canvas');
+      return !!c && c.width >= 400 && c.height >= 100;
+    },
+    { timeout: 30000 },
+  );
+  check('pqc: key-decrypted file shows a preview', true);
   await page.close();
 }
 {

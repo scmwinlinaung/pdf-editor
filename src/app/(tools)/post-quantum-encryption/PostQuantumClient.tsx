@@ -495,6 +495,7 @@ function DecryptView() {
           <p className="rounded-xl bg-red-50 px-4 py-3 text-xs font-medium text-red-700">{assessment.inspectError}</p>
         ) : undefined
       }
+      previewPdf
     />
   );
 }

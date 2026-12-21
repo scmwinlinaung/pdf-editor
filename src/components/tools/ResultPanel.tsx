@@ -6,12 +6,17 @@ import type { OutputFile } from '@/lib/tools/types';
 import { saveBlob, zipAndSave } from '@/lib/download';
 import { formatBytes } from '@/lib/files';
 import { Button } from '@/components/ui';
+import { PagePreview } from './PagePreview';
 
 interface ResultPanelProps {
   outputs: OutputFile[];
   zipName: string;
   onReset: () => void;
   resetLabel?: string;
+  /** Render a pdf.js preview of the first PDF output (e.g. decrypt restores
+   * a file the user otherwise can't see). Off by default — most tools'
+   * outputs derive from files the user already sees. */
+  previewPdf?: boolean;
 }
 
 /** Inline play/pause preview for audio outputs (object URL revoked on unmount). */
@@ -21,7 +26,26 @@ function AudioPreview({ blob }: { blob: Blob }) {
   return <audio controls preload="metadata" src={url} className="mt-2 w-full" />;
 }
 
-export function ResultPanel({ outputs, zipName, onReset, resetLabel = 'Process another file' }: ResultPanelProps) {
+/** Inline pdf.js preview (page navigation built in); pdf.js lazy-loads. */
+function PdfPreview({ blob, name }: { blob: Blob; name: string }) {
+  const file = useMemo(
+    () => new File([blob], name, { type: blob.type || 'application/pdf' }),
+    [blob, name],
+  );
+  return (
+    <div className="mt-3" data-testid="pdf-preview">
+      <PagePreview file={file} label="Document preview" />
+    </div>
+  );
+}
+
+export function ResultPanel({
+  outputs,
+  zipName,
+  onReset,
+  resetLabel = 'Process another file',
+  previewPdf = false,
+}: ResultPanelProps) {
   const [zipping, setZipping] = useState(false);
 
   async function downloadAll() {
@@ -34,6 +58,11 @@ export function ResultPanel({ outputs, zipName, onReset, resetLabel = 'Process a
   }
 
   const totalSize = outputs.reduce((sum, o) => sum + o.blob.size, 0);
+  // Only the first PDF output gets a preview — one document load, and
+  // single-output tools (the previewPdf use case) are unaffected either way.
+  const pdfIdx = previewPdf
+    ? outputs.findIndex((o) => o.blob.type === 'application/pdf' || o.name.toLowerCase().endsWith('.pdf'))
+    : -1;
 
   return (
     <div className="rounded-2xl border border-emerald-200 bg-white p-6">
@@ -70,6 +99,7 @@ export function ResultPanel({ outputs, zipName, onReset, resetLabel = 'Process a
               </Button>
             </div>
             {o.blob.type.startsWith('audio/') && <AudioPreview blob={o.blob} />}
+            {i === pdfIdx && <PdfPreview blob={o.blob} name={o.name} />}
           </li>
         ))}
       </ul>
