@@ -1269,7 +1269,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4">
+    <div className="relative flex h-full min-h-0 flex-col gap-4">
       <EditorToolbar
         mode={mode}
         tool={tool}

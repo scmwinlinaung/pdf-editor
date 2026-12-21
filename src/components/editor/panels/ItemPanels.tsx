@@ -88,9 +88,18 @@ export function ItemPanels({
     () => (selected?.type === 'stamp' ? loadSavedStamps() : []),
     [selected?.type, selected?.id],
   );
+  // every panel is gated on a selection except the editimages span listing
+  const hasPanel = selected !== null || (tool === 'editimages' && !croppingId);
+  if (!hasPanel) return null;
+  // Floating inspector docked bottom-right (parent is the relative editor
+  // root): full-width flow panels sprawled across desktop viewports, went
+  // murky gray over the dark stage (bg-brand-50/50 needs a light backdrop),
+  // and squeezed the page so the item being edited scrolled out of view.
+  // z-60: the consent banner (z-50) must not block panel controls.
   return (
-    <>
-      {/* Selected text item editor */}
+    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[60] flex justify-end p-3 sm:p-4">
+      <div className="pointer-events-auto max-h-[68vh] w-full max-w-sm overflow-y-auto overscroll-contain rounded-2xl bg-white shadow-2xl">
+        {/* Selected text item editor */}
       {selected?.type === 'text' && editingId !== selected.id && (
         <div className="rounded-2xl border border-brand-200 bg-brand-50/50 p-4">
           <div className="mb-2 flex items-center justify-between">
@@ -557,6 +566,7 @@ export function ItemPanels({
           )}
         </div>
       )}
-    </>
+      </div>
+    </div>
   );
 }
