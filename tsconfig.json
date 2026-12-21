@@ -25,7 +25,8 @@
       "@winlinaung/pdf-toolkit/core": ["./packages/pdf-toolkit/src/core/index.ts"],
       "@winlinaung/pdf-toolkit/engines": ["./packages/pdf-toolkit/src/engines/index.ts"],
       "@winlinaung/pdf-toolkit/render": ["./packages/pdf-toolkit/src/render/index.ts"],
-      "@winlinaung/pdf-toolkit/speech": ["./packages/pdf-toolkit/src/speech/index.ts"]
+      "@winlinaung/pdf-toolkit/speech": ["./packages/pdf-toolkit/src/speech/index.ts"],
+      "@winlinaung/pdf-toolkit/crypto": ["./packages/pdf-toolkit/src/crypto/index.ts"]
     }
   },
   "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],

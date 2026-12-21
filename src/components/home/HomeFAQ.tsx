@@ -16,7 +16,7 @@ const HOME_FAQS: Faq[] = [
   },
   {
     q: 'What can I do with PDF Editor Asia?',
-    a: `Merge, split, and organize pages, compress file sizes, convert PDFs to Word and Excel or images and back, add passwords or remove them, sign documents, edit text and images, add watermarks, insert page numbers, make scanned PDFs searchable with OCR, turn PDFs and text files into voice with AI narration, and turn voice recordings into PDF transcripts — ${TOOLS.length} tools in total.`,
+    a: `Merge, split, and organize pages, compress file sizes, convert PDFs to Word and Excel or images and back, add passwords or remove them, encrypt files with post-quantum cryptography, sign documents, edit text and images, add watermarks, insert page numbers, make scanned PDFs searchable with OCR, turn PDFs and text files into voice with AI narration, and turn voice recordings into PDF transcripts — ${TOOLS.length} tools in total.`,
   },
   {
     q: 'Is it safe for confidential documents?',

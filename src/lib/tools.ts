@@ -718,6 +718,68 @@ export const TOOLS: ToolConfig[] = [
     related: ['protect-pdf', 'merge-pdf', 'compress-pdf'],
   },
   {
+    slug: 'post-quantum-encryption',
+    name: 'Post-Quantum Encrypt',
+    h1: 'Post-quantum encrypt & decrypt a PDF',
+    tagline: 'Quantum-safe encryption with a password or your own ML-KEM key — everything stays in your browser.',
+    metaDescription:
+      'Encrypt and decrypt PDFs with post-quantum security. AES-256-GCM plus ML-KEM quantum keys — unlock with a password or key pair, all in your browser.',
+    seoTitle: 'Post-Quantum PDF Encryption — Quantum-Safe Encrypt & Decrypt Online Free',
+    keywords: [
+      'post-quantum encryption',
+      'post-quantum pdf decryption',
+      'quantum safe pdf',
+      'encrypt pdf post quantum',
+      'quantum resistant pdf encryption',
+      'decrypt pqc file',
+      'open pqc file',
+      'ml-kem encryption',
+    ],
+    intro: {
+      heading: 'Encryption that survives the quantum era — on your own device',
+      paragraphs: [
+        'Drop in a PDF and wrap the entire file in a quantum-resistant container: a fresh AES-256-GCM key encrypts every byte, and that key is locked for each recipient — a password, an ML-KEM-768 + X25519 (X-Wing) quantum key, or both at once. Nothing is uploaded; the whole envelope is built inside your browser.',
+        'The result is a .pqc file. Unlike password-protected PDFs, no PDF reader can quietly decrypt it — which is the point: you control exactly who can open it, with this tool or the open-source toolkit behind it. Decryption restores your original document byte-for-byte, under its original name.',
+      ],
+    },
+    icon: 'shield',
+    category: 'secure',
+    accept: 'application/pdf,.pqc',
+    extensions: ['.pdf', '.pqc'],
+    minFiles: 1,
+    maxFiles: 1,
+    maxFileMb: 100,
+    reorderable: false,
+    faqs: [
+      {
+        q: 'What is post-quantum encryption?',
+        a: 'It uses cryptographic primitives that remain secure even against future quantum computers. Your file is encrypted with AES-256-GCM, and the file key is wrapped for each recipient using X-Wing — the hybrid of ML-KEM-768 (quantum-resistant) and X25519 (classical). This defends against "harvest now, decrypt later" collection.',
+      },
+      {
+        q: 'How is this different from Protect PDF?',
+        a: 'Protect PDF produces a standard password-protected PDF that opens in any PDF reader. This tool wraps the whole file in a quantum-safe .pqc container that only this tool (or the open-source toolkit) can open — stronger isolation, plus key-pair unlocking instead of just passwords.',
+      },
+      {
+        q: 'How do I decrypt or open a .pqc file?',
+        a: 'On this same page, switch to Decrypt, drop the .pqc file, and unlock it with the password or one of your saved quantum keys. The page tells you which unlock methods the file accepts — and you get the exact original back, byte-for-byte, under its original filename.',
+      },
+      {
+        q: 'What happens if I lose my password or key?',
+        a: 'There is no recovery — the encryption has no backdoor, for anyone. Best practice: encrypt to a password and your own key at the same time (both unlock methods are stored in the file), and export your key as a .pqkey file to keep somewhere safe.',
+      },
+      {
+        q: 'Where are my quantum keys stored?',
+        a: 'Only in this browser, on your device — they are never uploaded. Generate a key pair once, save the secret key file, and import it on any other device. Your public key never leaves either: encryption to a key happens entirely locally.',
+      },
+    ],
+    howTo: [
+      'Select the PDF you want to encrypt.',
+      'Choose a password, a quantum key, or both as unlock methods.',
+      'Click Encrypt and download the .pqc file — decrypt it here anytime.',
+    ],
+    related: ['protect-pdf', 'unlock-pdf', 'sign-pdf'],
+  },
+  {
     slug: 'sign-pdf',
     name: 'Sign PDF',
     h1: 'Sign PDF documents online',

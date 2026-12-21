@@ -1029,7 +1029,7 @@ const voice = await import('../src/lib/voice/commands.ts');
   const badFaqs = TOOLS.filter((t) => t.faqs.length < 4 || t.faqs.length > 6 || t.howTo.length !== 3).map((t) => t.slug);
   check(
     `registry integrity (${TOOLS.length} tools, unique slugs, related+icons+faq/howTo shapes)`,
-    slugs.length === 17 && uniq.size === slugs.length && brokenRelated.length === 0 && badIcons.length === 0 && badFaqs.length === 0,
+    slugs.length === 18 && uniq.size === slugs.length && brokenRelated.length === 0 && badIcons.length === 0 && badFaqs.length === 0,
     JSON.stringify({ brokenRelated, badIcons, badFaqs }),
   );
   const word = getTool('pdf-to-word');

@@ -24,6 +24,7 @@ import {
   PenLine,
   Redo2,
   Search,
+  ShieldCheck,
   Stamp,
   Trash2,
   Type,
@@ -294,6 +295,7 @@ export function EditorToolbar({
         items={[
           { label: 'Password protect…', icon: <Lock className="h-4 w-4" aria-hidden="true" />, onSelect: () => handOff('/protect-pdf/') },
           { label: 'Remove password…', icon: <LockOpen className="h-4 w-4" aria-hidden="true" />, onSelect: () => handOff('/unlock-pdf/') },
+          { label: 'Quantum-safe encrypt…', icon: <ShieldCheck className="h-4 w-4" aria-hidden="true" />, onSelect: () => handOff('/post-quantum-encryption/') },
         ]}
       />
       <button

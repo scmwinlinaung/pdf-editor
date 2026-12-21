@@ -1772,6 +1772,164 @@ if (process.env.HANDWRITING_E2E) {
   await page.close();
 }
 
+// --- Test 26: post-quantum encrypt + decrypt ---
+{
+  // registry wiring: home links, h1, sitemap, OG image
+  const page = await newPage();
+  await page.goto(BASE, { waitUntil: 'networkidle' });
+  const links = await page.locator('a[href="/post-quantum-encryption/"]').count();
+  check('pqc: home page links to the tool', links >= 1, `${links} links`);
+  await page.goto(`${BASE}/post-quantum-encryption/`, { waitUntil: 'networkidle' });
+  const h1 = await page.locator('h1').first().textContent();
+  check('pqc: h1 covers encrypt + decrypt', /Post-quantum encrypt/i.test(h1 ?? ''), h1 ?? '');
+  const sitemap = await (await fetch(`${BASE}/sitemap.xml`)).text();
+  check('pqc: sitemap entry', sitemap.includes('post-quantum-encryption'));
+  const og = await fetch(`${BASE}/og/post-quantum-encryption.png`);
+  check('pqc: OG image served', og.ok, `status ${og.status}`);
+  await page.close();
+}
+{
+  // encrypt with password → .pqc download starting with PQC1
+  const page = await newPage();
+  await page.goto(`${BASE}/post-quantum-encryption/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
+  await page.locator('#pqc-pw').fill('quantum-test-123');
+  await page.locator('#pqc-pw-confirm').fill('quantum-test-123');
+  await page.getByRole('button', { name: 'Encrypt', exact: true }).click();
+  await page.getByText('Done!').waitFor({ timeout: 60000 });
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download' }).first().click();
+  const dl = await download;
+  check('pqc: encrypted output named .pqc', dl.suggestedFilename() === 'test-a.pqc', dl.suggestedFilename());
+  await dl.saveAs('/tmp/test-a.pqc');
+  const bytes = await readFile('/tmp/test-a.pqc');
+  check('pqc: output starts with PQC1 magic', bytes.subarray(0, 4).toString('ascii') === 'PQC1', bytes.subarray(0, 4).toString('ascii'));
+  await page.close();
+}
+{
+  // decrypt: wrong password retriable in place, then the right one
+  const page = await newPage();
+  await page.goto(`${BASE}/post-quantum-encryption/`, { waitUntil: 'networkidle' });
+  await page.getByRole('tab', { name: 'Decrypt' }).click();
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pqc');
+  await page.locator('#pqc-decrypt-pw').waitFor({ timeout: 15000 });
+  // The intro/howTo copy also says "a password" — match the exact chip span,
+  // and wait for it (isVisible() is instantaneous).
+  const unlockable = await page
+    .locator('span', { hasText: /^a password$/ })
+    .waitFor({ timeout: 15000 })
+    .then(() => true)
+    .catch(() => false);
+  check('pqc: header inspection shows password recipient', unlockable);
+  await page.locator('#pqc-decrypt-pw').fill('wrongpass');
+  await page.getByRole('button', { name: 'Decrypt', exact: true }).click();
+  await page.getByText(/did not unlock/i).waitFor({ timeout: 60000 });
+  check('pqc: wrong password → friendly error', true);
+  check('pqc: file stays staged after wrong password', await page.locator('#pqc-decrypt-pw').isVisible());
+  await page.locator('#pqc-decrypt-pw').fill('quantum-test-123');
+  await page.getByRole('button', { name: 'Decrypt', exact: true }).click();
+  await page.getByText('Done!').waitFor({ timeout: 60000 });
+  check('pqc: correct password decrypts', true);
+  await page.close();
+}
+{
+  // generate a quantum key, encrypt to it (no password)
+  const page = await newPage();
+  await page.goto(`${BASE}/post-quantum-encryption/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
+  await page.getByRole('button', { name: 'Quantum keys' }).click();
+  await page.getByRole('button', { name: 'Generate key pair' }).click();
+  await page.locator('#pqc-key-label').fill('E2E Key');
+  await page.getByRole('button', { name: 'Generate key pair' }).click();
+  const reveal = page.locator('[data-testid="key-reveal"]');
+  await reveal.waitFor({ timeout: 15000 });
+  const skHex = (await reveal.locator('code').textContent()).trim();
+  check('pqc: generated secret is 64 hex chars', /^[0-9a-f]{64}$/.test(skHex), `${skHex.length} chars`);
+  await reveal.getByRole('button', { name: /Done — key/ }).click();
+  await page.getByText('Unlockable with:').waitFor({ timeout: 15000 });
+  await page.getByRole('button', { name: 'Encrypt', exact: true }).click();
+  await page.getByText('Done!').waitFor({ timeout: 60000 });
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download' }).first().click();
+  const dl = await download;
+  await dl.saveAs('/tmp/test-key.pqc');
+  check('pqc: key-encrypted output', dl.suggestedFilename() === 'test-a.pqc', dl.suggestedFilename());
+  await page.close();
+}
+{
+  // decrypt with the saved key — auto-match, exact-byte restore
+  const page = await newPage();
+  await page.goto(`${BASE}/post-quantum-encryption/`, { waitUntil: 'networkidle' });
+  await page.getByRole('tab', { name: 'Decrypt' }).click();
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-key.pqc');
+  const unlockBtn = page.getByRole('button', { name: /Unlock with key/ });
+  await unlockBtn.waitFor({ timeout: 15000 });
+  check('pqc: decrypt auto-matches the saved key', (await unlockBtn.textContent()).includes('E2E Key'));
+  await unlockBtn.click();
+  await page.getByText('Done!').waitFor({ timeout: 60000 });
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download' }).first().click();
+  const dl = await download;
+  check('pqc: original filename restored', dl.suggestedFilename() === 'test-a.pdf', dl.suggestedFilename());
+  await dl.saveAs('/tmp/test-restored.pdf');
+  const orig = await readFile('/tmp/test-a.pdf');
+  const restored = await readFile('/tmp/test-restored.pdf');
+  check('pqc: byte-identical restore', Buffer.compare(orig, restored) === 0, `${orig.length} vs ${restored.length} bytes`);
+  await page.close();
+}
+{
+  // export → forget → import by paste → same fingerprint
+  const page = await newPage();
+  await page.goto(`${BASE}/post-quantum-encryption/`, { waitUntil: 'networkidle' });
+  const before = await page.evaluate(() => JSON.parse(localStorage.getItem('pdfeditor-pqc-keys') ?? '[]'));
+  const entry = before[0];
+  check('pqc: key persisted in this browser', Boolean(entry) && /^[0-9a-f]{16}$/.test(entry.fp ?? ''), entry?.fp ?? 'none');
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
+  await page.getByRole('button', { name: 'Quantum keys' }).click();
+  const exportDl = page.waitForEvent('download');
+  await page.getByRole('button', { name: /Export key E2E Key/ }).click();
+  const edl = await exportDl;
+  const expectedName = `pqc-key-${entry.fp.slice(0, 8)}.pqkey`;
+  check('pqc: export named pqc-key-<fp8>.pqkey', edl.suggestedFilename() === expectedName, edl.suggestedFilename());
+  await edl.saveAs('/tmp/exported.pqkey');
+  const exportedHex = (await readFile('/tmp/exported.pqkey', 'utf8')).trim();
+  check('pqc: exported key matches stored secret', exportedHex === entry.sk);
+  await page.evaluate(() => localStorage.removeItem('pdfeditor-pqc-keys'));
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.getByRole('tab', { name: 'Decrypt' }).click();
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-key.pqc');
+  await page.getByText(/not in this browser/).waitFor({ timeout: 15000 });
+  check('pqc: missing key flagged after forget', true);
+  await page.getByRole('button', { name: 'Import a quantum key' }).click();
+  await page.locator('#pqc-decrypt-import').fill(exportedHex);
+  await page.getByRole('button', { name: 'Add key' }).click();
+  await page.getByRole('button', { name: /Unlock with key/ }).waitFor({ timeout: 15000 });
+  const after = await page.evaluate(() => JSON.parse(localStorage.getItem('pdfeditor-pqc-keys') ?? '[]'));
+  check('pqc: re-imported key has the same fingerprint', after[0]?.fp === entry.fp, `${after[0]?.fp} vs ${entry.fp}`);
+  await page.close();
+}
+{
+  // .pqc is not a PDF — other tools reject it up front
+  const page = await newPage();
+  await page.goto(`${BASE}/merge-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles(['/tmp/test-a.pqc', '/tmp/test-b.pdf']);
+  await page.getByText('is not a supported file type', { exact: false }).waitFor({ timeout: 15000 });
+  check('pqc: .pqc rejected on merge-pdf', true);
+  await page.close();
+}
+{
+  // editor Secure menu hands the document to the new tool
+  const page = await newPage();
+  await page.goto(`${BASE}/edit-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
+  await page.getByRole('button', { name: 'Secure' }).click();
+  await page.getByRole('button', { name: /Quantum-safe encrypt/ }).click();
+  await page.waitForURL('**/post-quantum-encryption/');
+  await page.locator('li', { hasText: 'test-a.pdf' }).waitFor({ timeout: 15000 });
+  check('pqc: editor Secure menu hands off with the file staged', true);
+  await page.close();
+}
+
 await browser.close();
 
 // worker file check

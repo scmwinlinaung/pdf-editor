@@ -31,6 +31,7 @@ const tools = {
   'ocr-pdf': ['OCR PDF', 'Make scanned PDFs searchable'],
   'protect-pdf': ['Protect PDF', 'Secure your PDF with AES-256 — free'],
   'unlock-pdf': ['Unlock PDF', 'Remove a password you know'],
+  'post-quantum-encryption': ['Post-Quantum Encrypt', 'Quantum-safe PDF encryption and decryption'],
   'sign-pdf': ['Sign PDF', 'Draw or type your signature'],
   'edit-pdf': ['Edit PDF', 'Secure PDF editing — no upload needed'],
   'watermark-pdf': ['Watermark PDF', 'Stamp text across your pages'],

@@ -119,9 +119,11 @@ export function useFileTool(
         setPhase(files.length > 0 ? 'ready' : 'idle');
         return;
       }
-      if (err instanceof PdfPasswordError) {
+      if (err instanceof PdfPasswordError || (err as { name?: string })?.name === 'PqcUnlockError') {
         // retriable in place: keep the file staged so the user can just retype
-        setError(err.message);
+        // (duck-typed by name — the PQC error class lives behind the /crypto
+        // subpath and must not be imported into this shared hook)
+        setError(err instanceof Error ? err.message : 'Wrong password');
         setPhase('ready');
         return;
       }
