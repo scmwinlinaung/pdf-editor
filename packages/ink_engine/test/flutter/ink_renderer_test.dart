@@ -31,6 +31,33 @@ NoteStroke _stroke({
       widths: widths,
     );
 
+/// Recording canvas — renderStroke paints per-segment quadratic paths now,
+/// which `paints` matchers can't assert (no drawPath predicate), so the
+/// stroke tests inspect op + strokeWidth + color directly.
+class _SpyCanvas implements ui.Canvas {
+  final cmds = <Map<String, Object>>[];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) {
+    final paint = invocation.positionalArguments.isNotEmpty &&
+            invocation.positionalArguments.last is ui.Paint
+        ? invocation.positionalArguments.last as ui.Paint
+        : null;
+    final color = paint?.color;
+    cmds.add({
+      'width': paint == null ? 0 : paint.strokeWidth,
+      'color': color == null ? 0 : color.toARGB32(),
+      'drawPath': invocation.memberName == #drawPath,
+      'drawLine': invocation.memberName == #drawLine,
+      'drawRect': invocation.memberName == #drawRect,
+    });
+    return null;
+  }
+
+  List<Map<String, Object>> where(String op) =>
+      cmds.where((c) => c[op] == true).toList();
+}
+
 void main() {
   group('colorFromHex', () {
     test('parses 6-digit, 8-digit and bare hex; garbage falls back', () {
@@ -64,30 +91,30 @@ void main() {
 
     test('per-point widths become per-segment strokeWidth', () {
       final stroke = _stroke(widths: const [0.004, 0.01, 0.02]);
-      expectLater(
-        (ui.Canvas c) => renderStroke(c, stroke, t),
-        paints
-          ..line(strokeWidth: 2) // widths[1] = 0.01 * 100 * 2
-          ..line(strokeWidth: 4), // widths[2] = 0.02 * 100 * 2
-      );
+      final c = _SpyCanvas();
+      renderStroke(c, stroke, t);
+      // 3 points → 2 quadratic segments + 1 tail line; widths[i] lands on
+      // the segment ending at point i (widths[0] is the dot width, unused)
+      expect(c.where('drawPath').map((m) => m['width']).toList(), [2, 4]);
+      expect(c.where('drawLine').map((m) => m['width']).toList(), [4]);
     });
 
     test('missing widths fall back to the stroke base width', () {
       final stroke = _stroke(widths: null);
-      expectLater(
-        (ui.Canvas c) => renderStroke(c, stroke, t),
-        paints
-          ..line(strokeWidth: 2)
-          ..line(strokeWidth: 2),
-      );
+      final c = _SpyCanvas();
+      renderStroke(c, stroke, t);
+      expect(c.where('drawPath').map((m) => m['width']).toList(), [2, 2]);
+      expect(c.where('drawLine').map((m) => m['width']).toList(), [2]);
     });
 
     test('highlighter strokes paint at 0.4 alpha', () {
       final stroke = _stroke(
           kind: InkToolKind.highlighter, color: '#000000', widths: const []);
-      expectLater(
-        (ui.Canvas c) => renderStroke(c, stroke, t),
-        paints..line(color: const ui.Color(0x66000000)),
+      final c = _SpyCanvas();
+      renderStroke(c, stroke, t);
+      expect(
+        c.cmds.map((m) => m['color']),
+        everyElement(0x66000000),
       );
     });
   });
@@ -107,23 +134,37 @@ void main() {
         color: '#333333',
         widthFrac: 0.01,
       );
-      expectLater(
-        (ui.Canvas c) => renderCommittedInk(c, [pen, hl], [rect], t),
-        paints
-          ..line(color: const ui.Color(0xFF111111))
-          ..line(color: const ui.Color(0xFF111111))
-          ..rect(rect: const ui.Rect.fromLTRB(20, 28.28, 40, 56.56)),
-      );
+      final c = _SpyCanvas();
+      renderCommittedInk(c, [pen, hl], [rect], t);
+      // pen stroke → quads + tail; highlighter stays off this layer
+      final inkColors = c
+          .where('drawPath')
+          .map((m) => m['color'])
+          .followedBy(c.where('drawLine').map((m) => m['color']))
+          .toList();
+      expect(inkColors, everyElement(0xFF111111));
+      expect(inkColors.length, 3);
+      final rects = c.where('drawRect');
+      expect(rects.length, 1);
     });
 
     test('renderCommittedHighlight draws highlighter strokes only', () {
       final pen = _stroke(color: '#111111');
       final hl = _stroke(
           kind: InkToolKind.highlighter, color: '#000000', widths: const []);
-      expectLater(
-        (ui.Canvas c) => renderCommittedHighlight(c, [pen, hl], t),
-        paints..line(color: const ui.Color(0x66000000)),
+      final c = _SpyCanvas();
+      renderCommittedHighlight(c, [pen, hl], t);
+      final colors = c
+          .where('drawPath')
+          .map((m) => m['color'])
+          .followedBy(c.where('drawLine').map((m) => m['color']))
+          .toList();
+      // 3 points → 2 quads + tail, all at highlighter alpha
+      expect(
+        colors,
+        everyElement(0x66000000),
       );
+      expect(colors.length, 3);
     });
   });
 

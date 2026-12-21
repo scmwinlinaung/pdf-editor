@@ -71,13 +71,18 @@ class WidthPoint implements StrokePointLike {
   @override
   double get y => 0;
 
+  /// unused — widths only read pressure
+  @override
+  double? get wf => null;
+
   /// Constant points make test fixtures cheap.
   const WidthPoint(this.p);
 }
 
 /// Compute per-sample widths (backing px) over a whole finished point run.
-/// Velocity taper happened live during drawing; the commit pass derives
-/// stable widths from smoothed pressure only.
+/// Fallback for drafts without live widths: sample pressure is already
+/// EMA-smoothed by the engine, so use it directly — a second EMA here dragged
+/// short strokes visibly thinner at pen-up.
 List<double> strokeWidthsPx(
   List<StrokePointLike> samples,
   double baseWidthPx,
@@ -85,12 +90,10 @@ List<double> strokeWidthsPx(
 ) {
   final out = <double>[];
   var prev = 0.0;
-  var pressure = samples.isNotEmpty ? (samples.first.p ?? 0.5) : 0.5;
   for (final s in samples) {
-    pressure = smoothPressure(pressure, s.p ?? 0.5);
     final w = segmentWidthPx(SegmentWidthOpts(
       baseWidthPx: baseWidthPx,
-      pressure: pressure,
+      pressure: s.p ?? 0.5,
       speedPxPerMs: 0,
       prevPx: prev,
       kind: kind,

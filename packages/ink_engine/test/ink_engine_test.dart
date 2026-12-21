@@ -69,6 +69,21 @@ void main() {
       expect(out.length, 2 * (pts.length - 1) + 2);
     });
 
+    test('chaikinSmooth interpolates live widths (wf) like pressure', () {
+      final pts = [
+        for (var i = 0; i < 3; i++)
+          StrokePoint(x: i / 2, y: 0, p: 0.5, wf: 0.01 + i * 0.01),
+      ];
+      final out = chaikinSmooth(pts, 1);
+      expect(out[0].wf, 0.01);
+      expect(out[1].wf, closeTo(0.01 * 0.75 + 0.02 * 0.25, 1e-9));
+      expect(out[2].wf, closeTo(0.01 * 0.25 + 0.02 * 0.75, 1e-9));
+      // strokes without live widths keep wf null
+      final bare =
+          chaikinSmooth([const StrokePoint(x: 0, y: 0)], 1);
+      expect(bare.first.wf, isNull);
+    });
+
     test('strokeLengthPx is aspect-corrected', () {
       final horiz = [
         const StrokePoint(x: 0, y: 0),
@@ -383,6 +398,56 @@ void main() {
       expect(s.widths!.length, s.points.length);
       expect(s.kind, InkToolKind.pen);
       expect(s.color, '#111111');
+    });
+
+    test('live wf widths are kept, not re-derived', () {
+      final samples = [
+        for (var i = 0; i <= 20; i++)
+          InkSample(x: i / 20, y: 0.5, p: 0.8, t: i * 10.0,
+              wf: 0.005 + (i % 3) * 0.0005),
+      ];
+      final draft = StrokeDraft(
+        points: samples,
+        style: const InkStyle(
+            kind: InkToolKind.pen, color: '#111111', widthFrac: 0.004),
+        t0Ms: 0,
+        t1Ms: 200,
+      );
+      final ctx = const CommitCtx(cssW: 800, dpr: 2, aspect: 1.4142);
+      final live = buildStrokeFromDraft(draft, ctx);
+      final bare = buildStrokeFromDraft(
+        StrokeDraft(
+          points: [
+            for (final s in samples) InkSample(x: s.x, y: s.y, p: s.p, t: s.t),
+          ],
+          style: draft.style,
+          t0Ms: 0,
+          t1Ms: 200,
+        ),
+        ctx,
+      );
+      expect(live.points.length, bare.points.length);
+      // wf values are fractions already — none of them got re-scaled
+      for (var i = 0; i < live.widths!.length; i++) {
+        expect(live.widths![i], inInclusiveRange(0.005, 0.006));
+      }
+      expect(live.widths![1], isNot(closeTo(bare.widths![1], 1e-7)));
+    });
+
+    test('dot keeps the wet width (wf, not pressure-derived)', () {
+      final draft = StrokeDraft(
+        points: const [
+          InkSample(x: 0.5, y: 0.5, p: 0.1, t: 0, wf: 0.004),
+        ],
+        style: const InkStyle(
+            kind: InkToolKind.pen, color: '#111111', widthFrac: 0.004),
+        t0Ms: 0,
+        t1Ms: 10,
+      );
+      final s = buildStrokeFromDraft(
+          draft, const CommitCtx(cssW: 800, dpr: 2, aspect: 1.4142));
+      expect(s.widths!.length, 1);
+      expect(s.widths![0], closeTo(0.004, 1e-9));
     });
   });
 

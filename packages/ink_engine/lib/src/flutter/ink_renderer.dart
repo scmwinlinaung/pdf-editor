@@ -81,8 +81,9 @@ void drawDot(
 }
 
 /// Render a fully committed stroke (with per-point widths when present).
-/// Segment-by-segment strokes with round caps/joins — exact web parity,
-/// including the highlighter joint double-blend.
+/// Quadratic midpoint segments with round caps/joins — exact parity with
+/// both the web renderer and the live stroke, including the highlighter
+/// joint double-blend.
 void renderStroke(ui.Canvas canvas, NoteStroke stroke, CanvasTransform t) {
   final pts = stroke.points;
   if (pts.isEmpty) return;
@@ -100,17 +101,36 @@ void renderStroke(ui.Canvas canvas, NoteStroke stroke, CanvasTransform t) {
     return;
   }
   paint.style = ui.PaintingStyle.stroke;
+  // Quadratic midpoint chain — the same geometry the live stroke painted
+  // (engine _applyMove), so pen-up swaps snapshots without changing the
+  // curve. Straight chords here made committed ink read rougher/faded next
+  // to wet ink.
+  var anchorX = fx(pts[0].x, t);
+  var anchorY = fy(pts[0].y, t);
   for (var i = 1; i < pts.length; i++) {
     // widths[] are fractions of page width — convert to backing px
     paint.strokeWidth = (stroke.widths != null && i < stroke.widths!.length)
         ? widthPx(stroke.widths![i], t)
         : base;
-    canvas.drawLine(
-      ui.Offset(fx(pts[i - 1].x, t), fy(pts[i - 1].y, t)),
-      ui.Offset(fx(pts[i].x, t), fy(pts[i].y, t)),
-      paint,
-    );
+    final endX = fx((pts[i - 1].x + pts[i].x) / 2, t);
+    final endY = fy((pts[i - 1].y + pts[i].y) / 2, t);
+    final path = ui.Path()
+      ..moveTo(anchorX, anchorY)
+      ..quadraticBezierTo(fx(pts[i - 1].x, t), fy(pts[i - 1].y, t), endX, endY);
+    canvas.drawPath(path, paint);
+    anchorX = endX;
+    anchorY = endY;
   }
+  // tail: last midpoint -> raw last point (where the pen actually lifted)
+  paint.strokeWidth = (stroke.widths != null &&
+          pts.length - 1 < stroke.widths!.length)
+      ? widthPx(stroke.widths![pts.length - 1], t)
+      : base;
+  canvas.drawLine(
+    ui.Offset(anchorX, anchorY),
+    ui.Offset(fx(pts[pts.length - 1].x, t), fy(pts[pts.length - 1].y, t)),
+    paint,
+  );
 }
 
 /// Render a committed shape (seam for the shapes tool — the model and

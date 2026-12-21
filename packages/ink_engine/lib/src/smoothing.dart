@@ -98,15 +98,20 @@ class SmoothPoint implements StrokePointLike {
   @override
   final double p;
 
+  /// live width fraction interpolated alongside pressure (null when the
+  /// input stroke carried none — see [InkSample.wf])
+  @override
+  final double? wf;
+
   /// Constant points make test fixtures cheap.
-  const SmoothPoint(this.x, this.y, this.p);
+  const SmoothPoint(this.x, this.y, this.p, [this.wf]);
 }
 
 /// One Chaikin corner-cutting pass (keeps endpoints). Iterations: 1 is
 /// plenty for pen input that has already been decimated.
 List<SmoothPoint> chaikinSmooth(List<StrokePointLike> points, int iterations) {
   var pts = [
-    for (final p in points) SmoothPoint(p.x, p.y, p.p ?? 0.5),
+    for (final p in points) SmoothPoint(p.x, p.y, p.p ?? 0.5, p.wf),
   ];
   for (var it = 0; it < iterations; it++) {
     if (pts.length < 3) break;
@@ -114,10 +119,16 @@ List<SmoothPoint> chaikinSmooth(List<StrokePointLike> points, int iterations) {
     for (var i = 0; i < pts.length - 1; i++) {
       final a = pts[i];
       final b = pts[i + 1];
+      final wf1 = a.wf != null && b.wf != null
+          ? a.wf! * 0.75 + b.wf! * 0.25
+          : (a.wf ?? b.wf);
+      final wf2 = a.wf != null && b.wf != null
+          ? a.wf! * 0.25 + b.wf! * 0.75
+          : (a.wf ?? b.wf);
       next.add(SmoothPoint(a.x * 0.75 + b.x * 0.25, a.y * 0.75 + b.y * 0.25,
-          a.p * 0.75 + b.p * 0.25));
+          a.p * 0.75 + b.p * 0.25, wf1));
       next.add(SmoothPoint(a.x * 0.25 + b.x * 0.75, a.y * 0.25 + b.y * 0.75,
-          a.p * 0.25 + b.p * 0.75));
+          a.p * 0.25 + b.p * 0.75, wf2));
     }
     next.add(pts.last);
     pts = next;

@@ -27,8 +27,13 @@ class StrokePoint implements StrokePointLike {
   @override
   final double? p;
 
+  /// live width fraction — always null on STORED points (widths[] is the
+  /// stored truth); non-null only transiently inside the commit pipeline
+  @override
+  final double? wf;
+
   /// Constant points make test fixtures cheap.
-  const StrokePoint({required this.x, required this.y, this.p});
+  const StrokePoint({required this.x, required this.y, this.p, this.wf});
 }
 
 /// A committed ink stroke: simplified, smoothed points + per-point widths.

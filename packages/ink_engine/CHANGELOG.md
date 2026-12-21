@@ -1,3 +1,13 @@
+## 0.3.1
+
+- **Pen-up no longer fades strokes** — committed strokes now reuse the
+  per-sample live widths captured while drawing (`InkSample.wf`), so the
+  swap from wet ink to the committed layer is pixel-identical; the old
+  re-derivation double-smoothed pressure and drew short strokes visibly
+  thinner.
+- Committed strokes render through the same quadratic midpoint chain the
+  live stroke uses (was: straight chords), web and Flutter.
+
 ## 0.3.0
 
 - **Flutter editor, batteries included** — new `ink_engine_flutter.dart`

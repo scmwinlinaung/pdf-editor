@@ -506,7 +506,10 @@ class InkEngineController {
     _strokeT0Ms = _clock();
     _lastMid = null;
     _lastPressure = pressure;
-    _samples.add(InkSample(x: pt.x, y: pt.y, p: pressure, t: t));
+    // wf = the wet dot's width — commit reuses it so the committed dot is
+    // the same size as the one just drawn
+    _samples.add(InkSample(
+        x: pt.x, y: pt.y, p: pressure, t: t, wf: _style.widthFrac));
 
     // fresh live snapshot: dot or eraser ring
     _liveSegments.clear();
@@ -673,7 +676,6 @@ class InkEngineController {
     final pressure =
         smoothPressure(_lastPressure, effectivePressure(rawPressure, pointerType));
     _lastPressure = pressure;
-    _samples.add(InkSample(x: pt.x, y: pt.y, p: pressure, t: timeStamp));
     // width of THIS segment
     final base = _style.widthFrac * _pxPerWidth();
     final w = _style.kind == InkToolKind.highlighter
@@ -685,6 +687,11 @@ class InkEngineController {
             prevPx: _lastWidthPx,
             kind: InkToolKind.pen,
           ));
+    // wf: capture THIS segment's live width (the exact value the segment
+    // below paints) — commit replays it so pen-up doesn't re-derive thinner
+    // widths
+    _samples.add(InkSample(
+        x: pt.x, y: pt.y, p: pressure, t: timeStamp, wf: w / _pxPerWidth()));
     final newMid = InkPt((last.x + pt.x) / 2, (last.y + pt.y) / 2);
     // ruler straightening: while every sample hugs the edge, paint a straight
     // preview along it instead of the freehand curve; the first stray sample
@@ -992,4 +999,6 @@ class _FracSample implements StrokePointLike {
   double get y => pt.y;
   @override
   double? get p => null;
+  @override
+  double? get wf => null;
 }
