@@ -254,10 +254,10 @@ export function ToolDock(props: ToolDockProps) {
           </div>
           <p className="mt-2 text-xs text-slate-500">
             {palmRejection === 'off'
-              ? 'Finger draws like the pen.'
+              ? 'Everything draws.'
               : palmRejection === 'strict'
-                ? 'Once the pencil has been used, finger never draws — best for pencil-first writing.'
-                : 'Finger draws again shortly after the pencil rests.'}
+                ? 'Once the pencil has been used, touch never draws — and while writing, any second contact is a palm.'
+                : 'Rejects palm-sized contacts (works without a pencil — finger or any stylus); after the pencil rests, finger draws again.'}
           </p>
         </div>
       )}

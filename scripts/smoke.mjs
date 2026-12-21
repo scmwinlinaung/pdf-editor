@@ -1877,6 +1877,40 @@ globalThis.fetch = realFetch;
   check('palm: reset clears penSeen', !penSeenThisSession());
 }
 
+// 45b. palm rejection by CONTACT SIZE (engine core) — pen-less tablets
+// (Galaxy Tab A7 Lite + capacitive stylus) never emit 'pen', so contact size
+// is the only palm signal. The classifier must self-calibrate (both a small
+// and a large contact seen) before rejecting anything, so a digitizer that
+// reports one constant size can never block all drawing.
+{
+  const {
+    noteContactSize,
+    palmSizedContact,
+    resetContactSizeCalibration,
+    PALM_MIN_CONTACT_PX,
+  } = await import('../packages/ink-engine/src/core/palmRejection.ts');
+  resetContactSizeCalibration();
+  check('palm size: stylus/finger contacts are below the palm line', PALM_MIN_CONTACT_PX === 110);
+  // uncalibrated: even an obvious palm draws (one dot may slip through once)
+  check('palm size: uncalibrated → palm-sized contact not rejected', !palmSizedContact(280));
+  // browser that doesn't report size (width/height = 1) stays inert forever
+  noteContactSize(1);
+  check('palm size: size not reported (1px) never calibrates', !palmSizedContact(280));
+  resetContactSizeCalibration();
+  // real session: stylus (~20px), finger (~70px), then the palm lands
+  noteContactSize(20);
+  check('palm size: small seen, still no rejection', !palmSizedContact(280));
+  noteContactSize(100);
+  check('palm size: gap contact (89–109px) is neither bucket', !palmSizedContact(280));
+  noteContactSize(280); // palm lands — rejected AND calibrates in one event
+  check('palm size: palm contact rejected once calibrated', palmSizedContact(280));
+  check('palm size: finger still draws after calibration', !palmSizedContact(70));
+  check('palm size: stylus still draws after calibration', !palmSizedContact(20));
+  check('palm size: second palm rejected immediately', palmSizedContact(200));
+  resetContactSizeCalibration();
+  check('palm size: reset returns to uncalibrated', !palmSizedContact(280));
+}
+
 // 44. Drive duplicate defense — contentFingerprint must be blind to exactly
 // what restoreBackup changes (ids, revs, timestamps, asset-id remaps) and
 // sensitive to real content (name, strokes, asset bytes) — that makes

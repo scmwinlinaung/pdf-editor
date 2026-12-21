@@ -19,7 +19,13 @@ import { findImageAt } from '../core/hitTest';
 import { drawDot, drawQuadSegment, clearCanvas } from './renderer';
 import { projectOnEdge, RULER_TOL_PX, type RulerEdge } from '../core/ruler';
 import type { NoteImageItem, NoteShapeItem, NoteStroke } from '../core/model';
-import { notePenActivity, palmRejectsTouch, penSeenThisSession } from '../core/palmRejection';
+import {
+  noteContactSize,
+  notePenActivity,
+  palmRejectsTouch,
+  palmSizedContact,
+  penSeenThisSession,
+} from '../core/palmRejection';
 
 export interface InkEngineCallbacks {
   /** finished stroke (pointer-up). Host converts fractions + widthsPx. */
@@ -93,6 +99,8 @@ export const inkCounters = {
   cancelDrop: 0,
   /** second pen contact took over from an unfinished stroke */
   penTakeover: 0,
+  /** touch contact rejected by SIZE (palm-sized) or strict second-contact rule */
+  palmSizeReject: 0,
 };
 
 export class InkEngine {
@@ -300,6 +308,23 @@ export class InkEngine {
     if (touchIsPalm) {
       e.preventDefault();
       return;
+    }
+
+    // Pen-less tablets (Galaxy Tab A7 Lite + capacitive stylus, finger
+    // writers) never emit 'pen', so the window above is inert there. The
+    // digitizer still tells palm from pen by CONTACT SIZE — see
+    // core/palmRejection. Strict adds a crude guarantee for devices whose
+    // size reports are unusable: while a stroke is in flight, ANY second
+    // touch is a palm (fast-writing handoff is sacrificed there).
+    if (e.pointerType === 'touch' && this.palmRejection !== 'off') {
+      const contactPx = Math.max(e.width, e.height);
+      noteContactSize(contactPx);
+      const strictSecond = this.palmRejection === 'strict' && this.activeId !== null;
+      if (strictSecond || palmSizedContact(contactPx)) {
+        inkCounters.palmSizeReject++;
+        e.preventDefault();
+        return;
+      }
     }
 
     const pt = this.mapEvent(e);

@@ -1042,6 +1042,78 @@ if (!process.env.SKIP_TTS_E2E) {
   await page.close();
 }
 
+// --- Test 22b2-palm: notes — palm rejection by contact size (pen-less tablets) ---
+// The Tab A7 Lite class of devices never emits pointerType:'pen', so the
+// pen-window can't help there. Android digitizers report the touch contact's
+// size (PointerEvent.width/height, CSS px): stylus ~20px, finger ~70px, palm
+// ~280px. Synthetic touch events with those sizes must draw / draw / reject.
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/notes/`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'New note' }).first().click();
+  await page.locator('canvas').first().waitFor({ timeout: 15000 });
+  await page.waitForTimeout(600);
+
+  // dispatch a touch gesture straight onto the live ink canvas — the only
+  // one with touch-action:none (synthetic dispatch skips hit-testing, so
+  // below-the-fold coordinates are fine: the engine clamps them to the page)
+  const touchStroke = (id, contactPx, xF, yF) =>
+    page
+      .evaluate(([id, contactPx, xF, yF]) => {
+        const el = [...document.querySelectorAll('canvas')].find(
+          (c) => getComputedStyle(c).touchAction === 'none',
+        );
+        if (!el) return 'live canvas not found';
+        const r = el.getBoundingClientRect();
+        const x = r.left + r.width * xF;
+        const y = r.top + r.height * yF;
+        const base = {
+          bubbles: true,
+          cancelable: true,
+          pointerId: id,
+          pointerType: 'touch',
+          isPrimary: true,
+          width: contactPx,
+          height: contactPx,
+          pressure: 0.5,
+          buttons: 1,
+        };
+        el.dispatchEvent(new PointerEvent('pointerdown', { ...base, clientX: x, clientY: y }));
+        el.dispatchEvent(new PointerEvent('pointermove', { ...base, clientX: x + 40, clientY: y + 10 }));
+        el.dispatchEvent(new PointerEvent('pointerup', { ...base, clientX: x + 40, clientY: y + 10 }));
+        return null;
+      }, [id, contactPx, xF, yF]);
+
+  const strokes = () => page.evaluate(() => window.__notesDebug.strokes().length);
+  const debug = () => page.evaluate(() => ({ strokes: window.__notesDebug.strokes().length, ink: { ...window.__notesDebug.ink } }));
+
+  // 1. stylus-sized contact draws (and calibrates the small bucket)
+  let err = await touchStroke(51, 20, 0.2, 0.3);
+  await page.waitForTimeout(300);
+  const afterStylus = await strokes();
+  check('palm size: stylus-sized touch draws', !err && afterStylus === 1, err ?? `strokes=${afterStylus}`);
+
+  // 2. palm-sized contact is rejected — strokes stay at 1 (a committed palm
+  // would make it 2; the ink counter lags until the next doc-driven render,
+  // so it is asserted after stroke 3 below)
+  err = await touchStroke(52, 280, 0.5, 0.5);
+  await page.waitForTimeout(300);
+  const afterPalm = await strokes();
+  check('palm size: palm-sized touch rejected', !err && afterPalm === 1, err ?? `strokes=${afterPalm}`);
+
+  // 3. finger still draws after calibration (no over-rejection) — its commit
+  // re-renders and refreshes the __notesDebug.ink counter snapshot
+  err = await touchStroke(53, 70, 0.35, 0.6);
+  await page.waitForTimeout(300);
+  const afterFinger = await debug();
+  check(
+    'palm size: finger still draws after calibration',
+    !err && afterFinger.strokes === 2 && afterFinger.ink.palmSizeReject >= 1,
+    err ?? `strokes=${afterFinger.strokes} palmSizeReject=${afterFinger.ink.palmSizeReject}`,
+  );
+  await page.close();
+}
+
 // --- Test 22b2-ruler: notes — ruler scales with the viewport; end handles resize length, top grip resizes thickness (screen-clamped) ---
 {
   const page = await newPage();
