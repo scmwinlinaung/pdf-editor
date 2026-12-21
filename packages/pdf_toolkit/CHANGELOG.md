@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.3.0
+
+- **Post-quantum whole-file encryption** — the first async operations in this
+  package (PBKDF2 at 600 000 iterations must not block a UI isolate; everything
+  else stays sync):
+  - `encryptPqc(input, recipients:, fileName:)` wraps any bytes (typically a
+    PDF) in a quantum-safe `.pqc` container: AES-256-GCM body, file key wrapped
+    per recipient — a **password** (PBKDF2-HMAC-SHA256, default 600 000
+    iterations) and/or an **X-Wing** hybrid quantum key (ML-KEM-768 + X25519,
+    via `post_quantum_cryptography`). 1–8 recipients.
+  - `decryptPqc(input, password:, secretKeys:, fileName:)` restores the exact
+    original bytes under the original name; fingerprint-matched keys are tried
+    first, then password records.
+  - `inspectEnvelope` / `isEnvelope` — header-only look at what unlocks a file
+    (no keys involved); powers "can be opened with …" UIs.
+  - The `PQC1` envelope format is byte-identical to the TypeScript twin
+    (`@winlinaung/pdf-toolkit/crypto`) — files cross-open in both directions,
+    proven by golden-fixture and cross-language tests.
+- New dependencies: `cryptography ^2.9.0` (AES-GCM-256 + PBKDF2-HMAC-SHA256) and
+  `post_quantum_cryptography ^0.2.3` (ML-KEM-768 + X25519, SHA-3/SHAKE).
+- New exceptions: `PqcEnvelopeException` (malformed envelope or wrong
+  credentials — retriable) and `PqcDataException` (body failed verification —
+  corrupted, not retriable).
+- `PqcRandomness` injects every random byte (CEK, nonces, salt, KEM
+  randomness) so goldens rebuild byte-for-byte.
+
 ## 0.2.0
 
 - **Rubber stamps** — the Dart twin of the website's EditorStampItem:

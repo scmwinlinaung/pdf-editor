@@ -1,7 +1,8 @@
 /// Pure-Dart PDF toolkit: merge, split, organize (reorder/rotate),
-/// JPEG-to-PDF, page numbers, text watermarks, and rubber stamps — the
-/// document-engine companion to the @winlinaung/pdf-toolkit npm package
-/// behind pdfeditor.asia.
+/// JPEG-to-PDF, page numbers, text watermarks, rubber stamps, and
+/// post-quantum whole-file encryption (.pqc containers, ML-KEM-768 +
+/// X25519) — the document-engine companion to the @winlinaung/pdf-toolkit
+/// npm package behind pdfeditor.asia.
 ///
 /// ```dart
 /// import 'dart:io';
@@ -15,6 +16,10 @@
 /// object streams), deep-copy what they keep, and emit a fresh classic-xref
 /// PDF. Encrypted input throws [PdfEncryptedException]; unreadable structure
 /// throws [PdfStructureException].
+///
+/// The post-quantum pair — [encryptPqc] / [decryptPqc] — is the only ASYNC
+/// part of this package (PBKDF2 at 600 000 iterations must not block a UI
+/// isolate). Everything else stays sync.
 library;
 
 export 'src/annotations.dart' show AnnotationHistory;
@@ -25,7 +30,37 @@ export 'src/errors.dart'
         PdfEncryptedException,
         PdfStructureException,
         PdfToolkitException,
+        PqcDataException,
+        PqcEnvelopeException,
         UnsupportedFeatureException;
+export 'src/envelope.dart'
+    show
+        CEK_LEN,
+        DEFAULT_ITERATIONS,
+        ENVELOPE_MAGIC,
+        ENVELOPE_VERSION,
+        KEY_FP_LEN,
+        KDF_PBKDF2_SHA256,
+        MAX_ITERATIONS,
+        MAX_META_LEN,
+        MAX_RECIPIENTS,
+        MIN_CIPHER_LEN,
+        MIN_ITERATIONS,
+        NONCE_LEN,
+        RECIPIENT_PASSWORD,
+        RECIPIENT_XWING,
+        SALT_LEN,
+        TAG_LEN,
+        XWING_CT_LEN,
+        InspectedEnvelope,
+        InspectedRecipient,
+        ParsedEnvelope,
+        ParsedPasswordRecipient,
+        ParsedRecipient,
+        ParsedXwingRecipient,
+        inspectEnvelope,
+        isEnvelope,
+        parseEnvelope;
 export 'src/fonts.dart'
     show
         boldHeightAtSize,
@@ -64,6 +99,17 @@ export 'src/operations.dart'
         splitPdf,
         watermarkPdf;
 export 'src/page_ranges.dart' show RangeParseResult, parsePageRanges;
+export 'src/pqc.dart'
+    show
+        XWING_KEK_LABEL,
+        PqcRandomness,
+        PqcRecipient,
+        RecipientPassword,
+        RecipientXwing,
+        decryptPqc,
+        encryptPqc,
+        xwingFingerprint,
+        xwingPublicKeyFromSeed;
 export 'src/reader.dart' show PageInfo, PdfReader;
 export 'src/stamps.dart'
     show

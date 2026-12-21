@@ -28,3 +28,17 @@ class PdfStructureException extends PdfToolkitException {
 class UnsupportedFeatureException extends PdfToolkitException {
   const UnsupportedFeatureException(super.message);
 }
+
+/// A `.pqc` container problem: either the envelope bytes are malformed
+/// (fail-closed parse) or the supplied password / keys did not unlock it.
+/// Both cases are safe to retry with different credentials — unlike
+/// [PqcDataException], nothing was decrypted yet.
+class PqcEnvelopeException extends PdfToolkitException {
+  const PqcEnvelopeException(super.message);
+}
+
+/// The file key unwrapped but the encrypted body failed AES-GCM
+/// verification — the `.pqc` file is corrupted. Not retriable.
+class PqcDataException extends PqcEnvelopeException {
+  const PqcDataException(super.message);
+}
