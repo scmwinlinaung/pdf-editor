@@ -250,6 +250,113 @@ check(
   JSON.stringify(sImgs.map((im) => ({ w: im.drawWidth, h: im.drawHeight }))),
 );
 
+// 13b. stamp burn (shared stampLayout math + rotated pivot + opacity + borders)
+const stampMod = await import('../packages/pdf-toolkit/src/engines/annotate.ts');
+const { stampLayout } = stampMod;
+const { PDFRawStream, PDFDict, PDFName, PDFNumber, PDFArray, decodePDFRawStream } = await import('@cantoo/pdf-lib');
+// fake metrics font — stampLayout is scale-free (measures at fs×1000)
+const fakeFont = { widthOfTextAtSize: (s, size) => s.length * size * 0.5 };
+const L1 = stampLayout({ text: 'PAID', wFrac: 0.5, fontSizeFrac: 0.1 }, fakeFont, 595.28 / 841.89);
+check(
+  'stampLayout: single line, height formula',
+  L1.lines.length === 1 &&
+    L1.lines[0] === 'PAID' &&
+    Math.abs(L1.textWW - 0.2) < 1e-9 &&
+    Math.abs(L1.boxHW - 0.215) < 1e-9 && // 1×1.25×0.1 + 2×0.45×0.1
+    Math.abs(L1.boxHFracH - 0.215 * (595.28 / 841.89)) < 1e-9,
+  JSON.stringify(L1),
+);
+const L2 = stampLayout({ text: 'APPROVED STAMP HERE', wFrac: 0.35, fontSizeFrac: 0.08 }, fakeFont, 0.7);
+check(
+  'stampLayout: wraps and derives height from line count',
+  JSON.stringify(L2.lines) === JSON.stringify(['APPROVED', 'STAMP', 'HERE']) &&
+    Math.abs(L2.boxHW - (3 * 1.25 * 0.08 + 2 * 0.45 * 0.08)) < 1e-9 &&
+    Math.abs(L2.innerWW - (0.35 - 2 * 0.6 * 0.08)) < 1e-9,
+  JSON.stringify(L2),
+);
+
+const stampFile = await makeSamplePdf(1, 'stampbase');
+const stampOut = await annotatePdf(ctx([stampFile], {
+  items: [
+    { id: 'sp1', type: 'stamp', pageIndex: 0, xFrac: 0.2, yFrac: 0.3, wFrac: 0.4, text: 'REVIEWED', fontSizeFrac: 0.05, color: '#dc2626', rotDeg: 15, opacity: 0.85, border: 'double' },
+    { id: 'sp2', type: 'stamp', pageIndex: 0, xFrac: 0.2, yFrac: 0.5, wFrac: 0.4, text: 'PAID', fontSizeFrac: 0.05, color: '#1d4ed8', rotDeg: 0, opacity: 1, border: 'single' },
+  ],
+  outputSuffix: 'edited',
+}));
+const sbytes = new Uint8Array(await stampOut[0].blob.arrayBuffer());
+const stdoc = await PDFDocument.load(sbytes);
+const stampAssets = await stdoc.getPage(0).extractContents();
+const stampText = stampAssets.filter((as) => as.kind === 'text').map((as) => as.getText?.() ?? '').join(' ');
+check('stamp text extractable', stampText.includes('REVIEWED') && stampText.includes('PAID'), stampText.slice(0, 80));
+
+// rotated baseline anchor: recompute with REAL Helvetica-Bold metrics and
+// compare against the Tm translation pdf-lib actually wrote (<1 pt)
+const probeDoc = await PDFDocument.create();
+const hb = await probeDoc.embedFont(StandardFonts.HelveticaBold);
+const pageW = 595.28;
+const pageH = 841.89;
+const stampItem = { xFrac: 0.2, yFrac: 0.3, wFrac: 0.4, text: 'REVIEWED', fontSizeFrac: 0.05 };
+const LR = stampLayout(stampItem, hb, pageW / pageH);
+const fsPt = stampItem.fontSizeFrac * pageW;
+const boxHpt = LR.boxHW * pageW;
+const ax = stampItem.xFrac * pageW;
+const ay = pageH - stampItem.yFrac * pageH - boxHpt; // shared pivot (bottom-left)
+const th = (-15 * Math.PI) / 180;
+const cos = Math.cos(th);
+const sin = Math.sin(th);
+const lineW = hb.widthOfTextAtSize('REVIEWED', fsPt);
+const dx = LR.padXW * pageW + (LR.innerWW * pageW - lineW) / 2;
+const dy = boxHpt - LR.padYW * pageW - fsPt;
+const expX = ax + dx * cos - dy * sin;
+const expY = ay + dx * sin + dy * cos;
+// decode the page content (cantoo save Flate-compresses streams; text ops
+// come out as `<hex> Tj`, border rects as stroked `m/l/h/S` paths)
+const contentsRef = stdoc.getPage(0).node.Contents();
+const cRefs = contentsRef instanceof PDFArray ? contentsRef.asArray() : contentsRef ? [contentsRef] : [];
+let stampStreams = '';
+for (const r of cRefs) {
+  const stream = stdoc.context.lookup(r);
+  if (stream instanceof PDFRawStream) {
+    stampStreams += Buffer.from(decodePDFRawStream(stream).decode()).toString('latin1') + '\n';
+  }
+}
+const stampTms = [
+  ...stampStreams.matchAll(/\/[A-Za-z0-9+-]+ ([\d.]+) Tf\s+[\d.]+ TL\s+(-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) Tm\s+<([0-9A-Fa-f]+)> Tj/g),
+];
+const reviewedTm = stampTms.find((m) => Buffer.from(m[8], 'hex').toString('latin1') === 'REVIEWED');
+check(
+  'stamp font size = fontSizeFrac × pageW',
+  !!reviewedTm && Math.abs(Number(reviewedTm[1]) - fsPt) < 0.01,
+  reviewedTm ? `got ${reviewedTm[1]} want ${fsPt}` : 'REVIEWED Tj not found',
+);
+check(
+  'stamp rotated anchor matches burn math (<1pt)',
+  !!reviewedTm && Math.abs(Number(reviewedTm[6]) - expX) < 1 && Math.abs(Number(reviewedTm[7]) - expY) < 1,
+  reviewedTm ? `got x=${reviewedTm[6]} y=${reviewedTm[7]} want x=${expX} y=${expY}` : 'REVIEWED Tj not found',
+);
+// opacity 0.85 lands as an ExtGState /ca — resolve via the page's resource
+// refs (object-stream-packed dicts don't show in enumerateIndirectObjects)
+const gsDict = stdoc.getPage(0).node.Resources()?.lookupMaybe(PDFName.of('ExtGState'), PDFDict);
+const stampCas = [];
+if (gsDict) {
+  for (const [, v] of gsDict.entries()) {
+    const d = stdoc.context.lookup(v);
+    const ca = d instanceof PDFDict ? d.get(PDFName.of('ca')) : null;
+    if (ca instanceof PDFNumber) stampCas.push(ca.asNumber());
+  }
+}
+check('stamp opacity → ExtGState /ca 0.85', stampCas.some((v) => Math.abs(v - 0.85) < 1e-9), JSON.stringify(stampCas));
+const stampBorders = stampStreams.split('\n').filter((l) => l.trim() === 'S').length;
+check('stamp borders burned: double(2) + single(1) rects', stampBorders === 3, `S ops: ${stampBorders}`);
+
+// metrics probe the overlay/StampPad share with the burn
+const { getStampFontFor } = await import('../packages/pdf-toolkit/src/core/fonts.ts');
+const probeFont = await getStampFontFor('REVIEWED');
+check(
+  'getStampFontFor: win → Helvetica-Bold metrics',
+  Math.abs(probeFont.widthOfTextAtSize('REVIEWED', fsPt) - hb.widthOfTextAtSize('REVIEWED', fsPt)) < 1e-9,
+);
+
 // 14. TTS text helpers (pure — no models loaded)
 const ttsText = await import('../packages/pdf-toolkit/src/speech/text.ts');
 const sentences = ttsText.splitSentences('Dr. Smith visited Washington. He arrived at 5 p.m. on Tue.');

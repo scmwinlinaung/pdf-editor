@@ -129,3 +129,25 @@ export async function loadCaveat(): Promise<ArrayBuffer> {
   if (!res.ok) throw new Error('Font load failed');
   return res.arrayBuffer();
 }
+
+// --- stamp metrics probe -----------------------------------------------------
+
+const stampProbeFonts = new Map<'win' | 'uni', Promise<PDFFont>>();
+
+/** A metrics-only font matching what the stamp burn uses (bold weight):
+ * Helvetica-Bold for WinAnsi text, NotoSans-Bold otherwise. Cached — the
+ * throwaway doc is never saved. Powers stampLayout in the editor overlay and
+ * the StampPad preview so wrap/height match the burn exactly. */
+export function getStampFontFor(text: string): Promise<PDFFont> {
+  const key = isWinAnsi(text) ? 'win' : 'uni';
+  let p = stampProbeFonts.get(key);
+  if (!p) {
+    p = (async () => {
+      const { PDFDocument } = await getPdfLib();
+      const probe = await PDFDocument.create();
+      return getFontFor(probe, key === 'win' ? 'A' : '同', undefined, true);
+    })();
+    stampProbeFonts.set(key, p);
+  }
+  return p;
+}

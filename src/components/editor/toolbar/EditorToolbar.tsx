@@ -24,6 +24,7 @@ import {
   PenLine,
   Redo2,
   Search,
+  Stamp,
   Trash2,
   Type,
   Undo2,
@@ -63,6 +64,7 @@ interface EditorToolbarProps {
   addImageFile: (file: File) => void;
   cancelCrop: () => void;
   setSignPadOpen: Dispatch<SetStateAction<boolean>>;
+  setStampPadOpen: Dispatch<SetStateAction<boolean>>;
   items: EditorItem[];
   selected: EditorItem | null;
   selectedId: string | null;
@@ -104,6 +106,7 @@ export function EditorToolbar({
   addImageFile,
   cancelCrop,
   setSignPadOpen,
+  setStampPadOpen,
   items,
   selected,
   selectedId,
@@ -208,6 +211,12 @@ export function EditorToolbar({
         <button type="button" onClick={addCross} className={toolBtn(false)} title="Mark an X over content">
           <XIcon className="h-5 w-5" aria-hidden="true" />
           Cross
+        </button>
+      )}
+      {mode === 'edit' && (
+        <button type="button" onClick={() => setStampPadOpen(true)} className={toolBtn(false)} title="Create and place a rubber stamp">
+          <Stamp className="h-5 w-5" aria-hidden="true" />
+          Stamp
         </button>
       )}
       {mode === 'edit' && (

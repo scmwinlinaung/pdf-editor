@@ -5,7 +5,7 @@
 
 export { getPdfLib, loadPdf, probePdf, PdfEncryptedError, PdfPasswordError } from './pdfLib';
 export { getPdfJs } from './pdfjs';
-export { getFontFor, cssFontStack, isWinAnsi, loadCaveat } from './fonts';
+export { getFontFor, getStampFontFor, cssFontStack, isWinAnsi, loadCaveat } from './fonts';
 export type { NotoVariant, StandardFamily } from './fonts';
 export { parsePageRanges } from './ranges';
 export type { RangeParseResult } from './ranges';

@@ -99,7 +99,84 @@ export interface EditorInkItem {
   breaks?: number[];
 }
 
-export type EditorItem = EditorTextItem | EditorImageItem | EditorRectItem | EditorInkItem;
+export type StampBorder = 'none' | 'single' | 'double';
+
+/** Rubber stamp — bordered uppercase text mark. First item type with
+ * rotation + opacity. `rotDeg` is CLOCKWISE-positive (CSS convention); the
+ * burn negates it for pdf-lib's CCW-positive degrees(). Box height is never
+ * stored — stampLayout() derives it from the wrapped line count, shared by
+ * the DOM overlay and the burn so they always agree. */
+export interface EditorStampItem {
+  id: string;
+  type: 'stamp';
+  pageIndex: number;
+  /** top-left anchor of the UNROTATED box, fraction of page width/height */
+  xFrac: number;
+  yFrac: number;
+  /** box width as a fraction of page width — text wraps inside */
+  wFrac: number;
+  text: string;
+  /** font size as a fraction of page width */
+  fontSizeFrac: number;
+  /** hex; used for both the text and the border */
+  color: string;
+  /** rotation degrees, clockwise-positive, −45..45 */
+  rotDeg: number;
+  /** 0..1, applied to text, border, and optional fill */
+  opacity: number;
+  border: StampBorder;
+  /** optional translucent fill behind the text (hex) — no UI in v1 */
+  bgColor?: string;
+}
+
+export type EditorItem = EditorTextItem | EditorImageItem | EditorRectItem | EditorInkItem | EditorStampItem;
+
+/** Stamp geometry constants — shared by stampLayout (overlay + burn). All
+ * scale with font size so a resized stamp keeps its proportions. */
+export const STAMP_PAD_X = 0.6; // horizontal padding, × fontSize
+export const STAMP_PAD_Y = 0.45; // vertical padding, × fontSize
+export const STAMP_LINE_HEIGHT = 1.25; // matches the text-item burn lineHeight
+export const STAMP_BORDER_W = 0.055; // border width, × fontSize (min 0.75pt at burn)
+export const STAMP_DOUBLE_INSET = 0.14; // inner rect inset of 'double', × fontSize
+
+export interface StampLayout {
+  lines: string[];
+  /** all `*W` values are fractions of PAGE WIDTH (callers multiply by pageW
+   * or the display width) */
+  innerWW: number;
+  padXW: number;
+  padYW: number;
+  lineHeightW: number;
+  /** widest wrapped line — StampPad uses it to prefit the box width */
+  textWW: number;
+  /** box height as a fraction of PAGE WIDTH */
+  boxHW: number;
+  /** box height as a fraction of PAGE HEIGHT — the DOM % height and the
+   * burn pt height (boxHW × pageW == boxHFracH × pageH) */
+  boxHFracH: number;
+}
+
+/** Pure stamp geometry: wrap `text` inside the box, derive padding and box
+ * height. Shared by the burn engine and the DOM overlay so they always
+ * agree (calcWatermarkPosition pattern). `font` needs only
+ * widthOfTextAtSize, which is linear in size, so measuring at fs×1000 and
+ * dividing by 1000 keeps the wrap scale-free. */
+export function stampLayout(
+  item: Pick<EditorStampItem, 'text' | 'wFrac' | 'fontSizeFrac'>,
+  font: { widthOfTextAtSize(s: string, size: number): number },
+  pageAspect: number, // pageW / pageH (overlay passes display.w / display.h)
+): StampLayout {
+  const fs = item.fontSizeFrac;
+  const K = 1000;
+  const padXW = STAMP_PAD_X * fs;
+  const innerWW = Math.max(item.wFrac - 2 * padXW, 0.05);
+  const lines = wrapText(item.text, font, fs * K, innerWW * K);
+  const lineHeightW = STAMP_LINE_HEIGHT * fs;
+  const padYW = STAMP_PAD_Y * fs;
+  const textWW = Math.max(...lines.map((l) => font.widthOfTextAtSize(l, fs * K))) / K;
+  const boxHW = lines.length * lineHeightW + 2 * padYW;
+  return { lines, innerWW, padXW, padYW, lineHeightW, textWW, boxHW, boxHFracH: boxHW * pageAspect };
+}
 
 export interface AnnotateOptions {
   items: EditorItem[];
@@ -110,7 +187,7 @@ export interface AnnotateOptions {
 export async function annotatePdf({ files, options, report, signal }: ToolContext): Promise<OutputFile[]> {
   const opts = options as unknown as AnnotateOptions;
   const items = opts.items ?? [];
-  const { rgb, LineCapStyle } = await getPdfLib();
+  const { rgb, LineCapStyle, degrees } = await getPdfLib();
   const pdfBytes = await fileToUint8Array(files[0]);
   const doc = await loadPdf(pdfBytes);
   const pageCount = doc.getPageCount();
@@ -254,6 +331,81 @@ export async function annotatePdf({ files, options, report, signal }: ToolContex
           height: item.hFrac * pageH,
           color: rgb(c.r, c.g, c.b),
         });
+      } else if (item.type === 'stamp') {
+        // Helvetica-Bold (standard-14, zero embed) for WinAnsi text;
+        // getFontFor falls back to full-embed NotoSans-Bold otherwise.
+        const font = await getFontFor(doc, item.text, undefined, true);
+        const pageAspect = pageW / pageH;
+        const L = stampLayout(item, font, pageAspect);
+        const fsPt = item.fontSizeFrac * pageW;
+        const boxWpt = item.wFrac * pageW;
+        const boxHpt = L.boxHW * pageW; // === L.boxHFracH × pageH
+        // shared pivot: the box's bottom-left corner in PDF coords. Both
+        // border rects and every text line rotate about THIS point so they
+        // can never shear apart. pdf-lib rotates about each draw call's
+        // anchor, so text offsets are rotated manually with the same angle.
+        // rotDeg is CW-positive; pdf-lib degrees() is CCW-positive.
+        const ax = item.xFrac * pageW;
+        const ay = pageH - item.yFrac * pageH - boxHpt; // deliberately not clamped — clamping the rect alone would tear it from the text (the DOM shows the same overflow)
+        const th = (-item.rotDeg * Math.PI) / 180;
+        const cos = Math.cos(th);
+        const sin = Math.sin(th);
+        const deg = degrees(-item.rotDeg);
+        const c = hexToRgb(item.color);
+        const bw = Math.max(fsPt * STAMP_BORDER_W, 0.75);
+        if (item.bgColor) {
+          const bg = hexToRgb(item.bgColor);
+          page.drawRectangle({
+            x: ax,
+            y: ay,
+            width: boxWpt,
+            height: boxHpt,
+            rotate: deg,
+            color: rgb(bg.r, bg.g, bg.b),
+            opacity: item.opacity,
+          });
+        }
+        page.drawRectangle({
+          x: ax,
+          y: ay,
+          width: boxWpt,
+          height: boxHpt,
+          rotate: deg,
+          borderColor: rgb(c.r, c.g, c.b),
+          borderWidth: bw,
+          borderOpacity: item.opacity,
+        });
+        if (item.border === 'double') {
+          const inset = fsPt * STAMP_DOUBLE_INSET;
+          page.drawRectangle({
+            x: ax + inset,
+            y: ay + inset,
+            width: Math.max(boxWpt - 2 * inset, 1),
+            height: Math.max(boxHpt - 2 * inset, 1),
+            rotate: deg,
+            borderColor: rgb(c.r, c.g, c.b),
+            borderWidth: Math.max(bw * 0.6, 0.5),
+            borderOpacity: item.opacity,
+          });
+        }
+        const innerWpt = L.innerWW * pageW;
+        const padXpt = L.padXW * pageW;
+        const padYpt = L.padYW * pageW;
+        const lineHeightPt = L.lineHeightW * pageW;
+        for (const [i, line] of L.lines.entries()) {
+          const lineW = font.widthOfTextAtSize(line, fsPt);
+          const dx = padXpt + (innerWpt - lineW) / 2; // local offset, unrotated frame
+          const dy = boxHpt - padYpt - fsPt - i * lineHeightPt; // baseline height above the pivot
+          page.drawText(line, {
+            x: ax + dx * cos - dy * sin, // rotate the offset manually so the
+            y: ay + dx * sin + dy * cos, // text shares the border's pivot
+            size: fsPt,
+            font,
+            color: rgb(c.r, c.g, c.b),
+            opacity: item.opacity,
+            rotate: deg,
+          });
+        }
       } else {
         const image = embedded.get(item.id);
         if (!image) continue;

@@ -4,10 +4,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ChevronLeft, ChevronRight, Search, X as XIcon } from 'lucide-react';
 import { setPendingFiles } from '@/lib/pendingFiles';
-import type { EditorImageItem, EditorInkItem, EditorItem, EditorRectItem, EditorTextItem } from '@/lib/tools/annotate';
+import type { EditorImageItem, EditorInkItem, EditorItem, EditorRectItem, EditorStampItem, EditorTextItem, StampBorder } from '@/lib/tools/annotate';
+import { stampLayout, STAMP_BORDER_W, STAMP_DOUBLE_INSET, STAMP_LINE_HEIGHT, STAMP_PAD_X } from '@/lib/tools/annotate';
 import type { ImageSpan } from '@/lib/tools/imageSpans';
 import { cropImage, flipImage, loadImage, rotateImage, sampleCoverColor } from '@/lib/tools/imageTransforms';
+import { cssFontStack, getStampFontFor, isWinAnsi } from '@/lib/pdf/fonts';
 import { SignaturePad } from './SignaturePad';
+import { StampPad } from './StampPad';
 import { inkBBox, inkSegmentPoints } from './inkGeometry';
 import { EditorToolbar, ZOOM_MIN, ZOOM_MAX } from './toolbar/EditorToolbar';
 import { ItemPanels } from './panels/ItemPanels';
@@ -20,7 +23,6 @@ import { useImageSpans } from './hooks/useImageSpans';
 import { useVoiceAssistant } from './voice/useVoiceAssistant';
 import { VoicePanel } from './voice/VoicePanel';
 import { resolveFeedback, type VoiceCommandMatch } from '@/lib/voice/commands';
-import { cssFontStack } from '@/lib/pdf/fonts';
 import { REDACT_CATEGORIES, redactMatchKey, scanForSensitive, type RedactCategory, type RedactMatch } from '@/lib/tools/redactScan';
 import {
   findDeleteMatches,
@@ -44,6 +46,11 @@ interface PdfEditorProps {
 let idCounter = 0;
 const nextId = () => `item-${Date.now()}-${idCounter++}`;
 
+/** Approximate Helvetica-Bold metrics — one paint of slightly-off wrap beats
+ * a missing stamp box while the real probe font (getStampFontFor) loads. */
+const STAMP_FONT_FALLBACK = { widthOfTextAtSize: (s: string, size: number) => s.length * size * 0.58 };
+type StampMetricsFont = { widthOfTextAtSize(s: string, size: number): number };
+
 /** Crop window as normalized edges (0..1) of the item box, top-left origin. */
 interface CropEdges {
   l: number;
@@ -62,6 +69,21 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
   const [placingId, setPlacingId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [signPadOpen, setSignPadOpen] = useState(false);
+  const [stampPadOpen, setStampPadOpen] = useState(false);
+  // stamp overlay measures with the same fonts the burn embeds — Helvetica-Bold
+  // is free (standard-14); NotoSans-Bold is warmed lazily by insertStamp
+  const [stampFonts, setStampFonts] = useState<Record<'win' | 'uni', StampMetricsFont>>({ win: STAMP_FONT_FALLBACK, uni: STAMP_FONT_FALLBACK });
+  useEffect(() => {
+    let on = true;
+    getStampFontFor('A')
+      .then((f) => {
+        if (on) setStampFonts((s) => ({ ...s, win: f }));
+      })
+      .catch(() => {});
+    return () => {
+      on = false;
+    };
+  }, []);
   const [tool, setTool] = useState<'move' | 'edittext' | 'editimages' | 'draw'>('move');
   const [textSpans, setTextSpans] = useState<TextSpan[] | null>(null);
   // Edit Images mode: crop gesture state (detected spans live in useImageSpans)
@@ -386,6 +408,9 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
     stretched?: boolean;
     /** set for ink items — the whole stroke translates */
     origPoints?: Array<{ xFrac: number; yFrac: number }>;
+    /** set for stamp items — the corner handle scales the whole mark */
+    stamp?: boolean;
+    origFontSize?: number;
   } | null>(null);
 
   function onItemPointerDown(e: React.PointerEvent, item: EditorItem, kind: 'move' | 'resize' | 'resize-e' | 'resize-s') {
@@ -408,7 +433,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
       origX: item.type === 'ink' ? 0 : item.xFrac,
       origY: item.type === 'ink' ? 0 : item.yFrac,
       origW:
-        item.type === 'rect' || item.type === 'image'
+        item.type === 'rect' || item.type === 'image' || item.type === 'stamp'
           ? item.wFrac
           : item.type === 'text'
             ? (item.wFrac ?? 0.4)
@@ -418,6 +443,8 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
       rect: item.type === 'rect',
       stretched: isImage ? stretched : undefined,
       origPoints: item.type === 'ink' ? item.points : undefined,
+      stamp: item.type === 'stamp',
+      origFontSize: item.type === 'stamp' ? item.fontSizeFrac : undefined,
     };
     setSelectedId(item.id);
     setEditingId(null);
@@ -470,6 +497,16 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
         wFrac: newW,
         hFrac: Math.min(Math.max(drag.origH * ratio, 0.01), 1),
       } as Partial<EditorItem>);
+    } else if (drag.stamp) {
+      // corner on a stamp grows the whole mark — width AND font size keep
+      // their proportion, so text, padding, and border scale together
+      const dx = (e.clientX - drag.startX) / display.w;
+      const newW = Math.min(Math.max(drag.origW + dx, 0.05), 1);
+      const ratio = newW / Math.max(drag.origW, 1e-6);
+      updateItem(drag.id, {
+        wFrac: newW,
+        fontSizeFrac: Math.min(Math.max((drag.origFontSize ?? 0.07) * ratio, 0.01), 0.2),
+      } as Partial<EditorItem>);
     } else {
       const dx = (e.clientX - drag.startX) / display.w;
       updateItem(drag.id, {
@@ -506,9 +543,11 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
           ],
         });
       } else {
-        // center the image/box horizontally on the tap point
+        // center the image/box/stamp horizontally on the tap point
         const wFrac =
-          pending && (pending.type === 'image' || pending.type === 'rect') ? pending.wFrac : 0.4;
+          pending && (pending.type === 'image' || pending.type === 'rect' || pending.type === 'stamp')
+            ? pending.wFrac
+            : 0.4;
         updateItem(placingId, {
           xFrac: Math.min(Math.max(xFrac - wFrac / 2, 0), 1 - wFrac),
           yFrac: Math.max(yFrac, 0),
@@ -739,6 +778,35 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
       setPlacingId(item.id);
     };
     img.src = dataUrl;
+  }
+
+  /** StampPad → item: prefit the box to the text's natural width (so it never
+   * shows empty padding), then tap-to-place like Sign. Also warms the unicode
+   * probe font so the overlay measures CJK stamps exactly. */
+  async function insertStamp(cfg: { text: string; color: string; rotDeg: number; opacity: number; border: StampBorder }) {
+    setStampPadOpen(false);
+    const fs = 0.07;
+    const K = 1000;
+    const font = await getStampFontFor(cfg.text).catch(() => STAMP_FONT_FALLBACK);
+    setStampFonts((s) => ({ ...s, uni: font }));
+    const widest = Math.max(...cfg.text.split('\n').map((l) => font.widthOfTextAtSize(l, fs * K))) / K;
+    const item: EditorStampItem = {
+      id: nextId(),
+      type: 'stamp',
+      pageIndex: pageIdx,
+      xFrac: 0.3,
+      yFrac: 0.4,
+      wFrac: Math.min(Math.max(widest + 2 * STAMP_PAD_X * fs, 0.2), 0.85),
+      text: cfg.text,
+      fontSizeFrac: fs,
+      color: cfg.color,
+      rotDeg: cfg.rotDeg,
+      opacity: cfg.opacity,
+      border: cfg.border,
+    };
+    commit([...items, item]);
+    setSelectedId(item.id);
+    setPlacingId(item.id);
   }
 
   // --- existing-image editing (Edit Images mode) ---
@@ -1216,6 +1284,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
         addImageFile={addImageFile}
         cancelCrop={cancelCrop}
         setSignPadOpen={setSignPadOpen}
+        setStampPadOpen={setStampPadOpen}
         items={items}
         selected={selected}
         selectedId={selectedId}
@@ -1308,8 +1377,14 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
         >
           <span>
             Tap anywhere on the page to place your{' '}
-            {mode === 'sign' ? 'signature' : items.find((it) => it.id === placingId)?.type === 'rect' ? 'white-out box' : 'item'} —
-            then drag the handle to resize.
+            {mode === 'sign'
+              ? 'signature'
+              : items.find((it) => it.id === placingId)?.type === 'rect'
+                ? 'white-out box'
+                : items.find((it) => it.id === placingId)?.type === 'stamp'
+                  ? 'stamp'
+                  : 'item'}{' '}
+            — then drag the handle to resize.
           </span>
           <button
             type="button"
@@ -1444,6 +1519,11 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
             pageItems.map((item) => {
               const isEditing = editingId === item.id && item.type === 'text';
               const inkBox = item.type === 'ink' ? inkBBox(item.points, item.widthFrac) : null;
+              // same layout the burn uses → overlay wrap/height match the export
+              const stampL =
+                item.type === 'stamp'
+                  ? stampLayout(item, stampFonts[isWinAnsi(item.text) ? 'win' : 'uni'], display.w / display.h)
+                  : null;
               return (
                 <div
                   key={item.id}
@@ -1501,12 +1581,34 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                               width: `${inkBox!.wFrac * 100}%`,
                               height: `${inkBox!.hFrac * 100}%`,
                             }
-                          : {
-                              left: `${item.xFrac * 100}%`,
-                              top: `${item.yFrac * 100}%`,
-                              width: `${item.wFrac * 100}%`,
-                              height: item.type === 'image' && item.hFrac !== undefined ? `${item.hFrac * 100}%` : undefined,
-                            }
+                          : item.type === 'stamp'
+                            ? {
+                                left: `${item.xFrac * 100}%`,
+                                top: `${item.yFrac * 100}%`,
+                                width: `${item.wFrac * 100}%`,
+                                // height is derived, never stored — boxHFracH is a
+                                // fraction of PAGE HEIGHT
+                                height: `${(stampL?.boxHFracH ?? 0) * 100}%`,
+                                transform: `rotate(${item.rotDeg}deg)`,
+                                // same pivot as the burn: the box's bottom-left
+                                transformOrigin: 'left bottom',
+                                opacity: item.opacity,
+                                color: item.color,
+                                backgroundColor: item.bgColor,
+                                border:
+                                  item.border === 'none'
+                                    ? undefined
+                                    : `${Math.max(item.fontSizeFrac * display.w * STAMP_BORDER_W, 0.75)}px solid ${item.color}`,
+                                fontSize: `${item.fontSizeFrac * display.w}px`,
+                                fontWeight: 700,
+                                lineHeight: STAMP_LINE_HEIGHT,
+                              }
+                            : {
+                                left: `${item.xFrac * 100}%`,
+                                top: `${item.yFrac * 100}%`,
+                                width: `${item.wFrac * 100}%`,
+                                height: item.type === 'image' && item.hFrac !== undefined ? `${item.hFrac * 100}%` : undefined,
+                              }
                   }
                 >
                   {!isEditing && (
@@ -1539,6 +1641,25 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                             />
                           ))}
                         </svg>
+                      ) : item.type === 'stamp' && stampL ? (
+                        <>
+                          {/* pre-wrapped, centered per line — the burn centers
+                             each wrapped line the same way, so no wrap drift */}
+                          <span className="pointer-events-none flex h-full w-full flex-col items-center justify-center overflow-hidden whitespace-pre">
+                            {stampL.lines.map((l, li) => (
+                              <span key={li}>{l}</span>
+                            ))}
+                          </span>
+                          {item.border === 'double' && (
+                            <span
+                              className="pointer-events-none absolute"
+                              style={{
+                                inset: item.fontSizeFrac * display.w * STAMP_DOUBLE_INSET,
+                                border: `${Math.max(item.fontSizeFrac * display.w * STAMP_BORDER_W * 0.6, 0.5)}px solid ${item.color}`,
+                              }}
+                            />
+                          )}
+                        </>
                       ) : (
                         <span className="pointer-events-none">{item.text}</span>
                       )}
@@ -1775,6 +1896,8 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
       )}
 
       {signPadOpen && <SignaturePad onInsert={insertSignature} onClose={() => setSignPadOpen(false)} />}
+
+      {stampPadOpen && <StampPad onInsert={(cfg) => void insertStamp(cfg)} onClose={() => setStampPadOpen(false)} />}
     </div>
   );
 }

@@ -787,6 +787,9 @@ export const TOOLS: ToolConfig[] = [
       'online pdf editor',
       'add text to pdf',
       'edit pdf files',
+      'add stamp to pdf',
+      'pdf stamp',
+      'rubber stamp pdf',
       'redact pdf',
       'black out pdf text',
     ],
@@ -817,6 +820,10 @@ export const TOOLS: ToolConfig[] = [
       {
         q: 'Can I add notes to a scanned form?',
         a: 'Yes — that is the most popular use. Load the scanned PDF, click where you need to type, and add your answers directly on the form.',
+      },
+      {
+        q: 'Can I add a stamp like APPROVED or DRAFT to a PDF?',
+        a: 'Yes — the Stamp tool in the toolbar creates bordered rubber-stamp text marks: pick a preset (APPROVED, DRAFT, PAID, URGENT…), set the color, rotation, opacity, and single or double border, then tap the page to place it. Recently used stamps are saved on your device so you can reuse them in any document.',
       },
       {
         q: 'Can I redact sensitive information?',

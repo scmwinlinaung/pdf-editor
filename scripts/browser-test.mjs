@@ -535,6 +535,46 @@ async function canvasBox(page) {
   await page.close();
 }
 
+// --- Test 7n: stamp — pad → place → saved reuse → burned text extractable ---
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/edit-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
+  await page.getByRole('button', { name: 'Stamp', exact: true }).waitFor({ timeout: 30000 });
+  await page.getByRole('button', { name: 'Stamp', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Create stamp' });
+  await dialog.getByRole('button', { name: 'REVIEWED', exact: true }).click();
+  await dialog.getByLabel('Stamp text').waitFor({ timeout: 5000 });
+  check('preset fills the stamp text', (await dialog.getByLabel('Stamp text').inputValue()) === 'REVIEWED');
+  await dialog.getByRole('button', { name: 'Double', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Insert stamp' }).click();
+  await page.getByText(/Tap anywhere on the page to place your stamp/).waitFor({ timeout: 15000 });
+  const canvas = page.locator('canvas').first();
+  const box = await canvasBox(page);
+  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.3);
+  await page.getByText('Stamp options').waitFor({ timeout: 10000 });
+  check('stamp placed and selectable', true);
+  // saved for reuse across sessions — chip shows in the pad (and the panel
+  // behind it, so scope to the dialog)
+  await page.getByRole('button', { name: 'Stamp', exact: true }).click();
+  const dialog2 = page.getByRole('dialog', { name: 'Create stamp' });
+  await dialog2.getByLabel('Use saved stamp REVIEWED').waitFor({ timeout: 10000 });
+  check('stamp saved for reuse', true);
+  await dialog2.getByRole('button', { name: 'Cancel' }).click();
+  await page.waitForTimeout(200);
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByText('Done!').waitFor({ timeout: 30000 });
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download' }).first().click();
+  const dl = await download;
+  const path = await dl.path();
+  const outDoc = await PDFDocument.load(await readFile(path));
+  const assets = await outDoc.getPage(0).extractContents();
+  const text = assets.filter((a) => a.kind === 'text').map((a) => a.getText?.() ?? '').join(' ');
+  check('stamp burns extractable text', text.includes('REVIEWED'), text.slice(0, 60));
+  await page.close();
+}
+
 // --- Test 8: protected pdf on merge → error links to unlock ---
 {
   const page = await newPage();

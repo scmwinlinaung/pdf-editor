@@ -1,5 +1,6 @@
 'use client';
 
+import { useMemo } from 'react';
 import {
   ArrowDownToLine,
   ArrowUpToLine,
@@ -16,7 +17,8 @@ import {
 import type { EditorItem } from '@/lib/tools/annotate';
 import type { ImageSpan } from '@/lib/tools/imageSpans';
 import type { EditorTool } from '../toolbar/EditorToolbar';
-import { Button, Range } from '@/components/ui';
+import { loadSavedStamps } from '../StampPad';
+import { Button, Range, TextInput } from '@/components/ui';
 
 const TEXT_COLORS = ['#111827', '#dc2626', '#1d4ed8', '#059669'];
 /** Weight presets — `black` (900) burns Noto Sans Black; the standard-14
@@ -29,6 +31,8 @@ const TEXT_WEIGHTS = [
 const COVER_COLORS = ['#ffffff', '#fff7ed', '#fef9c3'];
 const RECT_COLORS = ['#ffffff', '#fef9c3', '#fecaca'];
 const INK_COLORS = ['#111827', '#dc2626', '#1d4ed8', '#059669'];
+const STAMP_COLORS = ['#dc2626', '#b91c1c', '#1d4ed8', '#059669', '#111827', '#475569'];
+const STAMP_ANGLES = [-45, -15, 0, 15, 45];
 
 interface ItemPanelsProps {
   tool: EditorTool;
@@ -79,6 +83,11 @@ export function ItemPanels({
 }: ItemPanelsProps) {
   const selectedWeightIdx =
     selected?.type === 'text' ? (selected.black ? 2 : selected.bold ? 1 : 0) : 0;
+  // saved stamps persist in localStorage — refreshed when the selection changes
+  const savedStamps = useMemo(
+    () => (selected?.type === 'stamp' ? loadSavedStamps() : []),
+    [selected?.type, selected?.id],
+  );
   return (
     <>
       {/* Selected text item editor */}
@@ -324,6 +333,155 @@ export function ItemPanels({
             </div>
           </div>
           <p className="mt-2 text-xs text-slate-400">Drag to move the whole drawing.</p>
+        </div>
+      )}
+
+      {/* Selected stamp options */}
+      {selected?.type === 'stamp' && (
+        <div className="rounded-2xl border border-brand-200 bg-brand-50/50 p-4">
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-sm font-bold text-slate-700">Stamp options</p>
+            <div className="flex gap-2">
+              <Button size="md" variant="ghost" onClick={() => removeItem(selected.id)}>
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                Remove
+              </Button>
+              <Button size="md" variant="ghost" onClick={() => setSelectedId(null)} aria-label="Close panel" title="Close panel">
+                <XIcon className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            </div>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <p className="text-xs font-medium text-slate-500">Text</p>
+              <TextInput
+                value={selected.text}
+                onChange={(e) => updateItem(selected.id, { text: e.target.value.toUpperCase().slice(0, 24) })}
+                aria-label="Stamp text"
+                maxLength={24}
+                className="mt-1 uppercase"
+              />
+            </div>
+            <div>
+              <p className="text-xs font-medium text-slate-500">Size ({Math.round(selected.fontSizeFrac * 1000) / 10}% of width)</p>
+              <Range
+                min={0.02}
+                max={0.15}
+                step={0.005}
+                value={selected.fontSizeFrac}
+                onChange={(e) => updateItem(selected.id, { fontSizeFrac: Number(e.target.value) })}
+                aria-label="Stamp size"
+              />
+            </div>
+            <div>
+              <p className="text-xs font-medium text-slate-500">Color</p>
+              <div className="mt-1.5 flex gap-2">
+                {STAMP_COLORS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    aria-label={`Stamp color ${c}`}
+                    aria-pressed={selected.color === c}
+                    onClick={() => updateItem(selected.id, { color: c })}
+                    className={`h-7 w-7 rounded-full ring-2 ring-offset-2 transition-all ${selected.color === c ? 'ring-brand-600' : 'ring-transparent'}`}
+                    style={{ backgroundColor: c }}
+                  />
+                ))}
+              </div>
+            </div>
+            <div>
+              <p className="text-xs font-medium text-slate-500">Width</p>
+              <Range
+                min={0.2}
+                max={0.85}
+                step={0.01}
+                value={selected.wFrac}
+                onChange={(e) => updateItem(selected.id, { wFrac: Number(e.target.value) })}
+                aria-label="Stamp width"
+                className="mt-2"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <p className="text-xs font-medium text-slate-500">Rotation ({selected.rotDeg}°)</p>
+              <Range
+                min={-45}
+                max={45}
+                step={5}
+                value={selected.rotDeg}
+                onChange={(e) => updateItem(selected.id, { rotDeg: Number(e.target.value) })}
+                aria-label="Stamp rotation"
+              />
+              <div className="mt-1 flex gap-1.5">
+                {STAMP_ANGLES.map((a) => (
+                  <button
+                    key={a}
+                    type="button"
+                    aria-label={`Rotate ${a} degrees`}
+                    aria-pressed={selected.rotDeg === a}
+                    onClick={() => updateItem(selected.id, { rotDeg: a })}
+                    className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset transition-colors ${
+                      selected.rotDeg === a ? 'bg-brand-600 text-white ring-brand-600' : 'bg-white text-slate-500 ring-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    {a}°
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="sm:col-span-2">
+              <p className="text-xs font-medium text-slate-500">Opacity ({Math.round(selected.opacity * 100)}%)</p>
+              <Range
+                min={0.3}
+                max={1}
+                step={0.05}
+                value={selected.opacity}
+                onChange={(e) => updateItem(selected.id, { opacity: Number(e.target.value) })}
+                aria-label="Stamp opacity"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <p className="text-xs font-medium text-slate-500">Border</p>
+              <div className="mt-1.5 flex gap-2">
+                {([
+                  { value: 'none', label: 'None' },
+                  { value: 'single', label: 'Single' },
+                  { value: 'double', label: 'Double' },
+                ] as const).map((b) => (
+                  <button
+                    key={b.value}
+                    type="button"
+                    aria-pressed={selected.border === b.value}
+                    onClick={() => updateItem(selected.id, { border: b.value })}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold ring-1 ring-inset transition-colors ${
+                      selected.border === b.value ? 'bg-brand-600 text-white ring-brand-600' : 'bg-white text-slate-600 ring-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    {b.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {savedStamps.length > 0 && (
+              <div className="sm:col-span-2">
+                <p className="text-xs font-medium text-slate-500">Saved stamps</p>
+                <div className="mt-1.5 flex flex-wrap gap-2">
+                  {savedStamps.map((s) => (
+                    <button
+                      key={s.text}
+                      type="button"
+                      aria-label={`Use saved stamp ${s.text}`}
+                      onClick={() => updateItem(selected.id, { ...s })}
+                      className="rounded-lg px-2 py-1 text-xs font-bold ring-1 ring-inset ring-slate-300 hover:bg-slate-50"
+                      style={{ color: s.color, transform: `rotate(${s.rotDeg}deg)` }}
+                    >
+                      {s.text}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+          <p className="mt-2 text-xs text-slate-400">Drag to move · corner handle grows the whole mark · rotation keeps the border and text together.</p>
         </div>
       )}
 
