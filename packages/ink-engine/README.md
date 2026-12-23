@@ -106,6 +106,10 @@ Web: IndexedDB database `pdfeditor-notes` v1 (stores: `notebooks`, `pages`, `ass
 degrades to a no-op storage and the editor keeps working. Swap in your own `NoteStore`
 for native platforms or custom backends.
 
+## Changelog
+
+See [CHANGELOG.md](./CHANGELOG.md) for what's new in each version.
+
 ## Buy me a coffee ☕
 
 If this package has been helpful to you, please kindly consider supporting its
