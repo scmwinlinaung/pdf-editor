@@ -16,8 +16,16 @@ class MemoryNoteStore implements NoteStore {
   @override
   Future<List<NoteNotebook>> listNotebooks() async {
     final list = [..._notebooks.values];
-    list.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-    return list;
+    // newest-first; ties keep store (insertion) order — Dart's List.sort is
+    // unstable and same-millisecond updatedAt must not flip rows (the web
+    // twin's Array.sort is stable, so this matches it)
+    final indexed = List<MapEntry<int, NoteNotebook>>.generate(
+        list.length, (i) => MapEntry(i, list[i]));
+    indexed.sort((x, y) {
+      final c = y.value.updatedAt.compareTo(x.value.updatedAt);
+      return c != 0 ? c : x.key.compareTo(y.key);
+    });
+    return indexed.map((e) => e.value).toList();
   }
 
   @override

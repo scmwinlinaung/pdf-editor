@@ -14,6 +14,11 @@
   second touch while a stroke is live as a palm.
 - Package-wide `dart format` refresh (current SDK formatter; no behavior
   changes outside the palm feature).
+- `MemoryNoteStore.listNotebooks` tie order is now deterministic —
+  same-millisecond `updatedAt` rows keep insertion order (stable sort),
+  matching the web twin; Dart's `List.sort` is unstable and could flip rows
+  run to run.
+
 ## 0.3.1
 
 - **Pen-up no longer fades strokes** — committed strokes now reuse the

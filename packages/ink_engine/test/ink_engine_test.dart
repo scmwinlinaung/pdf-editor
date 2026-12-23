@@ -759,11 +759,63 @@ void main() {
         pageCount: 0,
         audioIds: [],
       );
-      await store.putNotebook(a);
-      await store.putNotebook(b);
+      // pin distinct timestamps so the expected order doesn't depend on the
+      // wall clock (createNotebook stamps now; same-ms creation used to make
+      // this test depend on sort stability)
+      await store.putNotebook(NoteNotebook(
+        id: a.id,
+        v: a.v,
+        name: a.name,
+        createdAt: a.createdAt,
+        updatedAt: 300,
+        paper: a.paper,
+        ruled: a.ruled,
+        pageCount: a.pageCount,
+        audioIds: a.audioIds,
+      ));
+      await store.putNotebook(NoteNotebook(
+        id: b.id,
+        v: b.v,
+        name: b.name,
+        createdAt: b.createdAt,
+        updatedAt: 200,
+        paper: b.paper,
+        ruled: b.ruled,
+        pageCount: b.pageCount,
+        audioIds: b.audioIds,
+      ));
       await store.putNotebook(older);
       final list = await store.listNotebooks();
       expect(list.map((e) => e.id).toList(), [a.id, b.id, 'old']);
+
+      // same-millisecond updatedAt → insertion order (stable tie-break)
+      final tied1 = NoteNotebook(
+        id: 't1',
+        v: 1,
+        name: 't1',
+        createdAt: 0,
+        updatedAt: 500,
+        paper: PaperKind.a4,
+        ruled: false,
+        pageCount: 0,
+        audioIds: [],
+      );
+      final tied2 = NoteNotebook(
+        id: 't2',
+        v: 1,
+        name: 't2',
+        createdAt: 0,
+        updatedAt: 500,
+        paper: PaperKind.a4,
+        ruled: false,
+        pageCount: 0,
+        audioIds: [],
+      );
+      await store.putNotebook(tied1);
+      await store.putNotebook(tied2);
+      final tiedList = await store.listNotebooks();
+      expect(
+          tiedList.map((e) => e.id).toList(), ['t1', 't2', a.id, b.id, 'old']);
     });
 
     test('listPages sorts by order; cascade deletes pages + assets', () async {
