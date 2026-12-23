@@ -16,7 +16,9 @@
     "og": "node scripts/generate-og.mjs",
     "test": "tsx scripts/smoke.mjs",
     "test:e2e": "node scripts/browser-test.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "ci": "node scripts/ci.mjs",
+    "ci:watch": "node scripts/ci.mjs --watch"
   },
   "dependencies": {
     "@breezystack/lamejs": "1.2.7",
