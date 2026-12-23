@@ -1524,13 +1524,15 @@ const voice = await import('../src/lib/voice/commands.ts');
   const miss = eraseAtPoint([line(0.1, 0.5, 0.9, 0.5)], 0.5, 0.1, 30, 1);
   check('pixel erase: miss is a no-op', miss.removedIds.length === 0 && miss.added.length === 0);
 
-  // tiny remainder dropped (< 6 virtual px): 1px tail segment past the eraser
+  // tiny remainder dropped (< 6 virtual px): stroke pokes 5px past the
+  // eraser circle (x 835–895) — the surviving tail is under MIN_PIECE_LEN_PX
+  // (was: points without y made every distance NaN and this check vacuous)
   const tailStroke = {
     id: 'T', kind: 'pen', color: '#000', widthFrac: 0.004,
-    points: Array.from({ length: 20 }, (_, i) => ({ x: 0.1 + (0.75 * i) / 19 })).concat([{ x: 0.851, y: 0.5 }]),
+    points: [{ x: 0.869, y: 0.5 }, { x: 0.87, y: 0.5 }, { x: 0.9, y: 0.5 }], widths: [0.004, 0.004, 0.004],
   };
-  const tiny = eraseAtPoint([tailStroke], 0.84, 0.5, 30, 1);
-  check('pixel erase: sub-threshold remainder dropped', tiny.added.length === 0, JSON.stringify(tiny.added.map((p) => p.points.length)));
+  const tiny = eraseAtPoint([tailStroke], 0.865, 0.5, 30, 1);
+  check('pixel erase: sub-threshold remainder dropped', tiny.removedIds.includes('T') && tiny.added.length === 0, JSON.stringify(tiny.added.map((p) => p.points.length)));
 
   // single-point stroke within radius → removed
   const dot = { id: 'd', kind: 'pen', color: '#000', widthFrac: 0.004, points: [{ x: 0.5, y: 0.5 }] };

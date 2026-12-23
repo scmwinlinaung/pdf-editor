@@ -48,16 +48,20 @@ jobs:
         if: steps.gate.outputs.publish == 'true'
       - run: npm test
         if: steps.gate.outputs.publish == 'true'
-      - name: Bump patch version (registry is the source of truth)
+      - name: Resolve publish version (explicit bump wins, else patch)
         if: steps.gate.outputs.publish == 'true'
         working-directory: packages/ink-engine
         run: |
           LATEST=$(npm view "@winlinaung/ink-engine" version)
           LOCAL=$(node -p "require('./package.json').version")
-          BASE=$(node -e "const a=process.argv[1].split('.').map(Number),b=process.argv[2].split('.').map(Number);let hi=process.argv[1];for(let i=0;i<3;i++){if(a[i]!==b[i]){hi=a[i]>b[i]?process.argv[1]:process.argv[2];break}}console.log(hi)" "$LATEST" "$LOCAL")
-          echo "registry=$LATEST local=$LOCAL -> base=$BASE"
-          npm version "$BASE" --no-git-tag-version --allow-same-version
-          npm version patch --no-git-tag-version
+          HIGHEST=$(printf '%s\n%s\n' "$LATEST" "$LOCAL" | sort -V | tail -1)
+          if [ "$LOCAL" != "$LATEST" ] && [ "$HIGHEST" = "$LOCAL" ]; then
+            echo "explicit semver bump $LOCAL > registry $LATEST — publishing as-is (CHANGELOG must match)"
+          else
+            echo "registry=$LATEST local=$LOCAL -> patch bump off $HIGHEST"
+            npm version "$HIGHEST" --no-git-tag-version --allow-same-version
+            npm version patch --no-git-tag-version
+          fi
       - run: npm publish --access public
         if: steps.gate.outputs.publish == 'true'
         working-directory: packages/ink-engine

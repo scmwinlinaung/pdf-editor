@@ -8,7 +8,9 @@ export default defineConfig({
     react: 'src/react/index.ts',
     pdf: 'src/pdf/index.ts',
   },
-  format: ['esm'],
+  // ESM for bundlers, CJS for require()/Jest/React Native — with
+  // "type": "module" tsup emits the CJS copies as .cjs.
+  format: ['esm', 'cjs'],
   dts: true,
   sourcemap: true,
   clean: true,

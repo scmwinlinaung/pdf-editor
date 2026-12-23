@@ -1,7 +1,7 @@
 {
   "name": "@winlinaung/ink-engine",
-  "version": "0.1.17",
-  "description": "Core note-taking engine: pressure-tapered ink model, pixel eraser, ruler straightedge, persistence interface, React editor surface, PDF export and underlay import. DOM-free core \u2014 React Native-friendly.",
+  "version": "0.2.0",
+  "description": "Core note-taking engine: pressure-tapered ink model, pixel eraser, ruler straightedge, persistence interface, React editor surface, PDF export and underlay import. DOM-free core — React Native-friendly.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -10,23 +10,28 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
     },
     "./core": {
       "types": "./dist/core.d.ts",
-      "import": "./dist/core.js"
+      "import": "./dist/core.js",
+      "require": "./dist/core.cjs"
     },
     "./web": {
       "types": "./dist/web.d.ts",
-      "import": "./dist/web.js"
+      "import": "./dist/web.js",
+      "require": "./dist/web.cjs"
     },
     "./react": {
       "types": "./dist/react.d.ts",
-      "import": "./dist/react.js"
+      "import": "./dist/react.js",
+      "require": "./dist/react.cjs"
     },
     "./pdf": {
       "types": "./dist/pdf.d.ts",
-      "import": "./dist/pdf.js"
+      "import": "./dist/pdf.js",
+      "require": "./dist/pdf.cjs"
     },
     "./package.json": "./package.json"
   },
@@ -41,8 +46,8 @@
   },
   "scripts": {
     "build": "tsup",
-    "test": "cd ../.. && npm test",
-    "prepublishOnly": "npm run build && npm test"
+    "test": "vitest run",
+    "prepublishOnly": "npm run test && npm run build"
   },
   "dependencies": {
     "@cantoo/pdf-lib": "^2.11.1",
@@ -55,7 +60,8 @@
     "@types/react": "^19",
     "react": "^19.0.0",
     "tsup": "^8",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^4.1.12"
   },
   "keywords": [
     "ink",
