@@ -400,14 +400,14 @@ export function LibraryView({ onOpen }: { onOpen(id: string, folderId?: string |
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Your notes</h1>
           <p className="mt-1 text-sm text-slate-500">
             Handwritten notes stored privately on this device — nothing is uploaded.
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap sm:shrink-0">
           <input
             ref={pdfInputRef}
             type="file"
