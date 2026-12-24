@@ -38,9 +38,9 @@ jobs:
           if [ -z "$NPM_TOKEN" ]; then
             echo "publish=false" >> "$GITHUB_OUTPUT"
             echo "Repo secret NPM_TOKEN is not set — skipping publish. Add it under Settings → Secrets and variables → Actions, then re-run this workflow (Actions tab → Publish @winlinaung/pdf-toolkit → Run workflow)."
-          elif [[ "$(git log -1 --pretty=%s)" == release:* ]]; then
+          elif git log --format=%s "${{ github.event.before }}..HEAD" 2>/dev/null | grep -q '^release:'; then
             echo "publish=false" >> "$GITHUB_OUTPUT"
-            echo "HEAD is a release-sync commit — the version it names is already on the registry; skipping."
+            echo "This push contains a release-sync commit — the version it names is already on the registry; skipping (next real change publishes a fresh patch)."
           else
             echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
