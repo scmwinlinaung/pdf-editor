@@ -1,6 +1,6 @@
 {
   "name": "@winlinaung/pdf-toolkit",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "description": "17 client-side PDF tool engines (merge, split, organize, watermark, page numbers, protect/unlock, compress, OCR, Office/TTS/ASR convert), a post-quantum encryption envelope (.pqc, ML-KEM/X-Wing keys), and the shared pdf-lib/pdf.js plumbing behind pdfeditor.asia. Core is DOM-free and Node-safe.",
   "license": "Apache-2.0",
   "type": "module",
