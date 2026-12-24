@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.4.0
+
+- **PQC1 envelope recipient type 3 — general KEM recipients.** Wire layout:
+  `kemId u8 | keyFp(8) | kemCtLen u16 | kemCt(kemCtLen) | wrapNonce(12) |
+  wrapLen u16 | wrappedCEK(48)`; KEK = SHAKE256("pqc-envelope-v1/kem/<id>-kek"
+  ‖ sharedSecret). Envelope-local kemId registry: 1 = ML-KEM-768,
+  2 = ML-KEM-1024, 3 = ML-KEM-768-X25519 (kept for completeness — X-Wing
+  keeps emitting wire type 2 for backward compatibility), 4 = ML-KEM-768-P256,
+  5 = ML-KEM-1024-P384. Unknown ids fail closed. Byte-identical with the
+  TypeScript twin (`@winlinaung/pdf-toolkit/crypto`), cross-checked by the
+  committed golden fixture.
+- **CG hybrids live**: `RecipientKem`/`KemSecretKey` support the P-256/P-384
+  hybrid sets shipped in post_quantum_cryptography 0.4.0 (dependency bumped
+  from ^0.2.3). Their seeds are 32-byte root seeds, like X-Wing.
+- Goldens: `pqc-envelope-golden-v1.json` now also carries a type-3
+  ML-KEM-768 recipient; the cross-check decrypts TS-built type-2/type-3
+  envelopes on Dart and vice versa.
+- No changes to existing type 1 (password) / type 2 (X-Wing) layouts — files
+  encrypted with ≤ 0.3.x decrypt unchanged.
+
 ## 0.3.1
 
 - pub.dev packaging polish, no code changes: description trimmed to the

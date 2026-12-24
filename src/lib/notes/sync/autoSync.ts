@@ -5,8 +5,9 @@
 // silently. Announces each sweep on window event 'notes-autosync' so any
 // mounted view (library panel, editor) can surface progress.
 
-import { listNotebooks } from '@winlinaung/ink-engine/web';
-import { driveIsConnected, driveListBackups, removeDuplicateBackups, type DriveBackupInfo } from './googleDrive';
+import { listNotebooks, listFolders, putFolder } from '@winlinaung/ink-engine/web';
+import { pickFolderEnsures, pickFolderMoves } from '../folders';
+import { driveIsConnected, driveListBackups, ensureBackupRoot, ensureSubFolder, moveBackupFile, removeDuplicateBackups, renameDriveFolder, type DriveBackupInfo } from './googleDrive';
 import { syncNotebookToDrive } from './syncService';
 
 const INTERVAL_MS = 60_000;
@@ -73,6 +74,50 @@ export function announceAutoSync(summary: string, reconnected = false): void {
   announce({ summary, at: Date.now(), reconnected });
 }
 
+/** Best-effort folder reconcile inside the sweep: materialize new subfolders
+ * on Drive, push renames, and move backups whose note changed folders.
+ * Idempotent — every step keys off current Drive state and swallows errors
+ * (the next sweep retries). */
+export async function reconcileFoldersToDrive(): Promise<{ ensured: number; renamed: number; moved: number }> {
+  const [folders, notebooks, backups, rootId] = await Promise.all([
+    listFolders(),
+    listNotebooks(),
+    driveListBackups(),
+    ensureBackupRoot(),
+  ]);
+  let ensured = 0;
+  let renamed = 0;
+  let moved = 0;
+  // 1. create missing subfolders + push renames (record keeps the Drive id)
+  for (const { folder, needsCreate, needsRename } of pickFolderEnsures(folders)) {
+    try {
+      if (needsCreate || !folder.driveFileId) {
+        const id = await ensureSubFolder(rootId, folder.name, folder.driveFileId);
+        await putFolder({ ...folder, driveFileId: id, driveName: folder.name });
+        ensured += 1;
+      } else if (needsRename && folder.driveFileId) {
+        await renameDriveFolder(folder.driveFileId, folder.name);
+        await putFolder({ ...folder, driveName: folder.name });
+        renamed += 1;
+      }
+    } catch {
+      // offline / quota / race — the next sweep retries
+    }
+  }
+  // 2. move backups whose note's folder assignment changed (pickFolderMoves
+  // only acts when the target subfolder is known, so ordering with step 1 is safe)
+  const ops = pickFolderMoves({ notebooks, folders, rootId, backups });
+  for (const op of ops) {
+    try {
+      await moveBackupFile(op.fileId, op.addParentId, op.removeParentId);
+      moved += 1;
+    } catch {
+      // 404 (deleted elsewhere) / race — ignore, mirrors removeDuplicateBackups
+    }
+  }
+  return { ensured, renamed, moved };
+}
+
 async function sweep(): Promise<void> {
   // in-flight guard: a stalled sweep (dead-connection upload) must not let
   // interval ticks queue a burst of sweeps behind it — later ticks no-op
@@ -83,6 +128,7 @@ async function sweep(): Promise<void> {
     const notebooks = await listNotebooks();
     let backups = await driveListBackups(); // ONE query for the whole sweep
     backups = await removeDuplicateBackups(backups); // self-heal same-id / same-content dupes
+    await reconcileFoldersToDrive();
     const ids = pickAutoPushes(notebooks, backups);
     let pushed = 0;
     let failed = 0;

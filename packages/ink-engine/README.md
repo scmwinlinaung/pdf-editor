@@ -24,7 +24,7 @@ React components are layered behind separate entry points.
 | `@winlinaung/ink-engine/core` | Ink math (smoothing, widths, prediction, eraser geometry, hit-testing, shapes, ruler), note document model, `NoteStore` persistence interface | **Any** — web, React Native, Node |
 | `@winlinaung/ink-engine/web` | `InkEngine` (pointer capture, palm rejection, live prediction), canvas renderer, IndexedDB store (`defaultNoteStore`), page rasters | Web |
 | `@winlinaung/ink-engine/react` | `<NoteEditor>`, `<CanvasStage>`, `<ToolDock>`, `<PageRail>`, `<RulerOverlay>`, `useNoteDoc` | Web (React ≥ 18, Tailwind v4) |
-| `@winlinaung/ink-engine/pdf` | `exportNotebookToPdf` (notebook → PDF, pure JS), `importPdfAsNotebook` (PDF → notebook, pdfjs document injected by host) | Any |
+| `@winlinaung/ink-engine/pdf` | `exportNotebookToPdf` (notebook → PDF, pure JS), `importPdfAsNotebook` (PDF → notebook, pdfjs document injected by host), `openPdfAsNotebook` / `openImageAsNotebook` / `exportAnnotatedPdf` (one-call annotate surface) | Any |
 | `@winlinaung/ink-engine` | Convenience: core + the web store identity (not the DOM engine) | Web |
 
 ## Quick start (web)
@@ -42,6 +42,35 @@ function App({ notebookId }: { notebookId: string }) {
 App features (audio record/playback, OCR search, Drive backup) stay in your app and are
 injected through `NoteEditorProps` slots: `topBarExtras`, `stageOverlay`, `bottomBar`,
 `decorateStroke`, `onStrokeSelect`, `underlayDoc`, and `clock`.
+
+### Annotate a PDF or image
+
+Open a document as a notebook, let the user draw on it, flatten back to PDF:
+
+```tsx
+import { openPdfAsNotebook, exportAnnotatedPdf } from '@winlinaung/ink-engine/pdf';
+import { openImageAsNotebook } from '@winlinaung/ink-engine/pdf'; // PNG/JPEG; browsers re-encode WEBP
+import { useNoteDoc, NoteEditor } from '@winlinaung/ink-engine/react';
+import { defaultNoteStore } from '@winlinaung/ink-engine/web';
+import * as pdfjs from 'pdfjs-dist'; // you own the worker setup
+
+async function openFile(bytes: Uint8Array, name: string, mime: string) {
+  if (mime.startsWith('image/')) {
+    return openImageAsNotebook(defaultNoteStore, bytes, { fileName: name });
+  }
+  return openPdfAsNotebook(defaultNoteStore, bytes, {
+    fileName: name,
+    loadDocument: async (data) => await pdfjs.getDocument({ data: data.slice(0) }).promise,
+  });
+}
+
+// later, with the notebook open in <NoteEditor doc={useNoteDoc(id, true, defaultNoteStore)} />:
+const { bytes, name } = await exportAnnotatedPdf(defaultNoteStore, notebookId);
+download(bytes, name); // ink, shapes, text flattened onto the original pages
+```
+
+For PDFs, pass the loaded document as the `underlayDoc` prop so pages render behind
+the ink; image imports need no extra wiring — the image is the page.
 
 Styling: the React components use Tailwind v4 utility classes. Import
 `@winlinaung/ink-engine/css/ink-engine.css` into your global CSS for the brand tokens.

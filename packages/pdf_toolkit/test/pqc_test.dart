@@ -10,6 +10,8 @@ import 'dart:typed_data';
 
 import 'package:test/test.dart';
 import 'package:pdf_toolkit/pdf_toolkit.dart';
+import 'package:post_quantum_cryptography/post_quantum_cryptography.dart'
+    show mlKem768P256;
 
 Uint8List fx(String name) =>
     Uint8List.fromList(File('test/fixtures/$name').readAsBytesSync());
@@ -43,6 +45,8 @@ void main() {
   final envelope = hx(golden['envelopeHex'] as String);
   final password = golden['password'] as String;
   final seed = hx(golden['xwingSeedHex'] as String);
+  final kemId = golden['kemId'] as int;
+  final kem768Seed = hx(golden['kem768SeedHex'] as String);
 
   group('envelope format', () {
     test('isEnvelope / inspect parity with the fixture', () {
@@ -51,10 +55,14 @@ void main() {
       final info = inspectEnvelope(envelope);
       expect(info.version, 1);
       expect(info.name, 'golden.pdf');
-      expect(info.recipients.length, 2);
+      expect(info.recipients.length, 3);
       expect(info.recipients[0].type, 'password');
       expect(info.recipients[1].type, 'xwing');
       expect(info.recipients[1].keyFpHex, hasLength(16));
+      expect(info.recipients[2].type, 'kem');
+      expect(info.recipients[2].kemId, KEM_ML_KEM_768);
+      expect(info.recipients[2].kemName, 'ML-KEM-768');
+      expect(info.recipients[2].keyFpHex, hasLength(16));
     });
 
     test('truncated header is rejected', () {
@@ -75,6 +83,82 @@ void main() {
       expect(() => inspectEnvelope(bad), throwsA(isA<PqcEnvelopeException>()));
     });
 
+    test('unknown kemId rejected (fails closed)', () {
+      // ids 1-5 are live (post_quantum_cryptography 0.4 ships the CG
+      // hybrids) — flip the kemId to an unregistered id
+      final info = inspectEnvelope(envelope);
+      // walk to the kem record: 6 header bytes + password record + xwing record
+      var o = 6;
+      o += 1 +
+          1 +
+          4 +
+          1 +
+          SALT_LEN +
+          NONCE_LEN +
+          2 +
+          (CEK_LEN + TAG_LEN); // password
+      o += 1 +
+          KEY_FP_LEN +
+          XWING_CT_LEN +
+          NONCE_LEN +
+          2 +
+          (CEK_LEN + TAG_LEN); // xwing
+      final bad = Uint8List.fromList(envelope);
+      expect(bad[o], RECIPIENT_KEM);
+      bad[o + 1] = 250; // unregistered kemId
+      expect(() => inspectEnvelope(bad), throwsA(isA<PqcEnvelopeException>()));
+      expect(info.recipients[2].type, 'kem'); // sanity: original parses
+    });
+
+    test('CG hybrid (kemId 4) round trip: encrypt + decrypt', () async {
+      // P-256 hybrid seeds are 32-byte root seeds (like X-Wing)
+      final pSeed = Uint8List.fromList(List<int>.generate(32, (i) => 0x40 + i));
+      final env = await encryptPqc(
+        plaintext,
+        recipients: [RecipientKem(KEM_ML_KEM_768_P256, pSeed)],
+        fileName: 'golden.pdf',
+        randomness: PqcRandomness(
+          cek: hx(golden['cekHex'] as String),
+          contentNonce: hx(golden['contentNonceHex'] as String),
+          kemWrapNonce: [hx(golden['kemWrapNonceHex'] as String)],
+          kemEncapRandomness: [
+            Uint8List.fromList(List<int>.generate(
+                mlKem768P256.randomnessLength, (i) => 0x60 + (i % 60))),
+          ],
+        ),
+      );
+      final info = inspectEnvelope(env.bytes);
+      expect(info.recipients[0].type, 'kem');
+      expect(info.recipients[0].kemId, KEM_ML_KEM_768_P256);
+      expect(info.recipients[0].kemName, 'ML-KEM-768-P256');
+      final out = await decryptPqc(env.bytes,
+          kemKeys: [KemSecretKey(KEM_ML_KEM_768_P256, pSeed)],
+          fileName: 'golden.pqc');
+      expect(out.bytes, plaintext);
+    });
+
+    test('truncated kem ciphertext rejected', () {
+      // walk to the kem record and cut mid-ciphertext
+      var o = 6;
+      o += 1 +
+          1 +
+          4 +
+          1 +
+          SALT_LEN +
+          NONCE_LEN +
+          2 +
+          (CEK_LEN + TAG_LEN); // password
+      o += 1 +
+          KEY_FP_LEN +
+          XWING_CT_LEN +
+          NONCE_LEN +
+          2 +
+          (CEK_LEN + TAG_LEN); // xwing
+      final kemCtStart = o + 1 + 1 + KEY_FP_LEN + 2;
+      final short = envelope.sublist(0, kemCtStart + 500);
+      expect(() => parseEnvelope(short), throwsA(isA<PqcEnvelopeException>()));
+    });
+
     test('metadata not valid JSON rejected', () {
       // The meta JSON is plaintext after both recipient records — corrupt
       // the ':' after "name" so the object no longer parses.
@@ -93,6 +177,7 @@ void main() {
         recipients: [
           RecipientPassword(password, iterations: golden['iterations'] as int),
           RecipientXwing(seed),
+          RecipientKem(kemId, kem768Seed),
         ],
         fileName: golden['fileName'] as String,
         iterations: golden['iterations'] as int,
@@ -105,6 +190,8 @@ void main() {
           xwingEncapRandomness: [
             hx(golden['xwingEncapRandomnessHex'] as String)
           ],
+          kemWrapNonce: [hx(golden['kemWrapNonceHex'] as String)],
+          kemEncapRandomness: [hx(golden['kemEncapRandomnessHex'] as String)],
         ),
       );
       expect(out.name, 'golden.pqc');
@@ -122,6 +209,40 @@ void main() {
       final out = await decryptPqc(envelope,
           secretKeys: [seed], fileName: 'golden.pqc');
       expect(out.name, 'golden.pdf');
+      expect(out.bytes, plaintext);
+    });
+
+    test('decrypt with the kem key restores exact bytes', () async {
+      final out = await decryptPqc(envelope,
+          kemKeys: [KemSecretKey(kemId, kem768Seed)], fileName: 'golden.pqc');
+      expect(out.name, 'golden.pdf');
+      expect(out.bytes, plaintext);
+    });
+
+    test('kem key for another algorithm never unlocks', () async {
+      expect(
+        () => decryptPqc(envelope,
+            kemKeys: [KemSecretKey(KEM_ML_KEM_1024, kem768Seed)],
+            fileName: 'golden.pqc'),
+        throwsA(isA<PqcEnvelopeException>()),
+      );
+    });
+
+    test('type-3 round trip: kem-only envelope encrypts and opens', () async {
+      final env = await encryptPqc(plaintext,
+          recipients: [RecipientKem(kemId, kem768Seed)],
+          fileName: 'golden.pdf',
+          randomness: PqcRandomness(
+            cek: hx(golden['cekHex'] as String),
+            contentNonce: hx(golden['contentNonceHex'] as String),
+            kemWrapNonce: [hx(golden['kemWrapNonceHex'] as String)],
+            kemEncapRandomness: [hx(golden['kemEncapRandomnessHex'] as String)],
+          ));
+      final info = inspectEnvelope(env.bytes);
+      expect(info.recipients.length, 1);
+      expect(info.recipients[0].type, 'kem');
+      final out = await decryptPqc(env.bytes,
+          kemKeys: [KemSecretKey(kemId, kem768Seed)], fileName: 'golden.pqc');
       expect(out.bytes, plaintext);
     });
   });

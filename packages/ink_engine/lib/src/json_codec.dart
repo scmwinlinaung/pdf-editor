@@ -20,6 +20,7 @@ Map<String, dynamic> encodeNotebook(NoteNotebook nb) => {
       'pageCount': nb.pageCount,
       if (nb.thumbAssetId != null) 'thumbAssetId': nb.thumbAssetId,
       'audioIds': List<String>.of(nb.audioIds),
+      if (nb.folderId != null) 'folderId': nb.folderId,
     };
 
 /// Encode a page (with all strokes/texts/shapes/images) for storage. Pair

@@ -8,6 +8,7 @@ import {
   migratePage,
   newId,
   type AssetRecord,
+  type NoteFolder,
   type NoteNotebook,
   type NotePage,
 } from '@winlinaung/ink-engine/core';
@@ -24,6 +25,10 @@ export interface BundleManifest {
   pages: NotePage[];
   /** asset id → { mime, file: 'assets/<id>' } */
   assets: Array<{ id: string; mime: string; file: string }>;
+  /** folder NAME the note lived in (optional; v1 bundles from before folder
+   * support lack it). Name-keyed because local folder ids don't survive the
+   * cross-device restore below — it mints fresh ids. */
+  folderName?: string;
 }
 
 /** Collect every asset referenced by the notebook (underlays + images + audio + thumb). */
@@ -43,8 +48,9 @@ export async function collectNotebookAssets(nb: NoteNotebook, pages: NotePage[])
   return out;
 }
 
-/** Build the portable .zip for one notebook. */
-export async function buildBackupZip(nb: NoteNotebook, pages: NotePage[], assets: AssetRecord[]): Promise<Blob> {
+/** Build the portable .zip for one notebook. `folderName` rides the manifest
+ * so a cross-device restore can re-resolve the folder by NAME. */
+export async function buildBackupZip(nb: NoteNotebook, pages: NotePage[], assets: AssetRecord[], folderName?: string): Promise<Blob> {
   const { default: JSZip } = await import('jszip');
   const zip = new JSZip();
   const manifest: BundleManifest = {
@@ -54,6 +60,7 @@ export async function buildBackupZip(nb: NoteNotebook, pages: NotePage[], assets
     notebook: nb,
     pages,
     assets: assets.map((a) => ({ id: a.id, mime: a.mime, file: `assets/${a.id}` })),
+    ...(folderName ? { folderName } : {}),
   };
   zip.file('bundle.json', JSON.stringify(manifest));
   for (const a of assets) {
@@ -66,6 +73,7 @@ export interface ParsedBackup {
   notebook: NoteNotebook;
   pages: NotePage[];
   assets: Array<{ id: string; mime: string; bytes: Uint8Array }>;
+  folderName?: string;
 }
 
 /** Parse + validate a backup bundle. Throws on foreign/invalid zips. */
@@ -94,15 +102,20 @@ export async function parseBackupZip(file: Blob): Promise<ParsedBackup> {
     if (!f) continue;
     assets.push({ id: entry.id, mime: entry.mime || 'application/octet-stream', bytes: await f.async('uint8array') });
   }
-  return { notebook, pages, assets };
+  return { notebook, pages, assets, ...(manifest.folderName ? { folderName: manifest.folderName } : {}) };
 }
 
 /**
  * Import a parsed bundle as a NEW notebook: fresh ids for the notebook,
  * pages and assets, with underlay/audio references rewritten. Existing
  * notes are never overwritten. Returns the new notebook id.
+ *
+ * The source bundle's `notebook.folderId` is ALWAYS dropped — it named a
+ * folder on another device. When `resolveFolder` is given it re-resolves
+ * the folder by NAME (bundles carry folderName) and returns the local id
+ * to attach; otherwise the note lands in the library root.
  */
-export async function restoreBackup(parsed: ParsedBackup): Promise<string> {
+export async function restoreBackup(parsed: ParsedBackup, resolveFolder?: (folderName?: string) => Promise<NoteFolder | null>): Promise<string> {
   const newNbId = newId();
   const assetIdMap = new Map<string, string>();
   for (const a of parsed.assets) {
@@ -124,14 +137,20 @@ export async function restoreBackup(parsed: ParsedBackup): Promise<string> {
       createdAt: Date.now(),
     });
   }
+  // folderId from the source device is dangling here — strip it, then
+  // re-resolve by NAME when the host can (see pickRestoreFolder).
+  const { folderId: _dropped, ...notebook } = parsed.notebook;
+  void _dropped;
+  const folder = resolveFolder ? await resolveFolder(parsed.folderName) : null;
   const nb: NoteNotebook = {
-    ...parsed.notebook,
+    ...notebook,
     id: newNbId,
     v: 1,
     createdAt: Date.now(),
     updatedAt: Date.now(),
     audioIds: parsed.notebook.audioIds.map((id) => assetIdMap.get(id) ?? id).filter((id) => assetIdMap.has(id)),
     thumbAssetId: parsed.notebook.thumbAssetId ? assetIdMap.get(parsed.notebook.thumbAssetId) : undefined,
+    ...(folder ? { folderId: folder.id } : {}),
   };
   const pages = parsed.pages.map((p) => ({
     ...p,

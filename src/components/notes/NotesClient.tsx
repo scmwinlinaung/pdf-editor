@@ -16,7 +16,14 @@ import { driveCompleteRedirectAuth, driveIsConnected, driveTrySilentConnect } fr
 import { announceAutoSync, runAutoSyncOnce, startAutoSync, stopAutoSync } from '@/lib/notes/sync/autoSync';
 
 function notebookIdFromHash(): string | null {
-  const m = /^#n=([\w-]+)$/.exec(window.location.hash);
+  const m = /^#n=([\w-]+?)(?:&f=([\w-]+))?$/.exec(window.location.hash);
+  return m ? m[1] : null;
+}
+
+/** current library folder from the hash (#f=<folderId>, exclusive of #n=) */
+function folderIdFromHash(): string | null {
+  if (/^#n=/.test(window.location.hash)) return null; // open editor owns the hash
+  const m = /^#f=([\w-]+)$/.exec(window.location.hash);
   return m ? m[1] : null;
 }
 
@@ -147,14 +154,25 @@ export function NotesClient() {
     };
   }, []);
 
-  const open = useCallback((id: string) => {
-    window.location.hash = `n=${id}`;
+  // folder context around editor open/close: opening from inside a folder
+  // keeps it in the hash so closing the editor lands back in that folder
+  const folderAtOpenRef = useRef<string | null>(null);
+
+  const open = useCallback((id: string, folderId?: string | null) => {
+    folderAtOpenRef.current = folderId ?? null;
+    window.location.hash = folderId ? `n=${id}&f=${folderId}` : `n=${id}`;
     setActiveId(id);
   }, []);
 
   const close = useCallback(() => {
-    // replaceState keeps the back button from re-opening the just-closed editor
-    history.replaceState(null, '', window.location.pathname + window.location.search);
+    // replaceState keeps the back button from re-opening the just-closed
+    // editor; restore the folder view the note was opened from
+    const folderId = folderAtOpenRef.current;
+    if (folderId) {
+      history.replaceState(null, '', `${window.location.pathname}${window.location.search}#f=${folderId}`);
+    } else {
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
     setActiveId(null);
   }, []);
 

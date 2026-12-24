@@ -1217,7 +1217,7 @@ if (!process.env.SKIP_TTS_E2E) {
   // (square icon PNG → aspect 1) and the editor auto-selects the result
   const [chooser] = await Promise.all([
     page.waitForEvent('filechooser', { timeout: 5000 }),
-    page.getByRole('button', { name: 'Image', exact: true }).click(),
+    page.getByRole('button', { name: 'Image / PDF', exact: true }).click(),
   ]);
   await chooser.setFiles('public/icons/icon-192.png');
   await page.waitForFunction(() => (window.__notesDebug?.images?.() ?? []).length === 1, null, { timeout: 10000 });
@@ -1590,12 +1590,100 @@ if (process.env.HANDWRITING_E2E) {
   await page.close();
 }
 
+// --- Test 22f: notes — library folders: create, file notes, breadcrumb nav, hash persistence ---
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/notes/`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'New folder' }).waitFor({ timeout: 10000 });
+
+  // create a folder
+  await page.getByRole('button', { name: 'New folder' }).click();
+  await page.getByTestId('new-folder').waitFor({ timeout: 5000 });
+  await page.getByLabel('Folder name').fill('E2E Folder');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  const folderCard = page.getByRole('button', { name: 'Open folder E2E Folder' });
+  await folderCard.waitFor({ timeout: 5000 });
+  check('folders e2e: folder card appears', true);
+
+  // enter the folder — breadcrumb + hash navigation
+  await folderCard.click();
+  await page.getByRole('navigation', { name: 'Folder' }).waitFor({ timeout: 5000 });
+  check('folders e2e: breadcrumb shows the folder', (await page.getByRole('navigation', { name: 'Folder' }).innerText()).includes('E2E Folder'));
+  check('folders e2e: hash carries #f=', /#f=[\w-]+/.test(page.url()), page.url());
+
+  // a note created INSIDE the folder stays in it
+  await page.getByRole('button', { name: 'New note' }).first().click();
+  await page.locator('canvas').first().waitFor({ timeout: 15000 });
+  await page.getByRole('button', { name: 'Back to notes' }).click();
+  await page.waitForTimeout(800);
+  check('folders e2e: closing the editor lands back in the folder', /#f=/.test(page.url()), page.url());
+  const folderBreadcrumb = page.getByRole('navigation', { name: 'Folder' });
+  await folderBreadcrumb.waitFor({ timeout: 5000 });
+
+  // unfiled note at root + move it via the ⋯ menu
+  await page.getByRole('button', { name: 'All notes' }).click();
+  await page.waitForTimeout(400);
+  await page.getByRole('button', { name: 'New note' }).first().click();
+  await page.locator('canvas').first().waitFor({ timeout: 15000 });
+  await page.getByRole('button', { name: 'Back to notes' }).click();
+  await page.waitForTimeout(800);
+  // the just-created note card: open its options menu (NOT the folder card's —
+  // folder grids render first, so exclude "Options for folder …")
+  const menuButton = page.getByRole('button', { name: /^Options for (?!folder)/ }).first();
+  await menuButton.click();
+  await page.getByRole('button', { name: 'Move to folder…' }).first().waitFor({ timeout: 5000 });
+  await page.getByRole('button', { name: 'Move to folder…' }).first().click();
+  await page.getByRole('button', { name: /E2E Folder/ }).last().click();
+  await page.waitForTimeout(600);
+  // move ran while at root — the root view should now show one fewer card;
+  // verify by entering the folder and counting note cards
+  await page.getByRole('button', { name: 'Open folder E2E Folder' }).click();
+  await page.waitForTimeout(400);
+  const noteCards = await page.getByRole('button', { name: /^Open (?!folder)/ }).count();
+  check('folders e2e: moved note is inside the folder', noteCards >= 1, `${noteCards} cards in folder`);
+
+  // IndexedDB v1→v2 upgrade + reload persistence: folder survives a reload
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.getByRole('navigation', { name: 'Folder' }).waitFor({ timeout: 10000 });
+  check('folders e2e: folder survives reload (IDB v3 + hash)', true);
+
+  // deleting the folder CASCADES: the dialog must WARN about the notes inside,
+  // and accepting removes the folder AND its notes (a root note survives as
+  // the control). The reloaded page is still INSIDE the folder — a note made
+  // here would be filed into it, so leave the folder view FIRST.
+  await page.getByRole('button', { name: 'All notes' }).click();
+  await page.waitForTimeout(400);
+  await page.getByRole('button', { name: 'New note' }).first().click();
+  await page.locator('canvas').first().waitFor({ timeout: 15000 });
+  await page.getByRole('button', { name: 'Back to notes' }).click();
+  await page.waitForTimeout(800);
+  const notesBefore = await page.getByRole('button', { name: /^Open (?!folder)/ }).count();
+  check('folders e2e: root control note exists before cascade', notesBefore >= 1, `${notesBefore} root cards`);
+  let dialogMessage = '';
+  page.once('dialog', (d) => {
+    dialogMessage = d.message();
+    d.accept();
+  });
+  await page.getByRole('button', { name: 'Options for folder E2E Folder' }).click();
+  await page.getByRole('button', { name: 'Delete folder' }).click();
+  await page.waitForTimeout(1000);
+  check('folders e2e: delete dialog warns about the notes inside', /2 notes inside|permanently deletes/i.test(dialogMessage), JSON.stringify(dialogMessage.slice(0, 120)));
+  await page.getByRole('button', { name: 'New folder' }).waitFor({ timeout: 5000 });
+  const folderGone = (await page.getByRole('button', { name: 'Open folder E2E Folder' }).count()) === 0;
+  check('folders e2e: folder deleted', folderGone);
+  const notesAfter = await page.getByRole('button', { name: /^Open (?!folder)/ }).count();
+  // move-to-root would ADD the 2 filed notes to the root view (+2); cascade
+  // deletes them, so the root count must be unchanged
+  check('folders e2e: cascade deleted the 2 filed notes, root note survives', notesAfter === notesBefore, `${notesBefore} → ${notesAfter}`);
+  await page.close();
+}
+
 // --- Test 22b: notes — import PDF as underlay, multipage, zoom keeps ink ---
 {
   const page = await newPage();
   await page.goto(`${BASE}/notes/`, { waitUntil: 'networkidle' });
-  await page.getByRole('button', { name: 'Import PDF' }).waitFor({ timeout: 10000 });
-  await page.locator('input[accept="application/pdf,.pdf"]').setInputFiles('/tmp/test-a.pdf');
+  await page.getByRole('button', { name: 'Import PDF or image' }).waitFor({ timeout: 10000 });
+  await page.locator('input[accept*="application/pdf"]').setInputFiles('/tmp/test-a.pdf');
   await page.locator('canvas').first().waitFor({ timeout: 20000 });
   await page.waitForTimeout(1200); // debounced underlay render
 
@@ -1652,6 +1740,20 @@ if (process.env.HANDWRITING_E2E) {
   });
   const underlayAt125 = await paperData();
   check('notes import: zoom keeps ink + re-renders underlay', inkAt125 && underlayAt125 > 100, `ink=${inkAt125} paper=${underlayAt125}`);
+
+  // close the loop: export the annotated note → the PDF carries underlay + ink
+  const annotatedDownload = page.waitForEvent('download', { timeout: 20000 });
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await page.getByRole('button', { name: 'Export PDF' }).click();
+  const annotated = await annotatedDownload;
+  await annotated.saveAs('/tmp/notes-annotated-export.pdf');
+  const annotatedDoc = await PDFDocument.load(await readFile('/tmp/notes-annotated-export.pdf'));
+  check('notes import: annotated export keeps 3 pages', annotatedDoc.getPageCount() === 3, `${annotatedDoc.getPageCount()}`);
+  const exText = (await annotatedDoc.getPage(0).extractContents())
+    .filter((a) => a.kind === 'text')
+    .map((a) => a.getText?.() ?? '')
+    .join(' ');
+  check('notes import: annotated export keeps underlay text', exText.includes('Alpha 1'), exText.slice(0, 60));
   await page.close();
 }
 

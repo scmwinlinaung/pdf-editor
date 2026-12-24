@@ -349,9 +349,14 @@ export interface DriveBackupInfo {
    * present on files pushed since it shipped; lets a RESTORED copy (fresh
    * ids, same ink) be recognized as a duplicate of the original */
   fingerprint?: string;
+  /** Drive folder the backup lives in (root = pdfeditor-notes/, otherwise a
+   * mirrored library-folder subfolder); absent when Drive didn't say */
+  parentFolderId?: string;
 }
 
-async function ensureFolder(): Promise<string> {
+/** Find-or-create the backup root folder — exported for the folder-reconcile
+ * pass (subfolders hang off it). */
+export async function ensureBackupRoot(): Promise<string> {
   const q = encodeURIComponent(`name = '${FOLDER_NAME}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`);
   const res = await api(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&pageSize=5`);
   const data = (await res.json()) as { files: Array<{ id: string }> };
@@ -365,13 +370,64 @@ async function ensureFolder(): Promise<string> {
   return folder.id;
 }
 
-/** List app-created notebook backups in the Drive folder. */
+/** Find-or-create the subfolder mirroring a library folder (name-keyed under
+ * the backup root — local folder ids don't survive cross-device restore).
+ * `cachedDriveFileId` skips the query when we already know it. Returns the
+ * Drive folder id (caller persists it on the local folder record). */
+export async function ensureSubFolder(rootId: string, folderName: string, cachedDriveFileId?: string): Promise<string> {
+  if (cachedDriveFileId) {
+    // still there? (a folder deleted from the Drive web UI must re-create)
+    try {
+      const res = await api(`https://www.googleapis.com/drive/v3/files/${cachedDriveFileId}?fields=id,trashed`);
+      const data = (await res.json()) as { id: string; trashed?: boolean };
+      if (!data.trashed) return data.id;
+    } catch {
+      // gone — fall through to find-or-create
+    }
+  }
+  const safe = folderName.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  const q = encodeURIComponent(`name = '${safe}' and '${rootId}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`);
+  const res = await api(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&pageSize=5`);
+  const data = (await res.json()) as { files: Array<{ id: string }> };
+  if (data.files.length > 0) return data.files[0].id;
+  const created = await api('https://www.googleapis.com/drive/v3/files', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: folderName, mimeType: 'application/vnd.google-apps.folder', parents: [rootId] }),
+  });
+  const folder = (await created.json()) as { id: string };
+  return folder.id;
+}
+
+/** Move a backup file between folders (parents are NOT writable on the
+ * multipart upload endpoint, but files.update handles addParents/removeParents).
+ * Best-effort callers pass cached folder ids. */
+export async function moveBackupFile(fileId: string, addParentId: string, removeParentId: string): Promise<void> {
+  await api(
+    `https://www.googleapis.com/drive/v3/files/${fileId}?addParents=${encodeURIComponent(addParentId)}&removeParents=${encodeURIComponent(removeParentId)}&fields=id`,
+    { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{}' },
+  );
+}
+
+/** Rename a Drive subfolder after a local folder rename. */
+export async function renameDriveFolder(fileId: string, newName: string): Promise<void> {
+  await api(`https://www.googleapis.com/drive/v3/files/${fileId}?fields=id`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: newName }),
+  });
+}
+
+/** List app-created notebook backups across the whole tree (root + library
+ * subfolders). Querying on the appProperties key instead of a parent keeps
+ * this one query — only app-created files are visible under drive.file, and
+ * the root/subfolders themselves carry no notebookId so they never appear. */
 export async function driveListBackups(): Promise<DriveBackupInfo[]> {
-  const folderId = await ensureFolder();
-  const q = encodeURIComponent(`'${folderId}' in parents and trashed = false`);
-  const res = await api(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,modifiedTime,appProperties)&pageSize=100`);
+  await ensureBackupRoot();
+  const q = encodeURIComponent(`appProperties has { key = 'notebookId' } and trashed = false`);
+  const res = await api(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,modifiedTime,appProperties,parents)&pageSize=100`);
   const data = (await res.json()) as {
-    files: Array<{ id: string; name: string; modifiedTime: string; appProperties?: { notebookId?: string; updatedAt?: string; fingerprint?: string } }>;
+    files: Array<{ id: string; name: string; modifiedTime: string; parents?: string[]; appProperties?: { notebookId?: string; updatedAt?: string; fingerprint?: string } }>;
   };
   return data.files.map((f) => ({
     fileId: f.id,
@@ -379,13 +435,16 @@ export async function driveListBackups(): Promise<DriveBackupInfo[]> {
     updatedAt: f.appProperties?.updatedAt ? Number(f.appProperties.updatedAt) : Date.parse(f.modifiedTime),
     notebookId: f.appProperties?.notebookId ?? '',
     fingerprint: f.appProperties?.fingerprint,
+    parentFolderId: f.parents?.[0],
   }));
 }
 
 /** Upload a backup bundle for a notebook (multipart). Returns the fileId.
  * Files are named after the NOTE (matching is by appProperties.notebookId,
  * so friendly names never break sync); the content fingerprint rides along
- * for duplicate detection across ids. */
+ * for duplicate detection across ids. `parentFolderId` places NEW files in
+ * a mirrored library subfolder (updates cannot change parents — use
+ * moveBackupFile). */
 export async function drivePush(
   bundle: Blob,
   notebookId: string,
@@ -393,11 +452,12 @@ export async function drivePush(
   updatedAt: number,
   existingFileId?: string,
   fingerprint?: string,
+  parentFolderId?: string,
 ): Promise<string> {
   // `parents` is only writable at CREATION — including it on an update is a
   // 403 ("The parents field is not directly writable"). Updates keep the
   // file's folder as-is, so skip both the field and the folder lookup.
-  const folderId = existingFileId ? null : await ensureFolder();
+  const folderId = existingFileId ? null : (parentFolderId ?? (await ensureBackupRoot()));
   const safeName = notebookName.replace(/[\\/:*?"<>|]+/g, '-').trim() || 'note';
   const name = `${safeName}.notes.zip`;
   const boundary = `notes${Date.now()}`;

@@ -50,6 +50,24 @@ describe('migration guards', () => {
     expect('extraJunk' in fixed!).toBe(false);
   });
 
+  it('migrateNotebook preserves folderId (assignments must survive loads)', () => {
+    const kept = model.migrateNotebook({ id: 'nb1', name: 'x', folderId: 'fold-1' });
+    expect(kept!.folderId).toBe('fold-1');
+    const root = model.migrateNotebook({ id: 'nb2', name: 'x' });
+    expect(root!.folderId).toBeUndefined();
+    const junk = model.migrateNotebook({ id: 'nb3', name: 'x', folderId: 7 });
+    expect(junk!.folderId).toBeUndefined();
+  });
+
+  it('createFolder + migrateFolder round-trip with drive mirror fields', () => {
+    const folder = model.createFolder('  Work  ');
+    expect(folder.name).toBe('Work');
+    expect(folder.v).toBe(model.FOLDER_SCHEMA_VERSION);
+    const back = model.migrateFolder({ ...folder, driveFileId: 'd1', driveName: 'Work' });
+    expect(back).toEqual({ ...folder, driveFileId: 'd1', driveName: 'Work' });
+    expect(model.migrateFolder({ nope: true })).toBeNull();
+  });
+
   it('migratePage rejects missing notebookId', () => {
     expect(model.migratePage({ id: 'p1', strokes: [] })).toBeNull();
   });

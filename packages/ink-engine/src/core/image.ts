@@ -1,7 +1,8 @@
 // Image element geometry — pure and DOM-free, mirroring ruler.ts: smoke
 // tests exercise the exact math CanvasStage and the image overlay share.
 // All coords are page fractions (0..1, top-left origin). Height is derived
-// from wFrac and the image's natural aspect (w/h), so photos never distort.
+// from wFrac and the image's natural aspect (h/w — same convention as
+// PaperKind aspects), so photos never distort.
 
 import type { NoteImageItem } from './model';
 import type { BBox } from './hitTest';

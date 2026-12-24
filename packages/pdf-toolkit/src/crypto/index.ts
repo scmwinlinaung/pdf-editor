@@ -21,10 +21,24 @@ export type {
   EnvelopeRecipient,
   EnvelopeRecipientPassword,
   EnvelopeRecipientXwing,
+  EnvelopeRecipientKem,
   EnvelopeRandomness,
   EnvelopeMeta,
   InspectedEnvelope,
 } from './envelope';
+export {
+  RECIPIENT_KEM,
+  KEM_ML_KEM_768,
+  KEM_ML_KEM_1024,
+  KEM_ML_KEM_768_X25519,
+  KEM_ML_KEM_768_P256,
+  KEM_ML_KEM_1024_P384,
+  KEM_REGISTRY,
+  kemById,
+  kemNameById,
+} from './kems';
+export type { KemDefinition } from './kems';
+export { XWING_KEK_LABEL, kemKekLabel, deriveKemKek } from './kdf';
 export {
   EnvelopeFormatError,
   PqcUnlockError,

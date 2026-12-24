@@ -67,6 +67,10 @@ export interface NoteEditorProps {
   /** first pencil contact/hover — persist it and pre-arm strict mode on the
    * next visit (call notePenActivity with a timestamp outside the window) */
   onPenSeen?(): void;
+  /** PDF picked from the toolbar's insert chooser — the host appends its
+   * pages as underlay pages of the open notebook (pdfjs stays app-side).
+   * Absent → the chooser offers images only. */
+  onInsertPdf?(file: File): void;
 }
 
 export function NoteEditor({
@@ -83,6 +87,7 @@ export function NoteEditor({
   palmRejection: controlledPalm,
   onPalmRejectionChange,
   onPenSeen,
+  onInsertPdf,
 }: NoteEditorProps) {
   const [tool, setTool] = useState<NoteTool>('pen');
   const [style, setStyle] = useState<InkStyle>({ kind: 'pen', color: '#1f2937', widthFrac: 0.004 });
@@ -510,6 +515,7 @@ export function NoteEditor({
               onHide={() => setDockHidden(true)}
               onDeleteSelection={deleteSelection}
               onInsertImage={(f) => void insertImage(f)}
+              {...(onInsertPdf ? { onInsertPdf: (f: File) => onInsertPdf(f) } : {})}
             />
           )}
           {dockHidden && (

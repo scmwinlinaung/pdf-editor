@@ -9,7 +9,9 @@ export interface PreparedImage {
   mime: string;
   width: number;
   height: number;
-  /** natural w/h of the decoded bitmap — stored on the item for aspect-locked resize */
+  /** natural h/w of the decoded bitmap — the convention every consumer
+   * (imageHFrac, renderer drawImage, PDF burn) applies. Stored on the item
+   * for aspect-locked resize. */
   aspect: number;
 }
 
@@ -27,7 +29,7 @@ async function encodeScaled(img: LoadedImage, srcMime: string): Promise<Prepared
   const keepPng = srcMime === 'image/png' || srcMime === 'image/webp';
   const mime = keepPng ? 'image/png' : 'image/jpeg';
   const blob = await drawToBlob(img.bitmap, w, h, mime);
-  return { blob, mime, width: w, height: h, aspect: w / h };
+  return { blob, mime, width: w, height: h, aspect: h / w };
 }
 
 async function drawToBlob(

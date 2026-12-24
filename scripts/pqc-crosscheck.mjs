@@ -27,6 +27,9 @@ import {
   decryptPqc,
   encryptPqc,
   xwingPublicKeyFromSeed,
+  kemById,
+  KEM_ML_KEM_768,
+  KEM_ML_KEM_768_P256,
 } from '../packages/pdf-toolkit/src/crypto/index.ts';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -45,6 +48,10 @@ const FIXED = {
   xwingWrapNonce: 'c2'.repeat(12),
   xwingSeed: 'aa'.repeat(32),
   xwingEncapRandomness: 'ee'.repeat(64),
+  kemWrapNonce: 'c3'.repeat(12),
+  kem768Seed: 'ab'.repeat(64), // ML-KEM keygen seed (64 bytes)
+  kemEncapRandomness: 'ef'.repeat(32), // ML-KEM-768 encapsulation randomness
+  p256Seed: 'ac'.repeat(32), // CG-hybrid root seed (32 bytes)
 };
 const PASSWORD = 'crosscheck-pass-1';
 const ITERATIONS = 1000; // fast; the format honors stored iterations
@@ -64,10 +71,14 @@ const goldenRandomness = {
   passwordWrapNonce: [hex(FIXED.wrapNonce)],
   xwingWrapNonce: [hex(FIXED.xwingWrapNonce)],
   xwingEncapRandomness: [hex(FIXED.xwingEncapRandomness)],
+  kemWrapNonce: [hex(FIXED.kemWrapNonce)],
+  kemEncapRandomness: [hex(FIXED.kemEncapRandomness)],
 };
 const goldenRecipients = [
   { type: 'password', password: PASSWORD, iterations: ITERATIONS },
   { type: 'xwing', publicKey: xwingPublicKeyFromSeed(hex(FIXED.xwingSeed)) },
+  // type 3: general KEM recipient — ML-KEM-768
+  { type: 'kem', kemId: KEM_ML_KEM_768, publicKey: kemById(KEM_ML_KEM_768).kem.keygen(hex(FIXED.kem768Seed)).publicKey },
 ];
 const goldenEnvelope = await buildEnvelope({
   plaintext,
@@ -93,6 +104,11 @@ writeFileSync(
       cekHex: FIXED.cek,
       xwingSeedHex: FIXED.xwingSeed,
       xwingEncapRandomnessHex: FIXED.xwingEncapRandomness,
+      kemId: KEM_ML_KEM_768,
+      kem768SeedHex: FIXED.kem768Seed,
+      kemWrapNonceHex: FIXED.kemWrapNonce,
+      kemEncapRandomnessHex: FIXED.kemEncapRandomness,
+      p256SeedHex: FIXED.p256Seed,
       plaintextHex: Buffer.from(plaintext).toString('hex'),
       plaintextSha256: sha256Hex(plaintext),
       envelopeSha256: sha256Hex(goldenEnvelope),
@@ -107,7 +123,7 @@ console.log(`golden fixture written (${goldenEnvelope.length} byte envelope)`);
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 
-// T1: TS encrypts three envelopes with distinct credential shapes.
+// T1: TS encrypts four envelopes with distinct credential shapes.
 const t1 = [
   { file: 't1-pw.pqc', src: 'classic-3p.pdf', recipients: { password: PASSWORD, iterations: ITERATIONS } },
   { file: 't1-key.pqc', src: 'objstm-4p.pdf', recipients: { seed: FIXED.xwingSeed } },
@@ -116,15 +132,42 @@ const t1 = [
     src: 'hybrid-xref.pdf',
     recipients: { password: PASSWORD, iterations: ITERATIONS, seed: FIXED.xwingSeed },
   },
+  {
+    file: 't1-kem.pqc',
+    src: 'image-2p.pdf',
+    recipients: { password: PASSWORD, iterations: ITERATIONS, kemSeed: FIXED.kem768Seed, kemId: KEM_ML_KEM_768 },
+  },
+  {
+    // CG hybrid (kemId 4) — proves TS 0.4 ⇄ Dart 0.4 interop for the P-256 set
+    file: 't1-p256.pqc',
+    src: 'objstm-4p.pdf',
+    recipients: { password: PASSWORD, iterations: ITERATIONS, kemSeed: FIXED.p256Seed, kemId: KEM_ML_KEM_768_P256 },
+  },
 ];
-const manifest = { golden: { plaintextSha256: sha256Hex(plaintext), password: PASSWORD, seedHex: FIXED.xwingSeed }, files: [] };
+const manifest = {
+  golden: { plaintextSha256: sha256Hex(plaintext), password: PASSWORD, seedHex: FIXED.xwingSeed, kem768SeedHex: FIXED.kem768Seed, kemId: KEM_ML_KEM_768 },
+  files: [],
+};
 for (const t of t1) {
   const srcBytes = readFileSync(join(PKG, 'test', 'fixtures', t.src));
   const rec = [];
   if (t.recipients.password) rec.push({ type: 'password', password: t.recipients.password, iterations: t.recipients.iterations });
   if (t.recipients.seed) rec.push({ type: 'xwing', publicKey: xwingPublicKeyFromSeed(hex(t.recipients.seed)) });
+  if (t.recipients.kemSeed) {
+    rec.push({ type: 'kem', kemId: t.recipients.kemId, publicKey: kemById(t.recipients.kemId).kem.keygen(hex(t.recipients.kemSeed)).publicKey });
+  }
   const env = await encryptPqc(
-    { files: [new File([srcBytes], t.src)], options: { password: t.recipients.password, keySeeds: t.recipients.seed ? [hex(t.recipients.seed)] : [], iterations: t.recipients.iterations }, report: () => {}, signal: new AbortController().signal },
+    {
+      files: [new File([srcBytes], t.src)],
+      options: {
+        password: t.recipients.password,
+        keySeeds: t.recipients.seed ? [hex(t.recipients.seed)] : [],
+        keyCandidates: t.recipients.kemSeed ? [{ seed: hex(t.recipients.kemSeed), kemId: t.recipients.kemId }] : [],
+        iterations: t.recipients.iterations,
+      },
+      report: () => {},
+      signal: new AbortController().signal,
+    },
   );
   writeFileSync(join(OUT, t.file), Buffer.from(await (await env[0].blob.arrayBuffer())));
   manifest.files.push({ file: t.file, src: t.src, plaintextSha256: sha256Hex(srcBytes), encryptedName: env[0].name });
@@ -149,12 +192,13 @@ void main(List<String> args) async {
   final dir = '/tmp/pqc-cross-check';
   final outDir = Platform.environment['PQC_OUT'] ?? dir;
 
-  // 1. rebuild the golden envelope byte-for-byte
+  // 1. rebuild the golden envelope byte-for-byte (password + X-Wing + ML-KEM-768)
   final rebuilt = await encryptPqc(
     hx(fixture['plaintextHex'] as String),
     recipients: [
       RecipientPassword(fixture['password'] as String, iterations: fixture['iterations'] as int),
       RecipientXwing(hx(fixture['xwingSeedHex'] as String)),
+      RecipientKem(fixture['kemId'] as int, hx(fixture['kem768SeedHex'] as String)),
     ],
     fileName: fixture['fileName'] as String,
     iterations: fixture['iterations'] as int,
@@ -165,6 +209,8 @@ void main(List<String> args) async {
       passwordWrapNonce: [hx(fixture['passwordWrapNonceHex'] as String)],
       xwingWrapNonce: [hx(fixture['xwingWrapNonceHex'] as String)],
       xwingEncapRandomness: [hx(fixture['xwingEncapRandomnessHex'] as String)],
+      kemWrapNonce: [hx(fixture['kemWrapNonceHex'] as String)],
+      kemEncapRandomness: [hx(fixture['kemEncapRandomnessHex'] as String)],
     ),
   );
   final goldenHex = bytesToHex(rebuilt.bytes);
@@ -191,13 +237,17 @@ void main(List<String> args) async {
   }
   print('  ok: dart decrypts golden with the password (name restored)');
 
-  // 3. decrypt the TS-written T1 set to disk
-  for (final f in ['t1-pw.pqc', 't1-key.pqc', 't1-pwkey.pqc']) {
+  // 3. decrypt the TS-written T1 set to disk (the kem files need KemSecretKeys)
+  for (final f in ['t1-pw.pqc', 't1-key.pqc', 't1-pwkey.pqc', 't1-kem.pqc', 't1-p256.pqc']) {
     final env = File('$dir/\$f').readAsBytesSync();
     final opened = await decryptPqc(
       env,
       password: fixture['password'] as String,
       secretKeys: [hx(fixture['xwingSeedHex'] as String)],
+      kemKeys: [
+        KemSecretKey(fixture['kemId'] as int, hx(fixture['kem768SeedHex'] as String)),
+        KemSecretKey(4, hx(fixture['p256SeedHex'] as String)), // KEM_ML_KEM_768_P256
+      ],
       fileName: f,
     );
     File('$outDir/dart-decrypted-\$f').writeAsBytesSync(opened.bytes);
@@ -220,6 +270,17 @@ void main(List<String> args) async {
     File('$outDir/dart-enc-\${sources[i]}.pqc').writeAsBytesSync(env.bytes);
     print('  ok: dart encrypted \${sources[i]}');
   }
+
+  // 5. Dart encrypts an ML-KEM-768-only envelope for TS to open
+  final kemSrc = File('test/fixtures/image-2p.pdf').readAsBytesSync();
+  final kemEnv = await encryptPqc(
+    kemSrc,
+    recipients: [RecipientKem(fixture['kemId'] as int, hx(fixture['kem768SeedHex'] as String))],
+    fileName: 'image-2p.pdf',
+    iterations: fixture['iterations'] as int,
+  );
+  File('$outDir/dart-enc-kem-image-2p.pdf.pqc').writeAsBytesSync(kemEnv.bytes);
+  print('  ok: dart encrypted kem-only image-2p.pdf');
 }
 `,
 );
@@ -253,6 +314,25 @@ for (const src of ['classic-3p.pdf', 'objstm-4p.pdf']) {
   check(
     `TS decrypts ${pqcName}: ${out[0].name}, sha256 matches`,
     out[0].name === src && sha256Hex(restored) === sha256Hex(orig),
+    out[0].name,
+  );
+}
+
+// TS decrypts the Dart-built ML-KEM-768-only envelope via a kem key candidate
+{
+  const pqcName = 'dart-enc-kem-image-2p.pdf.pqc';
+  const bytes = new Uint8Array(readFileSync(join(OUT, pqcName)));
+  const out = await decryptPqc({
+    files: [new File([bytes], pqcName)],
+    options: { kemKeys: [{ seed: hex(FIXED.kem768Seed), kemId: KEM_ML_KEM_768 }] },
+    report: () => {},
+    signal: new AbortController().signal,
+  });
+  const restored = new Uint8Array(await (await out[0].blob.arrayBuffer()));
+  const orig = readFileSync(join(PKG, 'test', 'fixtures', 'image-2p.pdf'));
+  check(
+    `TS decrypts ${pqcName} via ML-KEM-768 key: ${out[0].name}, sha256 matches`,
+    out[0].name === 'image-2p.pdf' && sha256Hex(restored) === sha256Hex(orig),
     out[0].name,
   );
 }

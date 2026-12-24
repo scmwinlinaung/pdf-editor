@@ -17,12 +17,16 @@ import { getTool } from '@/lib/tools';
 import { decryptPqc, encryptPqc, inspectEnvelope, type InspectedEnvelope } from '@/lib/tools/postQuantum';
 import {
   addKey,
+  algToKemId,
   exportKeyFile,
   generateAndStoreKey,
   isValidSecretHex,
+  keyAlg,
   listKeys,
   removeKey,
   seedOf,
+  seedHexLen,
+  type PqcKeyAlg,
   type PqcKeyEntry,
 } from '@/lib/pqcKeyring';
 import { ToolWorkflow } from '@/components/tools/ToolWorkflow';
@@ -32,6 +36,48 @@ const tool = getTool('post-quantum-encryption')!;
 // Narrow the shared registry config per mode so the dropzone filters correctly.
 const encryptConfig = { ...tool, accept: 'application/pdf', extensions: ['.pdf'] };
 const decryptConfig = { ...tool, accept: '.pqc', extensions: ['.pqc'] };
+
+// Key-algorithm catalog for the picker UI (ids live in the envelope's
+// registry; @winlinaung/post-quantum ≥ 0.4 ships all five KEMs).
+const KEY_ALGORITHMS: Array<{ alg: PqcKeyAlg; label: string; note: string }> = [
+  { alg: 'xwing', label: 'X-Wing', note: 'ML-KEM-768 + X25519 hybrid (default)' },
+  { alg: 'ml-kem-768', label: 'ML-KEM-768', note: 'Pure post-quantum (FIPS 203)' },
+  { alg: 'ml-kem-1024', label: 'ML-KEM-1024', note: 'Pure post-quantum, higher security level' },
+  { alg: 'ml-kem-768-p256', label: 'ML-KEM-768-P256', note: 'Hybrid with P-256 (CG scheme)' },
+  { alg: 'ml-kem-1024-p384', label: 'ML-KEM-1024-P384', note: 'Hybrid with P-384, highest security level' },
+];
+
+function algLabel(alg: PqcKeyAlg): string {
+  return KEY_ALGORITHMS.find((a) => a.alg === alg)?.label ?? alg;
+}
+
+function AlgorithmSelect({
+  id,
+  value,
+  onChange,
+}: {
+  id: string;
+  value: PqcKeyAlg;
+  onChange: (alg: PqcKeyAlg) => void;
+}) {
+  return (
+    <div>
+      <Label htmlFor={id}>Algorithm</Label>
+      <select
+        id={id}
+        value={value}
+        onChange={(e) => onChange(e.target.value as PqcKeyAlg)}
+        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-brand-500 focus:outline-none"
+      >
+        {KEY_ALGORITHMS.map((a) => (
+          <option key={a.alg} value={a.alg}>
+            {a.label} — {a.note}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
 
 export function PostQuantumClient() {
   const [mode, setMode] = useState<'encrypt' | 'decrypt'>('encrypt');
@@ -97,6 +143,9 @@ function EncryptView() {
   const pwValid = password.length >= 8;
   const mismatch = confirm.length > 0 && confirm !== password;
   const chosenKeys = keys.filter((k) => checkedFps.has(k.fp));
+  // X-Wing keys ride the legacy wire type 2; ML-KEM keys become type-3 recipients.
+  const chosenXwing = chosenKeys.filter((k) => keyAlg(k) === 'xwing');
+  const chosenMlkem = chosenKeys.filter((k) => keyAlg(k) !== 'xwing');
   const hasRecipient = (pwValid && !mismatch) || chosenKeys.length > 0;
 
   const toggleKey = (fp: string) =>
@@ -109,7 +158,8 @@ function EncryptView() {
 
   const options = {
     password: pwValid && !mismatch ? password : undefined,
-    keySeeds: chosenKeys.map(seedOf),
+    keySeeds: chosenXwing.map(seedOf),
+    keyCandidates: chosenMlkem.map((k) => ({ seed: seedOf(k), kemId: algToKemId(keyAlg(k))! })),
   };
 
   const optionsForm = (
@@ -187,7 +237,7 @@ function EncryptView() {
           )}
           {chosenKeys.map((k) => (
             <span key={k.fp} className="rounded-full bg-slate-100 px-2 py-0.5">
-              key &ldquo;{k.label}&rdquo; ({k.fp.slice(0, 8)}&hellip;)
+              {algLabel(keyAlg(k))} key &ldquo;{k.label}&rdquo; ({k.fp.slice(0, 8)}&hellip;)
             </span>
           ))}
         </div>
@@ -233,15 +283,17 @@ function KeysPanel({
 }) {
   const [stage, setStage] = useState<'idle' | 'label' | 'reveal'>('idle');
   const [label, setLabel] = useState('');
+  const [genAlg, setGenAlg] = useState<PqcKeyAlg>('xwing');
   const [newKey, setNewKey] = useState<PqcKeyEntry | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [importHex, setImportHex] = useState('');
   const [importLabel, setImportLabel] = useState('');
+  const [importAlg, setImportAlg] = useState<PqcKeyAlg>('xwing');
   const [importError, setImportError] = useState<string | null>(null);
 
   const generate = () => {
     try {
-      const entry = generateAndStoreKey(label);
+      const entry = generateAndStoreKey(label, genAlg);
       onKeysChanged();
       onKeyAdded(entry.fp);
       setNewKey(entry);
@@ -252,7 +304,7 @@ function KeysPanel({
   };
 
   const doImport = (hex: string) => {
-    const res = addKey(importLabel || 'Imported key', hex);
+    const res = addKey(importLabel || 'Imported key', hex, importAlg);
     if (res.error) {
       setImportError(res.error);
       return;
@@ -287,6 +339,7 @@ function KeysPanel({
               />
               <span className="flex-1">
                 <span className="font-medium">{k.label}</span>{' '}
+                <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">{algLabel(keyAlg(k))}</span>{' '}
                 <span className="font-mono text-xs text-slate-400">{k.fp.slice(0, 8)}&hellip;</span>
                 <span className="block text-xs text-slate-400">saved {new Date(k.createdAt).toLocaleDateString()}</span>
               </span>
@@ -350,6 +403,7 @@ function KeysPanel({
             placeholder="Laptop"
             className="mt-1"
           />
+          <AlgorithmSelect id="pqc-key-alg" value={genAlg} onChange={setGenAlg} />
           <div className="flex gap-2">
             <Button onClick={generate}>
               Generate key pair
@@ -374,14 +428,14 @@ function KeysPanel({
 
       {importOpen && stage !== 'reveal' && (
         <div className="space-y-2 rounded-xl border border-slate-200 p-4" data-testid="key-import">
-          <Label htmlFor="pqc-key-import">Paste the 64-character secret key</Label>
+          <Label htmlFor="pqc-key-import">Paste the {seedHexLen(importAlg)}-character secret key</Label>
           <textarea
             id="pqc-key-import"
             value={importHex}
             onChange={(e) => setImportHex(e.target.value)}
             rows={2}
             className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs focus:border-brand-500 focus:outline-none"
-            placeholder="64 hex characters"
+            placeholder={`${seedHexLen(importAlg)} hex characters`}
           />
           <div className="flex flex-wrap items-center gap-3">
             <label className="cursor-pointer text-xs font-medium text-brand-700 underline">
@@ -404,10 +458,11 @@ function KeysPanel({
               className="h-8 w-40 py-1 text-xs"
               aria-label="Key name"
             />
+            <AlgorithmSelect id="pqc-key-import-alg" value={importAlg} onChange={setImportAlg} />
             <Button
-             
+
               onClick={() => doImport(importHex)}
-              disabled={!isValidSecretHex(importHex)}
+              disabled={!isValidSecretHex(importHex, importAlg)}
             >
               Add key
             </Button>
@@ -464,10 +519,13 @@ function DecryptView() {
     matchedKey: null,
   });
   const keys = useMemo(() => listKeys(), [keysVersion]);
+  const xwingKeys = keys.filter((k) => keyAlg(k) === 'xwing');
+  const mlkemKeys = keys.filter((k) => keyAlg(k) !== 'xwing');
 
   const options = {
     password: assessment.matchedKey ? undefined : password,
-    keys: keys.map(seedOf),
+    keys: xwingKeys.map(seedOf),
+    kemKeys: mlkemKeys.map((k) => ({ seed: seedOf(k), kemId: algToKemId(keyAlg(k))! })),
   };
 
   const optionsForm = (state: { files: File[] }) => (
@@ -518,6 +576,7 @@ function DecryptOptions({
   onKeysChanged: () => void;
 }) {
   const [importHex, setImportHex] = useState('');
+  const [importAlg, setImportAlg] = useState<PqcKeyAlg>('xwing');
   const [importError, setImportError] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
 
@@ -531,7 +590,9 @@ function DecryptOptions({
         if (!alive) return;
         try {
           const inspect = inspectEnvelope(new Uint8Array(buf));
-          const fps = new Set(inspect.recipients.filter((r) => r.type === 'xwing').map((r) => r.keyFpHex));
+          const fps = new Set(
+            inspect.recipients.filter((r) => r.type !== 'password').map((r) => (r as { keyFpHex?: string }).keyFpHex ?? ''),
+          );
           const matchedKey = keys.find((k) => fps.has(k.fp)) ?? null;
           onAssessment({ inspect, inspectError: null, matchedKey });
         } catch (e) {
@@ -553,12 +614,12 @@ function DecryptOptions({
 
   const { inspect, inspectError, matchedKey } = assessment;
   const hasPassword = !!inspect?.recipients.some((r) => r.type === 'password');
-  const unmatchedKeys = (inspect?.recipients.filter((r) => r.type === 'xwing' && r.keyFpHex) ?? []).filter(
-    (r) => !keys.some((k) => k.fp === r.keyFpHex),
+  const unmatchedKeys = (inspect?.recipients.filter((r) => r.type !== 'password' && r.keyFpHex) ?? []).filter(
+    (r) => !keys.some((k) => k.fp === (r as { keyFpHex?: string }).keyFpHex),
   );
 
   const doImport = async (hex: string) => {
-    const res = addKey('Imported key', hex);
+    const res = addKey('Imported key', hex, importAlg);
     if (res.error) {
       setImportError(res.error);
       return;
@@ -586,16 +647,17 @@ function DecryptOptions({
         <div className="flex flex-wrap gap-1.5 text-xs">
           {hasPassword && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">a password</span>}
           {inspect.recipients
-            .filter((r) => r.type === 'xwing')
+            .filter((r) => r.type !== 'password')
             .map((r, i) => {
-              const k = keys.find((key) => key.fp === r.keyFpHex);
+              const k = keys.find((key) => key.fp === (r as { keyFpHex?: string }).keyFpHex);
+              const algName = r.type === 'kem' ? r.kemName : 'X-Wing';
               return k ? (
                 <span key={i} className="rounded-full bg-emerald-100 px-2 py-0.5 text-emerald-700">
-                  your key &ldquo;{k.label}&rdquo; ({k.fp.slice(0, 8)}&hellip;)
+                  your {algName} key &ldquo;{k.label}&rdquo; ({k.fp.slice(0, 8)}&hellip;)
                 </span>
               ) : (
                 <span key={i} className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-700">
-                  a quantum key ({r.keyFpHex?.slice(0, 8)}&hellip;) — not in this browser
+                  a {algName} key ({(r as { keyFpHex?: string }).keyFpHex?.slice(0, 8)}&hellip;) — not in this browser
                 </span>
               );
             })}
@@ -642,14 +704,14 @@ function DecryptOptions({
         <div>
           {importOpen ? (
             <div className="space-y-2 rounded-xl border border-slate-200 p-4" data-testid="key-import">
-              <Label htmlFor="pqc-decrypt-import">Paste the 64-character secret key</Label>
+              <Label htmlFor="pqc-decrypt-import">Paste the {seedHexLen(importAlg)}-character secret key</Label>
               <textarea
                 id="pqc-decrypt-import"
                 value={importHex}
                 onChange={(e) => setImportHex(e.target.value)}
                 rows={2}
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs focus:border-brand-500 focus:outline-none"
-                placeholder="64 hex characters"
+                placeholder={`${seedHexLen(importAlg)} hex characters`}
               />
               <div className="flex flex-wrap items-center gap-3">
                 <label className="cursor-pointer text-xs font-medium text-brand-700 underline">
@@ -665,7 +727,8 @@ function DecryptOptions({
                     }}
                   />
                 </label>
-                <Button onClick={() => void doImport(importHex)} disabled={!isValidSecretHex(importHex)}>
+                <AlgorithmSelect id="pqc-decrypt-import-alg" value={importAlg} onChange={setImportAlg} />
+                <Button onClick={() => void doImport(importHex)} disabled={!isValidSecretHex(importHex, importAlg)}>
                   Add key
                 </Button>
                 <Button variant="secondary" onClick={() => setImportOpen(false)}>

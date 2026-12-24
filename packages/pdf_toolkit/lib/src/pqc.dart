@@ -21,11 +21,16 @@ import 'errors.dart';
 /// `XWING_KEK_LABEL` (shake256(label || sharedSecret) → 32 bytes).
 const String XWING_KEK_LABEL = 'pqc-envelope-v1/xwing-kek';
 
+/// KEK label for general-KEM (type-3) recipients: per-kemId domain
+/// separation. X-Wing type-2 records keep [XWING_KEK_LABEL] forever — the
+/// two label spaces must never collide.
+String kemKekLabel(int kemId) => 'pqc-envelope-v1/kem/$kemId-kek';
+
 final AesGcm _aesGcm = AesGcm.with256bits();
 
 /// A recipient to encrypt for. Mirrors the TypeScript `EnvelopeRecipient`:
-/// encrypting "to yourself" takes the 32-byte X-Wing SECRET key — the
-/// public key is derived from it locally.
+/// encrypting "to yourself" takes the SECRET seed — the public key is
+/// derived from it locally.
 sealed class PqcRecipient {
   const PqcRecipient();
 }
@@ -41,6 +46,99 @@ class RecipientXwing extends PqcRecipient {
   const RecipientXwing(this.secretKey);
 }
 
+/// General-KEM recipient (wire type 3): the SECRET SEED for the algorithm
+/// [kemId] (see KEM_ML_KEM_* in envelope.dart) — the public key is derived
+/// via a deterministic keygen.
+class RecipientKem extends PqcRecipient {
+  final int kemId;
+  final Uint8List secretKey;
+  const RecipientKem(this.kemId, this.secretKey);
+}
+
+/// A candidate key for decrypting type-3 records. A record only matches when
+/// BOTH kemId and fingerprint agree.
+class KemSecretKey {
+  final int kemId;
+  final Uint8List seed;
+  const KemSecretKey(this.kemId, this.seed);
+}
+
+/// Uniform view over the crypto package's KEM objects (ML-KEM instances and
+/// the X-Wing hybrid share shapes but no common interface).
+class _KemBinding {
+  final KemSpec spec;
+  final int Function() publicKeyLen;
+  final int Function() seedLen;
+  final int Function() encRandLen;
+  final KemKeyPair Function([Uint8List? seed]) keygen;
+  final EncapResult Function(Uint8List publicKey, [Uint8List? randomness])
+      encapsulate;
+  final Uint8List Function(Uint8List cipherText, Uint8List secretKey)
+      decapsulate;
+  const _KemBinding({
+    required this.spec,
+    required this.publicKeyLen,
+    required this.seedLen,
+    required this.encRandLen,
+    required this.keygen,
+    required this.encapsulate,
+    required this.decapsulate,
+  });
+}
+
+final List<_KemBinding> _kemBindings = [
+  _KemBinding(
+    spec: kemSpecs[0],
+    publicKeyLen: () => mlKem768.publicKeyLength,
+    seedLen: () => mlKem768.seedLength,
+    encRandLen: () => mlKem768.msgLength,
+    keygen: ([seed]) => mlKem768.keygen(seed),
+    encapsulate: (pk, [rand]) => mlKem768.encapsulate(pk, rand),
+    decapsulate: (ct, sk) => mlKem768.decapsulate(ct, sk),
+  ),
+  _KemBinding(
+    spec: kemSpecs[1],
+    publicKeyLen: () => mlKem1024.publicKeyLength,
+    seedLen: () => mlKem1024.seedLength,
+    encRandLen: () => mlKem1024.msgLength,
+    keygen: ([seed]) => mlKem1024.keygen(seed),
+    encapsulate: (pk, [rand]) => mlKem1024.encapsulate(pk, rand),
+    decapsulate: (ct, sk) => mlKem1024.decapsulate(ct, sk),
+  ),
+  _KemBinding(
+    spec: kemSpecs[2],
+    publicKeyLen: () => HybridKem.publicKeyLength,
+    seedLen: () => HybridKem.seedLength,
+    encRandLen: () => HybridKem.randomnessLength,
+    keygen: ([seed]) => mlKem768X25519.keygen(seed),
+    encapsulate: (pk, [rand]) => mlKem768X25519.encapsulate(pk, rand),
+    decapsulate: (ct, sk) => mlKem768X25519.decapsulate(ct, sk),
+  ),
+  _KemBinding(
+    spec: kemSpecs[3],
+    publicKeyLen: () => mlKem768P256.publicKeyLength,
+    seedLen: () => mlKem768P256.seedLength,
+    encRandLen: () => mlKem768P256.randomnessLength,
+    keygen: ([seed]) => mlKem768P256.keygen(seed),
+    encapsulate: (pk, [rand]) => mlKem768P256.encapsulate(pk, rand),
+    decapsulate: (ct, sk) => mlKem768P256.decapsulate(ct, sk),
+  ),
+  _KemBinding(
+    spec: kemSpecs[4],
+    publicKeyLen: () => mlKem1024P384.publicKeyLength,
+    seedLen: () => mlKem1024P384.seedLength,
+    encRandLen: () => mlKem1024P384.randomnessLength,
+    keygen: ([seed]) => mlKem1024P384.keygen(seed),
+    encapsulate: (pk, [rand]) => mlKem1024P384.encapsulate(pk, rand),
+    decapsulate: (ct, sk) => mlKem1024P384.decapsulate(ct, sk),
+  ),
+];
+
+_KemBinding _kemBindingById(int kemId) {
+  final spec = kemSpecById(kemId); // _fail()s on unknown/reserved ids
+  return _kemBindings.firstWhere((b) => b.spec.id == spec.id);
+}
+
 /// Everything random in an envelope, injectable so goldens rebuild it
 /// byte-for-byte. Lists are consumed in recipient order.
 class PqcRandomness {
@@ -50,6 +148,8 @@ class PqcRandomness {
   final List<Uint8List> passwordWrapNonce;
   final List<Uint8List> xwingWrapNonce;
   final List<Uint8List> xwingEncapRandomness;
+  final List<Uint8List> kemWrapNonce;
+  final List<Uint8List> kemEncapRandomness;
   const PqcRandomness({
     this.cek,
     this.contentNonce,
@@ -57,6 +157,8 @@ class PqcRandomness {
     this.passwordWrapNonce = const [],
     this.xwingWrapNonce = const [],
     this.xwingEncapRandomness = const [],
+    this.kemWrapNonce = const [],
+    this.kemEncapRandomness = const [],
   });
 }
 
@@ -79,6 +181,11 @@ Future<Uint8List> _deriveKekPassword(
 
 Uint8List _deriveKekXwing(Uint8List sharedSecret) => shake256(
     [Uint8List.fromList(utf8.encode(XWING_KEK_LABEL)), sharedSecret], 32);
+
+/// SHAKE256(per-kemId label || sharedSecret, 32) for recipient type 3 —
+/// mirrors deriveKemKek() in the TypeScript twin.
+Uint8List _deriveKemKek(int kemId, Uint8List sharedSecret) => shake256(
+    [Uint8List.fromList(utf8.encode(kemKekLabel(kemId))), sharedSecret], 32);
 
 /// AES-256-GCM seal with empty AAD → ct || tag (the wrap format).
 Future<Uint8List> _seal(Uint8List key, Uint8List nonce, Uint8List clearText,
@@ -158,6 +265,8 @@ Future<({String name, Uint8List bytes})> encryptPqc(
   var pwWrapIdx = 0;
   var xwWrapIdx = 0;
   var xwEncIdx = 0;
+  var kemWrapIdx = 0;
+  var kemEncIdx = 0;
   for (final rec in recipients) {
     switch (rec) {
       case RecipientPassword():
@@ -210,6 +319,42 @@ Future<({String name, Uint8List bytes})> encryptPqc(
         b.add(_u16(wrapped.length));
         b.add(wrapped);
         records.add(b.takeBytes());
+      case RecipientKem():
+        final binding = _kemBindingById(rec.kemId);
+        if (rec.secretKey.length != binding.seedLen()) {
+          throw ArgumentError(
+              '${binding.spec.name} secret seed must be ${binding.seedLen()} bytes');
+        }
+        final kp = binding.keygen(rec.secretKey);
+        final fp = xwingFingerprint(kp.publicKey);
+        final encRand = kemEncIdx < rnd.kemEncapRandomness.length
+            ? rnd.kemEncapRandomness[kemEncIdx++]
+            : null;
+        final enc = encRand != null
+            ? binding.encapsulate(kp.publicKey, encRand)
+            : binding.encapsulate(kp.publicKey);
+        if (enc.cipherText.length != binding.spec.ctLen) {
+          throw ArgumentError(
+              'Unexpected ${binding.spec.name} ciphertext length');
+        }
+        final wrapNonce = kemWrapIdx < rnd.kemWrapNonce.length
+            ? rnd.kemWrapNonce[kemWrapIdx++]
+            : randomBytes(NONCE_LEN);
+        if (wrapNonce.length != NONCE_LEN) {
+          throw ArgumentError('Wrap nonce must be 12 bytes');
+        }
+        final kek = _deriveKemKek(binding.spec.id, enc.sharedSecret);
+        final wrapped = await _seal(kek, wrapNonce, cek);
+        final b = BytesBuilder();
+        b.addByte(RECIPIENT_KEM);
+        b.addByte(rec.kemId);
+        b.add(fp);
+        b.add(_u16(binding.spec.ctLen));
+        b.add(Uint8List.fromList(enc.cipherText));
+        b.add(wrapNonce);
+        b.add(_u16(wrapped.length));
+        b.add(wrapped);
+        records.add(b.takeBytes());
     }
   }
 
@@ -243,6 +388,7 @@ Future<({String name, Uint8List bytes})> decryptPqc(
   List<int> input, {
   String? password,
   List<Uint8List> secretKeys = const [],
+  List<KemSecretKey> kemKeys = const [],
   String fileName = 'document.pqc',
 }) async {
   final bytes = input is Uint8List ? input : Uint8List.fromList(input);
@@ -275,6 +421,28 @@ Future<({String name, Uint8List bytes})> decryptPqc(
         final ss = mlKem768X25519.decapsulate(
             rec.kemCt, sk); // throws on low-order points
         cek = await _open(_deriveKekXwing(ss), rec.wrapNonce, rec.wrappedCek);
+      } catch (_) {
+        cek = null; // bad point / malformed record — try the next candidate
+      }
+      if (cek != null) break;
+    }
+    if (cek != null) break;
+  }
+
+  // General-KEM records (type 3): kemId AND fingerprint must both match a
+  // candidate — a key for another algorithm never false-matches.
+  for (final rec in env.recipients) {
+    if (rec is! ParsedKemRecipient || kemKeys.isEmpty) continue;
+    final recFp = bytesToHex(rec.keyFp);
+    for (final cand in kemKeys) {
+      if (cand.kemId != rec.kemId) continue;
+      try {
+        final binding = _kemBindingById(cand.kemId);
+        final kp = binding.keygen(cand.seed);
+        if (bytesToHex(xwingFingerprint(kp.publicKey)) != recFp) continue;
+        final ss = binding.decapsulate(rec.kemCt, kp.secretKey);
+        cek = await _open(
+            _deriveKemKek(cand.kemId, ss), rec.wrapNonce, rec.wrappedCek);
       } catch (_) {
         cek = null; // bad point / malformed record — try the next candidate
       }

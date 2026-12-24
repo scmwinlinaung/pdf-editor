@@ -9,11 +9,13 @@
 //
 // Layout (big-endian; content AAD = bytes[0 .. ciphertextOffset)):
 //   magic "PQC1" | version u8=1 | recipientCount u8 (1..8)
-//   per recipient: type u8 (1=password, 2=xwing)
+//   per recipient: type u8 (1=password, 2=xwing, 3=kem)
 //     password: kdfId u8=1 | iterations u32 | saltLen u8=16 | salt(16)
 //               | wrapNonce(12) | wrapLen u16=48 | wrappedCEK(48)
 //     xwing:    keyFp(8) | kemCt(1120) | wrapNonce(12) | wrapLen u16=48
 //               | wrappedCEK(48)
+//     kem:      kemId u8 | keyFp(8) | kemCtLen u16 | kemCt(kemCtLen)
+//               | wrapNonce(12) | wrapLen u16=48 | wrappedCEK(48)
 //   metaLen u16 | meta JSON {"name": "..."} (plaintext, authenticated)
 //   contentNonce(12) | AES-256-GCM(CEK, contentNonce, plaintext, AAD) ct||tag
 
@@ -31,6 +33,7 @@ const String ENVELOPE_MAGIC = 'PQC1';
 const int ENVELOPE_VERSION = 1;
 const int RECIPIENT_PASSWORD = 1;
 const int RECIPIENT_XWING = 2;
+const int RECIPIENT_KEM = 3;
 const int KDF_PBKDF2_SHA256 = 1;
 const int DEFAULT_ITERATIONS = 600000; // OWASP 2023 recommendation
 const int MIN_ITERATIONS = 1000;
@@ -44,6 +47,73 @@ const int XWING_CT_LEN = 1120; // ml_kem768_x25519 ciphertext
 const int NONCE_LEN = 12;
 const int TAG_LEN = 16;
 const int MIN_CIPHER_LEN = TAG_LEN + 1;
+
+// Envelope-local KEM ids for recipient type 3 — a cross-language contract,
+// never renumber (mirrors packages/pdf-toolkit/src/crypto/kems.ts).
+const int KEM_ML_KEM_768 = 1;
+const int KEM_ML_KEM_1024 = 2;
+const int KEM_ML_KEM_768_X25519 =
+    3; // general-form X-Wing (encrypt keeps emitting type 2)
+const int KEM_ML_KEM_768_P256 = 4; // RESERVED — post_quantum_cryptography ≥ 0.4
+const int KEM_ML_KEM_1024_P384 =
+    5; // RESERVED — post_quantum_cryptography ≥ 0.4
+
+/// Wire-format facts about a KEM id. [implemented] is false for reserved ids
+/// the parser must fail closed on until the crypto package ships them.
+class KemSpec {
+  final int id;
+  final String name;
+  final int ctLen;
+  final bool implemented;
+  const KemSpec({
+    required this.id,
+    required this.name,
+    required this.ctLen,
+    required this.implemented,
+  });
+}
+
+final List<KemSpec> kemSpecs = [
+  KemSpec(
+      id: KEM_ML_KEM_768,
+      name: 'ML-KEM-768',
+      ctLen: mlKem768.cipherTextLength,
+      implemented: true),
+  KemSpec(
+      id: KEM_ML_KEM_1024,
+      name: 'ML-KEM-1024',
+      ctLen: mlKem1024.cipherTextLength,
+      implemented: true),
+  const KemSpec(
+      id: KEM_ML_KEM_768_X25519,
+      name: 'ML-KEM-768-X25519 (X-Wing)',
+      ctLen: 1120, // HybridKem.cipherTextLength
+      implemented: true),
+  KemSpec(
+      id: KEM_ML_KEM_768_P256,
+      name: 'ML-KEM-768-P256',
+      ctLen: mlKem768P256.cipherTextLength,
+      implemented: true),
+  KemSpec(
+      id: KEM_ML_KEM_1024_P384,
+      name: 'ML-KEM-1024-P384',
+      ctLen: mlKem1024P384.cipherTextLength,
+      implemented: true),
+];
+
+/// Look up a KEM by envelope kemId. Throws [PqcEnvelopeException] for
+/// unknown or reserved (not-yet-implemented) ids — the parser fails closed.
+KemSpec kemSpecById(int kemId) {
+  for (final spec in kemSpecs) {
+    if (spec.id == kemId) {
+      if (!spec.implemented) {
+        _fail('${spec.name} requires a newer post_quantum_cryptography');
+      }
+      return spec;
+    }
+  }
+  _fail('Unknown KEM id $kemId');
+}
 
 bool _asciiEquals(List<int> bytes, String s) {
   if (bytes.length != s.length) return false;
@@ -88,6 +158,21 @@ class ParsedXwingRecipient extends ParsedRecipient {
   });
 }
 
+class ParsedKemRecipient extends ParsedRecipient {
+  final int kemId;
+  final Uint8List keyFp;
+  final Uint8List kemCt;
+  final Uint8List wrapNonce;
+  final Uint8List wrappedCek;
+  const ParsedKemRecipient({
+    required this.kemId,
+    required this.keyFp,
+    required this.kemCt,
+    required this.wrapNonce,
+    required this.wrappedCek,
+  });
+}
+
 /// A fully parsed envelope. [aad] is the body's AEAD associated data:
 /// bytes[0 .. ciphertextOffset).
 class ParsedEnvelope {
@@ -108,9 +193,12 @@ class ParsedEnvelope {
 }
 
 class InspectedRecipient {
-  final String type; // 'password' | 'xwing'
+  final String type; // 'password' | 'xwing' | 'kem'
   final String? keyFpHex;
-  const InspectedRecipient(this.type, [this.keyFpHex]);
+  final int? kemId;
+  final String? kemName;
+  const InspectedRecipient(this.type,
+      [this.keyFpHex, this.kemId, this.kemName]);
 }
 
 /// Header-only look (no keys needed) — powers "this file unlocks with …" UIs.
@@ -188,6 +276,30 @@ ParsedEnvelope parseEnvelope(List<int> input) {
         wrapNonce: wrapNonce,
         wrappedCek: wrappedCek,
       ));
+    } else if (type == RECIPIENT_KEM) {
+      r.need(1 + KEY_FP_LEN + 2 + NONCE_LEN + 2, 'kem record');
+      final kemId = r.u8();
+      final spec = kemSpecById(kemId); // _fail()s on unknown/reserved ids
+      final keyFp = r.take(KEY_FP_LEN);
+      final kemCtLen = r.u16();
+      if (kemCtLen != spec.ctLen) {
+        _fail('Invalid ${spec.name} ciphertext length $kemCtLen');
+      }
+      r.need(kemCtLen, 'kem ciphertext');
+      final kemCt = r.take(kemCtLen);
+      r.need(NONCE_LEN + 2, 'kem record');
+      final wrapNonce = r.take(NONCE_LEN);
+      final wrapLen = r.u16();
+      if (wrapLen != CEK_LEN + TAG_LEN) _fail('Invalid wrap length');
+      r.need(wrapLen, 'wrapped key');
+      final wrappedCek = r.take(wrapLen);
+      recipients.add(ParsedKemRecipient(
+        kemId: kemId,
+        keyFp: keyFp,
+        kemCt: kemCt,
+        wrapNonce: wrapNonce,
+        wrappedCek: wrappedCek,
+      ));
     } else {
       _fail('Unknown recipient type $type');
     }
@@ -238,11 +350,16 @@ InspectedEnvelope inspectEnvelope(List<int> input) {
   return InspectedEnvelope(
     version: env.version,
     name: env.name,
-    recipients: env.recipients
-        .map((rec) => rec is ParsedXwingRecipient
-            ? InspectedRecipient('xwing', bytesToHex(rec.keyFp))
-            : const InspectedRecipient('password'))
-        .toList(),
+    recipients: env.recipients.map((rec) {
+      if (rec is ParsedXwingRecipient) {
+        return InspectedRecipient('xwing', bytesToHex(rec.keyFp));
+      }
+      if (rec is ParsedKemRecipient) {
+        return InspectedRecipient('kem', bytesToHex(rec.keyFp), rec.kemId,
+            kemSpecById(rec.kemId).name);
+      }
+      return const InspectedRecipient('password');
+    }).toList(),
   );
 }
 

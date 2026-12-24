@@ -130,7 +130,28 @@ export interface NoteNotebook {
   /** assets-store id of the cover JPEG */
   thumbAssetId?: string;
   audioIds: string[];
+  /** id of the NoteFolder this notebook lives in; absent = library root */
+  folderId?: string;
 }
+
+/** A library folder. Single-level (v1): folders mirror 1:1 as subfolders of
+ * the Drive backup root, and Drive mirroring is NAME-keyed because
+ * cross-device restore mints fresh notebook ids. */
+export interface NoteFolder {
+  id: string;
+  /** FOLDER_SCHEMA_VERSION at last write — record-level migration hook */
+  v: number;
+  name: string;
+  createdAt: number;
+  updatedAt: number;
+  /** Drive file id of the mirrored subfolder, once ensured */
+  driveFileId?: string;
+  /** subfolder name as last materialized on Drive — a local rename leaves
+   * this stale, which is the reconcile sweep's rename signal */
+  driveName?: string;
+}
+
+export const FOLDER_SCHEMA_VERSION = 1;
 
 export type AssetKind = 'pdf' | 'audio' | 'thumb' | 'image';
 
@@ -177,6 +198,17 @@ export function createNotebook(name: string, paper: PaperKind = 'a4', ruled = tr
     ruled,
     pageCount: 0,
     audioIds: [],
+  };
+}
+
+export function createFolder(name: string): NoteFolder {
+  const now = Date.now();
+  return {
+    id: newId(),
+    v: FOLDER_SCHEMA_VERSION,
+    name: name.trim() || 'New folder',
+    createdAt: now,
+    updatedAt: now,
   };
 }
 
@@ -227,6 +259,27 @@ export function migrateNotebook(raw: unknown): NoteNotebook | null {
     pageCount: typeof r.pageCount === 'number' && r.pageCount >= 0 ? Math.floor(r.pageCount) : 0,
     thumbAssetId: typeof r.thumbAssetId === 'string' ? r.thumbAssetId : undefined,
     audioIds,
+    // folderId must SURVIVE migration — it was added later, and this function
+    // drops unknown fields, so an explicit carry keeps assignments from
+    // vanishing on every load / backup parse.
+    ...(typeof r.folderId === 'string' && r.folderId ? { folderId: r.folderId } : {}),
+  };
+}
+
+/** Normalize a raw folder record. Returns null for unrecoverable records. */
+export function migrateFolder(raw: unknown): NoteFolder | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  const id = typeof r.id === 'string' ? r.id : null;
+  if (!id) return null;
+  return {
+    id,
+    v: FOLDER_SCHEMA_VERSION,
+    name: typeof r.name === 'string' && r.name.trim() ? r.name : 'Untitled folder',
+    createdAt: typeof r.createdAt === 'number' ? r.createdAt : Date.now(),
+    updatedAt: typeof r.updatedAt === 'number' ? r.updatedAt : Date.now(),
+    ...(typeof r.driveFileId === 'string' && r.driveFileId ? { driveFileId: r.driveFileId } : {}),
+    ...(typeof r.driveName === 'string' && r.driveName ? { driveName: r.driveName } : {}),
   };
 }
 

@@ -202,7 +202,8 @@ class NoteImageItem {
   /// width as a fraction of page width — height follows via aspect
   final double wFrac;
 
-  /// natural bitmap w/h — resize stays aspect-locked even before load
+  /// natural bitmap h/w (matches page-aspect convention) — resize stays
+  /// aspect-locked even before load
   final double aspect;
 
   /// Constant items make test fixtures cheap.
@@ -344,6 +345,11 @@ class NoteNotebook {
   /// audio recording ids linked to this notebook
   final List<String> audioIds;
 
+  /// library folder this notebook lives in (folder NAME is the sync
+  /// identity on Drive — ids don't survive a cross-device restore);
+  /// null = library root
+  final String? folderId;
+
   /// Constant notebooks make test fixtures cheap.
   const NoteNotebook({
     required this.id,
@@ -356,7 +362,23 @@ class NoteNotebook {
     required this.pageCount,
     this.thumbAssetId,
     required this.audioIds,
+    this.folderId,
   });
+
+  /// Copy helper (the class is immutable).
+  NoteNotebook withFolderId(String? folderId) => NoteNotebook(
+        id: id,
+        v: v,
+        name: name,
+        createdAt: createdAt,
+        updatedAt: updatedAt,
+        paper: paper,
+        ruled: ruled,
+        pageCount: pageCount,
+        thumbAssetId: thumbAssetId,
+        audioIds: audioIds,
+        folderId: folderId,
+      );
 }
 
 /// Binary asset types stored alongside notebooks.
@@ -535,6 +557,12 @@ NoteNotebook? migrateNotebook(Map<String, dynamic>? raw) {
     thumbAssetId:
         raw['thumbAssetId'] is String ? raw['thumbAssetId'] as String : null,
     audioIds: audioIds,
+    // folderId must survive migration (web bundles carry it) — an explicit
+    // read keeps assignments from vanishing on every parse
+    folderId:
+        raw['folderId'] is String && (raw['folderId'] as String).isNotEmpty
+            ? raw['folderId'] as String
+            : null,
   );
 }
 

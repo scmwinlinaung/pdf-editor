@@ -50,7 +50,7 @@
   "dependencies": {
     "@cantoo/pdf-lib": "^2.11.1",
     "@pdf-lib/fontkit": "^1.1.1",
-    "@winlinaung/post-quantum": "^0.2.3"
+    "@winlinaung/post-quantum": "^0.4.0"
   },
   "peerDependencies": {
     "@breezystack/lamejs": ">=1",

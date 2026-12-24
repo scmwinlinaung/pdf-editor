@@ -7,19 +7,24 @@ import { ml_kem768_x25519, bytesToHex } from '@winlinaung/post-quantum';
 import { isEnvelope, parseEnvelope } from './envelope';
 import { PqcDataError, PqcUnlockError, WrapError } from './errors';
 import { aesGcmOpen } from './wrap';
-import { deriveKekPassword, deriveKekXwing } from './kdf';
+import { deriveKekPassword, deriveKekXwing, deriveKemKek } from './kdf';
 import { keyFingerprint, xwingPublicKeyFromSeed } from './keys';
+import { kemById } from './kems';
 
 export interface DecryptPqcOptions {
   password?: string;
-  /** X-Wing secret keys (32-byte seeds) to try. */
+  /** X-Wing secret keys (32-byte seeds) to try (wire type 2 records). */
   keys?: Uint8Array[];
+  /** General-KEM keys by algorithm (wire type 3 records): {seed, kemId}. A
+   * candidate only matches a record when BOTH kemId and fingerprint agree. */
+  kemKeys?: Array<{ seed: Uint8Array; kemId: number }>;
 }
 
 export async function decryptPqc({ files, options, report, signal }: ToolContext): Promise<OutputFile[]> {
   const opts = options as unknown as DecryptPqcOptions;
   const password = typeof opts.password === 'string' && opts.password.length > 0 ? opts.password : undefined;
   const keys = opts.keys ?? [];
+  const kemKeys = opts.kemKeys ?? [];
 
   const bytes = await fileToUint8Array(files[0]);
   if (!isEnvelope(bytes)) {
@@ -57,6 +62,33 @@ export async function decryptPqc({ files, options, report, signal }: ToolContext
       try {
         const ss = ml_kem768_x25519.decapsulate(rec.kemCt, seed); // throws on low-order points
         cek = await tryUnwrap(deriveKekXwing(ss), rec.wrapNonce, rec.wrappedCek);
+      } catch {
+        cek = null; // bad point / malformed record — try the next candidate
+      }
+      if (cek) break;
+    }
+    if (cek) break;
+  }
+
+  // General-KEM records (type 3): kemId AND fingerprint must both match a
+  // candidate — a key for another algorithm never false-matches.
+  for (const rec of env.recipients) {
+    if (rec.type !== 'kem' || kemKeys.length === 0) continue;
+    const recFp = bytesToHex(rec.keyFp);
+    for (const { seed, kemId } of kemKeys) {
+      if (kemId !== rec.kemId) continue;
+      let def;
+      try {
+        def = kemById(kemId);
+      } catch {
+        continue; // reserved/unknown algorithm — this key can't match anything
+      }
+      const kp = def.kem.keygen(seed);
+      if (bytesToHex(keyFingerprint(kp.publicKey)) !== recFp) continue;
+      const sk = kp.secretKey;
+      try {
+        const ss = def.kem.decapsulate(rec.kemCt, sk);
+        cek = await tryUnwrap(deriveKemKek(kemId, ss), rec.wrapNonce, rec.wrappedCek);
       } catch {
         cek = null; // bad point / malformed record — try the next candidate
       }

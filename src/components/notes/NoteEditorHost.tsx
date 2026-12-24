@@ -9,6 +9,7 @@ import { FileSearch, Sparkles } from 'lucide-react';
 import { newId, type NoteStroke } from '@winlinaung/ink-engine/core';
 import { defaultNoteStore, getAsset } from '@winlinaung/ink-engine/web';
 import { NoteEditor, useNoteDoc } from '@winlinaung/ink-engine/react';
+import { preparePdfPages } from '@/lib/notes/importPdf';
 import { exportNotebookToPdf } from '@winlinaung/ink-engine/pdf';
 import { buildBackupZip, collectNotebookAssets } from '@/lib/notes/backup';
 import { mimeToExt } from '@/lib/notes/audioTimeline';
@@ -208,6 +209,17 @@ export function NoteEditorHost({ notebookId, onClose }: { notebookId: string; on
       doc={doc}
       onClose={closeAndSync}
       underlayDoc={underlayDoc}
+      onInsertPdf={(file) => {
+        void (async () => {
+          try {
+            if (!doc.notebook) return;
+            const pages = await preparePdfPages(file, doc.notebook.id);
+            await doc.addPages(pages); // navigates to the first appended page
+          } catch {
+            window.alert('Could not add that PDF. Try a different file.');
+          }
+        })();
+      }}
       clock={recording.clockMs}
       palmRejection={palm}
       onPalmRejectionChange={onPalmChange}

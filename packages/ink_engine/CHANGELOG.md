@@ -1,3 +1,12 @@
+## 0.3.3
+
+- **Library folders** — `NoteNotebook.folderId` (nullable; null = library
+  root) mirrors the web app's folder organization. `encodeNotebook` /
+  `migrateNotebook` carry the field so JSON written here restores on the site
+  and vice versa; round-trip tests pin the contract. Docs-only twin change:
+  image `aspect` documented as natural h/w (the convention the geometry always
+  consumed) — no Dart behavior change.
+
 ## 0.3.2
 
 - **Palm rejection by contact size** — pen-less tablets (Galaxy Tab A7 Lite

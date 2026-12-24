@@ -3,12 +3,13 @@
 // Lean: no continuous background sync; the user triggers "Sync now".
 
 import { buildBackupZip, collectNotebookAssets, parseBackupZip, restoreBackup } from '../backup';
+import { pickRestoreFolder } from '../folders';
 import { contentFingerprint } from '../fingerprint';
-import { listPages, putSyncMeta } from '@winlinaung/ink-engine/web';
+import { getFolder, listFolders, listPages, putFolder, putSyncMeta } from '@winlinaung/ink-engine/web';
 import type { PageSaver } from '@winlinaung/ink-engine/core';
 import type { NoteNotebook } from '@winlinaung/ink-engine/core';
 import { resolveSync, type SyncAction } from './conflict';
-import { driveListBackups, drivePull, drivePush, type DriveBackupInfo } from './googleDrive';
+import { driveListBackups, drivePull, drivePush, ensureBackupRoot, ensureSubFolder, moveBackupFile, type DriveBackupInfo } from './googleDrive';
 
 export interface SyncResult {
   action: SyncAction;
@@ -39,7 +40,8 @@ export async function syncNotebookToDrive(
   if (action === 'pull') {
     const blob = await drivePull(remote!.fileId);
     const parsed = await parseBackupZip(blob);
-    const restoredId = await restoreBackup(parsed);
+    const folders = await listFolders();
+    const restoredId = await restoreBackup(parsed, (folderName) => Promise.resolve(pickRestoreFolder(folderName, folders)));
     await putSyncMeta({
       notebookId: restoredId,
       lastSyncedRev: 0,
@@ -68,15 +70,29 @@ export async function syncNotebookToDrive(
     // keep local untouched; import the remote as a separate conflict copy
     const blob = await drivePull(remote!.fileId);
     const parsed = await parseBackupZip(blob);
-    await restoreBackup(parsed);
+    const folders = await listFolders();
+    await restoreBackup(parsed, (folderName) => Promise.resolve(pickRestoreFolder(folderName, folders)));
   }
 
-  const fileId = await pushBundle(nb, pages, assets, fingerprint, remote?.fileId);
+  // Resolve the note's folder to its Drive subfolder (find-or-create, cached
+  // on the record) so NEW pushes land inside it and stale parents get moved.
+  const folder = nb.folderId ? ((await getFolder(nb.folderId)) ?? null) : null;
+  const parentFolderId = folder ? await ensureSubFolder(await ensureBackupRoot(), folder.name, folder.driveFileId) : undefined;
+  if (folder && parentFolderId !== folder.driveFileId) {
+    await putFolder({ ...folder, driveFileId: parentFolderId, driveName: folder.name });
+  }
+
+  const fileId = await pushBundle(nb, pages, assets, fingerprint, remote?.fileId, folder?.name, parentFolderId);
+  // `parents` is creation-only — a file that already lives elsewhere (root,
+  // or a subfolder the note left) moves via a metadata PATCH.
+  if (remote?.fileId && remote.parentFolderId && remote.parentFolderId !== (parentFolderId ?? (await ensureBackupRoot()))) {
+    await moveBackupFile(remote.fileId, parentFolderId ?? (await ensureBackupRoot()), remote.parentFolderId).catch(() => {});
+  }
   return { action: 'push', message: 'Backup pushed to Google Drive.' };
 
-  async function pushBundle(nbInner: NoteNotebook, pagesInner: Awaited<ReturnType<typeof listPages>>, assetsInner: Awaited<ReturnType<typeof collectNotebookAssets>>, fingerprintInner: string, existingFileId?: string): Promise<string> {
-    const bundle = await buildBackupZip(nbInner, pagesInner, assetsInner);
-    const fileId = await drivePush(bundle, nbInner.id, nbInner.name, nbInner.updatedAt, existingFileId, fingerprintInner);
+  async function pushBundle(nbInner: NoteNotebook, pagesInner: Awaited<ReturnType<typeof listPages>>, assetsInner: Awaited<ReturnType<typeof collectNotebookAssets>>, fingerprintInner: string, existingFileId?: string, folderName?: string, parentFolderId?: string): Promise<string> {
+    const bundle = await buildBackupZip(nbInner, pagesInner, assetsInner, folderName);
+    const fileId = await drivePush(bundle, nbInner.id, nbInner.name, nbInner.updatedAt, existingFileId, fingerprintInner, parentFolderId);
     await putSyncMeta({
       notebookId: nbInner.id,
       lastSyncedRev: 0,

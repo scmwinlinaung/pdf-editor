@@ -34,3 +34,16 @@ export function deriveKekXwing(sharedSecret: Uint8Array): Uint8Array {
   const label = new TextEncoder().encode(XWING_KEK_LABEL);
   return shake256(concatBytes(label, sharedSecret), { dkLen: 32 });
 }
+
+/** KEK label for general-KEM (type-3) recipients: per-kemId domain
+ * separation. X-Wing type-2 records keep XWING_KEK_LABEL forever — the two
+ * label spaces must never collide. */
+export function kemKekLabel(kemId: number): string {
+  return `pqc-envelope-v1/kem/${kemId}-kek`;
+}
+
+/** SHAKE256(per-kemId label || sharedSecret, 32) for recipient type 3. */
+export function deriveKemKek(kemId: number, sharedSecret: Uint8Array): Uint8Array {
+  const label = new TextEncoder().encode(kemKekLabel(kemId));
+  return shake256(concatBytes(label, sharedSecret), { dkLen: 32 });
+}

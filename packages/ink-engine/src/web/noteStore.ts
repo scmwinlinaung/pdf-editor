@@ -4,9 +4,11 @@
 // in-memory session when IndexedDB is unavailable (private-mode Safari).
 
 import {
+  migrateFolder,
   migrateNotebook,
   migratePage,
   type AssetRecord,
+  type NoteFolder,
   type NoteNotebook,
   type NotePage,
   type SyncMetaRecord,
@@ -14,7 +16,7 @@ import {
 import type { NoteStore } from '../core/store';
 
 export const NOTES_DB_NAME = 'pdfeditor-notes';
-export const NOTES_DB_VERSION = 1;
+export const NOTES_DB_VERSION = 3;
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -33,6 +35,38 @@ function openDb(): Promise<IDBDatabase> {
           const assets = db.createObjectStore('assets', { keyPath: 'id' });
           assets.createIndex('by-notebook', 'notebookId');
           db.createObjectStore('syncMeta', { keyPath: 'notebookId' });
+          // falls through: v1 upgrades also need the folders store
+        }
+        // v1 → v2: folders (library organization). `case 0` above intentionally
+        // falls through so a fresh DB or a v1 upgrade both reach this block.
+        case 1: {
+          db.createObjectStore('folders', { keyPath: 'id' });
+          // falls through: v2 upgrades also need the image-aspect data fix
+        }
+        // v2 → v3: ONE-TIME data fix — placed-image items shipped storing
+        // aspect as w/h while all geometry consumes h/w, so every toolbar
+        // photo rendered aspect-inverted. Invert each stored item exactly
+        // once; fresh inserts (h/w) are unaffected on later loads.
+        case 2: {
+          const pages = req.transaction!.objectStore('pages');
+          const cursorReq = pages.openCursor();
+          cursorReq.onsuccess = () => {
+            const cursor = cursorReq.result;
+            if (!cursor) return;
+            const value = cursor.value as { images?: Array<{ aspect?: number }> | unknown };
+            if (Array.isArray(value?.images)) {
+              let changed = false;
+              const images = (value.images as Array<{ aspect?: number }>).map((img) => {
+                if (img && typeof img.aspect === 'number' && Number.isFinite(img.aspect) && img.aspect > 0) {
+                  changed = true;
+                  return { ...img, aspect: 1 / img.aspect };
+                }
+                return img;
+              });
+              if (changed) cursor.update({ ...value, images });
+            }
+            cursor.continue();
+          };
           break;
         }
       }
@@ -275,6 +309,72 @@ export async function putSyncMeta(rec: SyncMetaRecord): Promise<void> {
   }
 }
 
+// ---------------------------------------------------------------------------
+// folders (web-only extra, like syncMeta — not in the DOM-free NoteStore)
+// ---------------------------------------------------------------------------
+
+export async function listFolders(): Promise<NoteFolder[]> {
+  try {
+    const db = await openDb();
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction('folders', 'readonly');
+      const req = tx.objectStore('folders').getAll();
+      req.onsuccess = () => {
+        const out = (req.result as unknown[])
+          .map(migrateFolder)
+          .filter((f): f is NoteFolder => f !== null)
+          .sort((a, b) => a.createdAt - b.createdAt);
+        resolve(out);
+      };
+      req.onerror = () => reject(req.error ?? new Error('read failed'));
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function putFolder(folder: NoteFolder): Promise<void> {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('folders', 'readwrite');
+      tx.objectStore('folders').put(folder);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('write failed'));
+    });
+  } catch {
+    // ignore
+  }
+}
+
+export async function getFolder(id: string): Promise<NoteFolder | null> {
+  try {
+    const db = await openDb();
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction('folders', 'readonly');
+      const req = tx.objectStore('folders').get(id);
+      req.onsuccess = () => resolve(req.result ? migrateFolder(req.result) : null);
+      req.onerror = () => reject(req.error ?? new Error('read failed'));
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteFolder(id: string): Promise<void> {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('folders', 'readwrite');
+      tx.objectStore('folders').delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('delete failed'));
+    });
+  } catch {
+    // ignore
+  }
+}
+
 /** Rough storage pressure check — surfaced as a soft warning past ~100MB. */
 export async function storageUsage(): Promise<{ usage: number; quota: number } | null> {
   try {
@@ -287,11 +387,15 @@ export async function storageUsage(): Promise<{ usage: number; quota: number } |
 }
 
 /** The web NoteStore implementation (IndexedDB) as a single object — hand
- * this to useNoteDoc. getSyncMeta/putSyncMeta are web-only extras (Drive
- * sync metadata stays app-side). */
+ * this to useNoteDoc. getSyncMeta/putSyncMeta (Drive sync metadata) and the
+ * folder CRUD are web-only extras that stay outside the DOM-free NoteStore. */
 export const defaultNoteStore: NoteStore & {
   getSyncMeta(notebookId: string): Promise<SyncMetaRecord | undefined>;
   putSyncMeta(rec: SyncMetaRecord): Promise<void>;
+  listFolders(): Promise<NoteFolder[]>;
+  getFolder(id: string): Promise<NoteFolder | null>;
+  putFolder(folder: NoteFolder): Promise<void>;
+  deleteFolder(id: string): Promise<void>;
 } = {
   listNotebooks,
   getNotebook,
@@ -307,4 +411,8 @@ export const defaultNoteStore: NoteStore & {
   storageUsage,
   getSyncMeta,
   putSyncMeta,
+  listFolders,
+  getFolder,
+  putFolder,
+  deleteFolder,
 };

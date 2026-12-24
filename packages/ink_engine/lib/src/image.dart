@@ -1,7 +1,8 @@
 // Image element geometry — pure and DOM-free, mirroring ruler.dart: smoke
 // tests exercise the exact math the canvas stage and the image overlay share.
 // All coords are page fractions (0..1, top-left origin). Height is derived
-// from wFrac and the image's natural aspect (w/h), so photos never distort.
+// from wFrac and the image's natural aspect (h/w — same convention as page
+// aspects), so photos never distort.
 
 import 'dart:math' as math;
 

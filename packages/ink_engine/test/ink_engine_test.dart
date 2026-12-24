@@ -717,6 +717,52 @@ void main() {
       expect(out.pageCount, 4);
       expect(out.audioIds, ['aud1']);
       expect(out.ruled, isTrue);
+      expect(out.folderId, isNull);
+    });
+
+    test('folderId survives encode/decode + migration (web-bundle parity)', () {
+      final built = NoteNotebook(
+        id: 'nb2',
+        v: noteSchemaVersion,
+        name: 'Filed note',
+        createdAt: 100,
+        updatedAt: 200,
+        paper: PaperKind.a4,
+        ruled: true,
+        pageCount: 1,
+        audioIds: const [],
+        folderId: 'folder-1',
+      );
+      final json = encodeNotebook(built);
+      expect(json['folderId'], 'folder-1');
+      final out = migrateNotebook(json);
+      expect(out!.folderId, 'folder-1');
+      // the web app writes the same field — a raw JSON map round-trips too
+      final fromWeb = migrateNotebook({
+        'id': 'nb3',
+        'name': 'Web note',
+        'createdAt': 1,
+        'updatedAt': 2,
+        'paper': 'a4',
+        'ruled': true,
+        'pageCount': 0,
+        'audioIds': <String>[],
+        'folderId': 'folder-2',
+      });
+      expect(fromWeb!.folderId, 'folder-2');
+      // root (no folderId) stays root
+      final root = migrateNotebook({
+        'id': 'nb4',
+        'name': 'Root note',
+        'createdAt': 1,
+        'updatedAt': 2,
+        'paper': 'a4',
+        'ruled': true,
+        'pageCount': 0,
+        'audioIds': <String>[],
+      });
+      expect(root!.folderId, isNull);
+      expect(root.withFolderId('f9').folderId, 'f9');
     });
 
     test('encodeAsset → assetFromJson round-trips bytes', () {

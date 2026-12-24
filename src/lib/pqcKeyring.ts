@@ -1,35 +1,78 @@
-// Local keyring for the Post-Quantum Encrypt tool. X-Wing secret keys are
-// 32-byte seeds; we store the hex in localStorage and derive the matching
-// public key's fingerprint for display + envelope matching. Keys never
-// leave the device — export is an explicit user action that downloads a
-// plain-text .pqkey file.
+// Local keyring for the Post-Quantum Encrypt tool. Secret keys are stored as
+// hex seeds — X-Wing uses a 32-byte root seed, ML-KEM a 64-byte keygen seed —
+// and we derive the matching public key's fingerprint for display + envelope
+// matching. Keys never leave the device — export is an explicit user action
+// that downloads a plain-text .pqkey file.
 import {
   bytesToHex,
   generateXwingKeypair,
   hexToBytes,
   keyFingerprint,
+  kemById,
+  KEM_ML_KEM_1024,
+  KEM_ML_KEM_1024_P384,
+  KEM_ML_KEM_768,
+  KEM_ML_KEM_768_P256,
   xwingPublicKeyFromSeed,
 } from '@winlinaung/pdf-toolkit/crypto';
 import { saveBlob } from './download';
 
+/** Key algorithms this keyring can hold. Absent field on a stored entry
+ * means legacy X-Wing (all pre-algorithm entries). */
+export type PqcKeyAlg = 'xwing' | 'ml-kem-768' | 'ml-kem-1024' | 'ml-kem-768-p256' | 'ml-kem-1024-p384';
+
+/** Envelope kemId for a non-X-Wing algorithm (see crypto/kems.ts). */
+export function algToKemId(alg: PqcKeyAlg): number | null {
+  switch (alg) {
+    case 'ml-kem-768':
+      return KEM_ML_KEM_768;
+    case 'ml-kem-1024':
+      return KEM_ML_KEM_1024;
+    case 'ml-kem-768-p256':
+      return KEM_ML_KEM_768_P256;
+    case 'ml-kem-1024-p384':
+      return KEM_ML_KEM_1024_P384;
+    default:
+      return null; // xwing rides wire type 2, never a kemId
+  }
+}
+
 export interface PqcKeyEntry {
   id: string;
   label: string;
-  /** X-Wing secret key (32-byte seed) as 64 hex chars. */
+  /** Secret seed as hex: 64 chars for X-Wing, 128 for ML-KEM. */
   sk: string;
   /** Public key fingerprint (8 bytes) as 16 hex chars. */
   fp: string;
   createdAt: number;
+  /** Key algorithm; absent = legacy xwing. */
+  alg?: PqcKeyAlg;
 }
 
 const STORE_KEY = 'pdfeditor-pqc-keys';
 const MAX_KEYS = 8;
 
-export function fingerprintOf(skHex: string): string {
-  return bytesToHex(keyFingerprint(xwingPublicKeyFromSeed(hexToBytes(skHex))));
+export function keyAlg(entry: PqcKeyEntry): PqcKeyAlg {
+  return entry.alg ?? 'xwing';
 }
 
-/** The 32-byte secret seed a stored entry carries — what the engines take. */
+/** Hex length of the secret seed for an algorithm (X-Wing and the CG
+ * hybrids use 32-byte root seeds; pure ML-KEM uses a 64-byte keygen seed). */
+export function seedHexLen(alg: PqcKeyAlg): number {
+  return alg === 'ml-kem-768' || alg === 'ml-kem-1024' ? 128 : 64;
+}
+
+/** The public key a stored seed derives to, per algorithm. */
+export function publicKeyFromSeed(seed: Uint8Array, alg: PqcKeyAlg): Uint8Array {
+  if (alg === 'xwing') return xwingPublicKeyFromSeed(seed);
+  return kemById(algToKemId(alg)!).kem.keygen(seed).publicKey;
+}
+
+export function fingerprintOf(skHex: string, alg: PqcKeyAlg = 'xwing'): string {
+  return bytesToHex(keyFingerprint(publicKeyFromSeed(hexToBytes(skHex), alg)));
+}
+
+/** The secret seed a stored entry carries — what the engines take. */
 export function seedOf(entry: PqcKeyEntry): Uint8Array {
   return hexToBytes(entry.sk);
 }
@@ -48,16 +91,18 @@ function writeKeys(keys: PqcKeyEntry[]): void {
   localStorage.setItem(STORE_KEY, JSON.stringify(keys));
 }
 
-/** Validate a pasted/uploaded secret key: 64 hex chars. */
-export function isValidSecretHex(text: string): boolean {
-  return /^[0-9a-fA-F]{64}$/.test(text.trim());
+/** Validate a pasted/uploaded secret key for an algorithm. */
+export function isValidSecretHex(text: string, alg: PqcKeyAlg = 'xwing'): boolean {
+  return new RegExp(`^[0-9a-fA-F]{${seedHexLen(alg)}}$`).test(text.trim());
 }
 
-/** Add a key from its 64-hex secret. Dedupes by fingerprint; caps at 8. */
-export function addKey(label: string, skHex: string): { entry?: PqcKeyEntry; error?: string } {
+/** Add a key from its hex secret. Dedupes by fingerprint; caps at 8. */
+export function addKey(label: string, skHex: string, alg: PqcKeyAlg = 'xwing'): { entry?: PqcKeyEntry; error?: string } {
   const sk = skHex.trim().toLowerCase();
-  if (!isValidSecretHex(sk)) return { error: 'That does not look like a valid key (expected 64 hex characters).' };
-  const fp = fingerprintOf(sk);
+  if (!isValidSecretHex(sk, alg)) {
+    return { error: `That does not look like a valid key (expected ${seedHexLen(alg)} hex characters for ${alg === 'xwing' ? 'X-Wing' : alg === 'ml-kem-768' ? 'ML-KEM-768' : 'ML-KEM-1024'}).` };
+  }
+  const fp = fingerprintOf(sk, alg);
   const keys = listKeys();
   if (keys.some((k) => k.fp === fp)) return { error: 'This key is already saved in this browser.' };
   if (keys.length >= MAX_KEYS) return { error: `You can store up to ${MAX_KEYS} keys in this browser.` };
@@ -67,6 +112,7 @@ export function addKey(label: string, skHex: string): { entry?: PqcKeyEntry; err
     sk,
     fp,
     createdAt: Date.now(),
+    ...(alg === 'xwing' ? {} : { alg }),
   };
   writeKeys([...keys, entry]);
   return { entry };
@@ -81,10 +127,19 @@ export function renameKey(id: string, label: string): void {
 }
 
 /** Generate a fresh keypair and store it. Returns the full entry (secret shown once by the caller). */
-export function generateAndStoreKey(label: string): PqcKeyEntry {
-  const { secretKey } = generateXwingKeypair();
-  const skHex = bytesToHex(secretKey);
-  const res = addKey(label, skHex);
+export function generateAndStoreKey(label: string, alg: PqcKeyAlg = 'xwing'): PqcKeyEntry {
+  let skHex: string;
+  if (alg === 'xwing') {
+    skHex = bytesToHex(generateXwingKeypair().secretKey);
+  } else {
+    // store the keygen SEED (the full secret key derives from it
+    // deterministically) — same storage model as the X-Wing seed
+    const def = kemById(algToKemId(alg)!);
+    const seed = crypto.getRandomValues(new Uint8Array(def.seedLen));
+    def.kem.keygen(seed); // validate the seed derives cleanly before storing
+    skHex = bytesToHex(seed);
+  }
+  const res = addKey(label, skHex, alg);
   if (!res.entry) throw new Error(res.error ?? 'Could not store the key');
   return res.entry;
 }

@@ -1,27 +1,47 @@
 'use client';
 
-// LibraryView — the notes home: notebook grid with create/rename/duplicate/
-// delete + thumbnails. Import PDF / backup / sync arrive in later phases.
+// LibraryView — the notes home: folder cards + notebook grid with create/
+// rename/duplicate/delete/move-to-folder + thumbnails, mirrored 1:1 into
+// Drive subfolders by the background sweep.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Archive, Clock, FileText, FilePlus2, HardDriveUpload, MoreVertical, Pencil, Plus, Copy, Trash2 } from 'lucide-react';
+import {
+  Archive,
+  ChevronRight,
+  Clock,
+  FileText,
+  FilePlus2,
+  FolderInput,
+  FolderOpen,
+  FolderPlus,
+  HardDriveUpload,
+  MoreVertical,
+  Pencil,
+  Plus,
+  Copy,
+  Trash2,
+} from 'lucide-react';
 import {
   createNotebook,
   createPage,
   PAPER_ASPECTS,
+  type NoteFolder,
   type NoteNotebook,
   type NotePage,
 } from '@winlinaung/ink-engine/core';
 import {
+  deleteFolder as storeDeleteFolder,
   deleteNotebookCascade,
   listNotebooks,
   listPages,
+  putFolder as storePutFolder,
   putNotebook,
   putPages,
 } from '@winlinaung/ink-engine/web';
 import { renderPageThumb } from '@winlinaung/ink-engine/web';
-import { importPdfAsNotebook } from '@/lib/notes/importPdf';
+import { importPdfAsNotebook, importImageAsNotebook, isImageImport } from '@/lib/notes/importPdf';
 import { parseBackupZip, restoreBackup } from '@/lib/notes/backup';
+import { createLibraryFolder, listLibraryFolders, normalizeFolderName, pickRestoreFolder } from '@/lib/notes/folders';
 import { DriveSyncSection } from './DriveSyncSection';
 import { InstallAppButton } from './InstallAppButton';
 import { driveConnect, driveDisconnect, driveIsConnected, driveListBackups, drivePull, hasDriveClientId, removeDuplicateBackups, type DriveBackupInfo } from '@/lib/notes/sync/googleDrive';
@@ -36,20 +56,52 @@ function timeAgo(ts: number): string {
   return `${Math.floor(s / 86400)} d ago`;
 }
 
-export function LibraryView({ onOpen }: { onOpen(id: string): void }) {
+export function LibraryView({ onOpen }: { onOpen(id: string, folderId?: string | null): void }) {
   const [notebooks, setNotebooks] = useState<NoteNotebook[]>([]);
+  const [folders, setFolders] = useState<NoteFolder[]>([]);
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
   const [creating, setCreating] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [menuId, setMenuId] = useState<string | null>(null);
+  // a note's ⋯ menu flips to a folder picker when this is set
+  const [moveMenuFor, setMoveMenuFor] = useState<string | null>(null);
+  // drag-and-drop filing: a dragged note card highlights the folder (or the
+  // breadcrumb root) it hovers; drop = move. HTML5 DnD is desktop-only, so
+  // the ⋯ "Move to folder…" menu stays as the touch-device fallback.
+  const [dragNoteId, setDragNoteId] = useState<string | null>(null);
+  const [dropTargetId, setDropTargetId] = useState<string | null>(null); // folder id | 'root'
+  const [newFolderOpen, setNewFolderOpen] = useState(false);
+  const [newFolderName, setNewFolderName] = useState('');
   const [importing, setImporting] = useState(false);
+  // current library location: null = root (hash #f=<folderId>; exclusive of
+  // the editor's #n=, which this view never sees)
+  const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
   const pdfInputRef = useRef<HTMLInputElement>(null);
   const backupInputRef = useRef<HTMLInputElement>(null);
 
+  // folder navigation rides the hash so refresh/back keep the view
+  useEffect(() => {
+    const readHash = () => {
+      const m = /^#f=([\w-]+)$/.exec(window.location.hash);
+      setCurrentFolderId(m ? m[1] : null);
+    };
+    readHash();
+    window.addEventListener('hashchange', readHash);
+    return () => window.removeEventListener('hashchange', readHash);
+  }, []);
+
+  const navigateToFolder = useCallback((folderId: string | null) => {
+    // updateStateOfHash — set the hash and let the listener sync state
+    if (folderId) window.location.hash = `f=${folderId}`;
+    else history.replaceState(null, '', window.location.pathname + window.location.search);
+    setCurrentFolderId(folderId); // replaceState doesn't fire hashchange
+  }, []);
+
   const reload = useCallback(async () => {
-    const list = await listNotebooks();
+    const [list, folderList] = await Promise.all([listNotebooks(), listLibraryFolders()]);
     setNotebooks(list);
+    setFolders(folderList);
     // thumbnails: first page of each notebook, rendered lazily after paint
     void (async () => {
       const next: Record<string, string> = {};
@@ -65,7 +117,8 @@ export function LibraryView({ onOpen }: { onOpen(id: string): void }) {
     async (file: File) => {
       try {
         const parsed = await parseBackupZip(file);
-        const id = await restoreBackup(parsed);
+        const foldersNow = await listLibraryFolders();
+        const id = await restoreBackup(parsed, (name) => Promise.resolve(pickRestoreFolder(name, foldersNow)));
         await reload();
         onOpen(id);
       } catch (err) {
@@ -80,11 +133,11 @@ export function LibraryView({ onOpen }: { onOpen(id: string): void }) {
       if (importing) return;
       setImporting(true);
       try {
-        const id = await importPdfAsNotebook(file);
+        const id = isImageImport(file) ? await importImageAsNotebook(file) : await importPdfAsNotebook(file);
         await reload();
         onOpen(id);
       } catch {
-        window.alert('Could not import that PDF. Try a different file.');
+        window.alert('Could not import that file. PDFs and images (PNG/JPEG) work best.');
       } finally {
         setImporting(false);
       }
@@ -212,7 +265,9 @@ export function LibraryView({ onOpen }: { onOpen(id: string): void }) {
       setDriveBusy(true);
       try {
         const blob = await drivePull(fileId);
-        const id = await restoreBackup(await parseBackupZip(blob));
+        const parsed = await parseBackupZip(blob);
+        const foldersNow = await listLibraryFolders();
+        const id = await restoreBackup(parsed, (name) => Promise.resolve(pickRestoreFolder(name, foldersNow)));
         await reload();
         onOpen(id);
       } catch (err) {
@@ -231,13 +286,73 @@ export function LibraryView({ onOpen }: { onOpen(id: string): void }) {
       const nb = createNotebook('Untitled note');
       const page = createPage(nb.id, 0, PAPER_ASPECTS[nb.paper]);
       nb.pageCount = 1;
+      if (currentFolderId) nb.folderId = currentFolderId; // created inside the open folder
       await putNotebook(nb);
       await putPages([page]);
-      onOpen(nb.id);
+      onOpen(nb.id, currentFolderId);
     } finally {
       setCreating(false);
     }
-  }, [creating, onOpen]);
+  }, [creating, onOpen, currentFolderId]);
+
+  // ---- folders ----
+
+  const createFolderFlow = useCallback(async () => {
+    const name = normalizeFolderName(newFolderName);
+    if (!name) return;
+    await createLibraryFolder(name);
+    setNewFolderName('');
+    setNewFolderOpen(false);
+    await reload();
+  }, [newFolderName, reload]);
+
+  const renameFolder = useCallback(
+    async (folder: NoteFolder, name: string) => {
+      const next = { ...folder, name: normalizeFolderName(name) || folder.name, updatedAt: Date.now() };
+      await storePutFolder(next); // Drive rename materializes on the next sweep
+      setRenamingId(null);
+      await reload();
+    },
+    [reload],
+  );
+
+  const removeFolder = useCallback(
+    async (folder: NoteFolder) => {
+      const inside = notebooks.filter((nb) => nb.folderId === folder.id);
+      const warning =
+        inside.length === 0
+          ? `Delete the folder “${folder.name}”?`
+          : inside.length === 1
+            ? `Delete the folder “${folder.name}” and the 1 note inside it (“${inside[0].name}”)?\n\nThis permanently deletes the note and all its pages from this device. This cannot be undone.`
+            : `Delete the folder “${folder.name}” and the ${inside.length} notes inside it?\n\nThis permanently deletes those notes and all their pages from this device. This cannot be undone.`;
+      if (!window.confirm(warning)) return;
+      // cascade: every note under the folder is deleted with it (their Drive
+      // backups are intentionally kept — that's the recovery path)
+      for (const nb of inside) {
+        await deleteNotebookCascade(nb.id);
+      }
+      await storeDeleteFolder(folder.id);
+      if (currentFolderId === folder.id) navigateToFolder(null);
+      await reload();
+    },
+    [notebooks, currentFolderId, navigateToFolder, reload],
+  );
+
+  const moveToFolder = useCallback(
+    async (nb: NoteNotebook | null, folderId: string | null) => {
+      setMenuId(null);
+      setMoveMenuFor(null);
+      setDragNoteId(null);
+      setDropTargetId(null);
+      if (!nb) return;
+      const { folderId: _old, ...rest } = nb;
+      void _old;
+      const next: NoteNotebook = folderId ? { ...rest, folderId } : rest;
+      await putNotebook({ ...next, updatedAt: Date.now() });
+      await reload();
+    },
+    [reload],
+  );
 
   const duplicate = useCallback(
     async (nb: NoteNotebook) => {
@@ -255,6 +370,7 @@ export function LibraryView({ onOpen }: { onOpen(id: string): void }) {
       copy.pageCount = copies.length;
       copy.createdAt = Date.now();
       copy.updatedAt = Date.now();
+      if (nb.folderId) copy.folderId = nb.folderId; // stay in the source's folder
       await putNotebook(copy);
       await putPages(copies);
       await reload();
@@ -295,7 +411,7 @@ export function LibraryView({ onOpen }: { onOpen(id: string): void }) {
           <input
             ref={pdfInputRef}
             type="file"
-            accept="application/pdf,.pdf"
+            accept="application/pdf,.pdf,image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
             className="hidden"
             onChange={(e) => {
               const file = e.target.files?.[0];
@@ -328,7 +444,14 @@ export function LibraryView({ onOpen }: { onOpen(id: string): void }) {
             className="flex items-center gap-2 rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
           >
             <FilePlus2 className="h-4 w-4" aria-hidden="true" />
-            {importing ? 'Importing…' : 'Import PDF'}
+            {importing ? 'Importing…' : 'Import PDF or image'}
+          </button>
+          <button
+            type="button"
+            onClick={() => { setNewFolderOpen((v) => !v); setNewFolderName(''); }}
+            className="flex items-center gap-2 rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <FolderPlus className="h-4 w-4" aria-hidden="true" /> New folder
           </button>
           <button
             type="button"
@@ -402,7 +525,172 @@ export function LibraryView({ onOpen }: { onOpen(id: string): void }) {
 
       <InstallAppButton />
 
-      {notebooks.length === 0 ? (
+      {newFolderOpen && (
+        <div className="mt-4 flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-3" data-testid="new-folder">
+          <input
+            autoFocus
+            value={newFolderName}
+            onChange={(e) => setNewFolderName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void createFolderFlow();
+              if (e.key === 'Escape') setNewFolderOpen(false);
+            }}
+            placeholder="Folder name"
+            aria-label="Folder name"
+            className="w-64 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={() => void createFolderFlow()}
+            disabled={!normalizeFolderName(newFolderName)}
+            className="rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+          >
+            Create
+          </button>
+          <button
+            type="button"
+            onClick={() => setNewFolderOpen(false)}
+            className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+
+      {currentFolderId && (
+        <nav className="mt-6 flex items-center gap-1 text-sm" aria-label="Folder">
+          <button
+            type="button"
+            onClick={() => navigateToFolder(null)}
+            onDragOver={(e) => {
+              if (!dragNoteId) return;
+              e.preventDefault();
+              setDropTargetId('root');
+            }}
+            onDragLeave={() => setDropTargetId((v) => (v === 'root' ? null : v))}
+            onDrop={(e) => {
+              e.preventDefault();
+              void moveToFolder(notebooks.find((nb) => nb.id === dragNoteId) ?? null, null);
+            }}
+            className={`rounded px-2 py-1 font-medium text-slate-600 hover:bg-slate-100 ${
+              dropTargetId === 'root' ? 'ring-2 ring-brand-400 bg-brand-50' : ''
+            }`}
+          >
+            All notes
+          </button>
+          <ChevronRight className="h-4 w-4 text-slate-300" aria-hidden="true" />
+          <span className="px-2 py-1 font-semibold text-slate-900">{folders.find((f) => f.id === currentFolderId)?.name ?? 'Folder'}</span>
+        </nav>
+      )}
+
+      {/* folder cards (root view only — folders are single-level) */}
+      {!currentFolderId && folders.length > 0 && (
+        <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+          {folders.map((folder) => {
+            const count = notebooks.filter((nb) => nb.folderId === folder.id).length;
+            return (
+              <div
+                key={folder.id}
+                onDragOver={(e) => {
+                  if (!dragNoteId) return;
+                  e.preventDefault(); // allow the drop
+                  e.dataTransfer.dropEffect = 'move';
+                  setDropTargetId(folder.id);
+                }}
+                onDragLeave={(e) => {
+                  // only clear when leaving this card entirely (children re-fire)
+                  if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                    setDropTargetId((v) => (v === folder.id ? null : v));
+                  }
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  void moveToFolder(notebooks.find((nb) => nb.id === dragNoteId) ?? null, folder.id);
+                }}
+                className={`group relative overflow-hidden rounded-xl border bg-white shadow-sm transition-shadow hover:shadow-md ${
+                  dropTargetId === folder.id ? 'border-brand-500 ring-2 ring-brand-400 bg-brand-50' : 'border-slate-200'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => navigateToFolder(folder.id)}
+                  className="block w-full p-4 text-left"
+                  aria-label={`Open folder ${folder.name}`}
+                >
+                  <FolderOpen className="h-8 w-8 text-brand-600" aria-hidden="true" />
+                  {renamingId === folder.id ? (
+                    <input
+                      autoFocus
+                      value={renameValue}
+                      onChange={(e) => setRenameValue(e.target.value)}
+                      onBlur={() => void renameFolder(folder, renameValue)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') void renameFolder(folder, renameValue);
+                        if (e.key === 'Escape') setRenamingId(null);
+                      }}
+                      onClick={(e) => e.stopPropagation()}
+                      className="mt-2 w-full rounded border border-slate-300 px-1.5 py-0.5 text-sm focus:outline-none"
+                      aria-label="Folder name"
+                    />
+                  ) : (
+                    <p className="mt-2 truncate text-sm font-medium text-slate-900">{folder.name}</p>
+                  )}
+                  <p className="mt-1 text-xs text-slate-400">{count} {count === 1 ? 'note' : 'notes'}</p>
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Options for folder ${folder.name}`}
+                  aria-expanded={menuId === folder.id}
+                  onClick={() => { setMoveMenuFor(null); setMenuId((v) => (v === folder.id ? null : folder.id)); }}
+                  className="absolute right-2 top-2 rounded-lg bg-white/90 p-1.5 text-slate-500 opacity-0 shadow transition-opacity hover:text-slate-900 focus:opacity-100 group-hover:opacity-100"
+                >
+                  <MoreVertical className="h-4 w-4" aria-hidden="true" />
+                </button>
+                {menuId === folder.id && (
+                  <div className="absolute right-2 top-10 z-10 w-40 rounded-xl border border-slate-200 bg-white py-1 text-sm shadow-xl">
+                    <button
+                      type="button"
+                      className="flex w-full items-center gap-2 px-3 py-2 text-left text-slate-700 hover:bg-slate-50"
+                      onClick={() => {
+                        setRenamingId(folder.id);
+                        setRenameValue(folder.name);
+                        setMenuId(null);
+                      }}
+                    >
+                      <Pencil className="h-4 w-4" aria-hidden="true" /> Rename
+                    </button>
+                    <button
+                      type="button"
+                      className="flex w-full items-center gap-2 px-3 py-2 text-left text-rose-600 hover:bg-rose-50"
+                      onClick={() => {
+                        setMenuId(null);
+                        void removeFolder(folder);
+                      }}
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden="true" /> Delete folder
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {(() => {
+        const visible = notebooks.filter((nb) => (nb.folderId ?? null) === currentFolderId);
+        if (notebooks.length > 0 && visible.length === 0 && (currentFolderId || folders.length > 0)) {
+          return (
+            <div className="mt-8 rounded-2xl border-2 border-dashed border-slate-200 p-10 text-center">
+              <p className="font-medium text-slate-600">{currentFolderId ? 'No notes in this folder' : 'No unfiled notes'}</p>
+              <p className="mt-1 text-sm text-slate-400">Notes you create here stay here.</p>
+            </div>
+          );
+        }
+        return null;
+      })()}
+
+      {notebooks.length === 0 && folders.length === 0 ? (
         <div className="mt-16 rounded-2xl border-2 border-dashed border-slate-200 p-12 text-center">
           <FileText className="mx-auto h-10 w-10 text-slate-300" aria-hidden="true" />
           <p className="mt-3 font-medium text-slate-600">No notes yet</p>
@@ -412,21 +700,35 @@ export function LibraryView({ onOpen }: { onOpen(id: string): void }) {
         </div>
       ) : (
         <div className="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-          {notebooks.map((nb) => (
+          {notebooks
+            .filter((nb) => (nb.folderId ?? null) === currentFolderId)
+            .map((nb) => (
             <div
               key={nb.id}
-              className="group relative overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition-shadow hover:shadow-md"
+              draggable={renamingId !== nb.id}
+              onDragStart={(e) => {
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', nb.id); // required for Firefox to start the drag
+                setDragNoteId(nb.id);
+              }}
+              onDragEnd={() => {
+                setDragNoteId(null);
+                setDropTargetId(null);
+              }}
+              className={`group relative overflow-hidden rounded-xl border bg-white shadow-sm transition-shadow hover:shadow-md ${
+                dragNoteId === nb.id ? 'border-slate-300 opacity-50' : 'border-slate-200'
+              } ${dropTargetId === nb.id ? 'border-brand-500' : ''}`}
             >
               <button
                 type="button"
-                onClick={() => onOpen(nb.id)}
+                onClick={() => onOpen(nb.id, currentFolderId)}
                 className="block w-full text-left"
                 aria-label={`Open ${nb.name}`}
               >
                 <div className="aspect-[3/4] w-full overflow-hidden bg-slate-50">
                   {thumbs[nb.id] ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={thumbs[nb.id]} alt="" className="h-full w-full object-cover object-top" />
+                    <img src={thumbs[nb.id]} alt="" draggable={false} className="h-full w-full object-cover object-top" />
                   ) : (
                     <div className="h-full w-full animate-pulse bg-slate-100" />
                   )}
@@ -476,6 +778,43 @@ export function LibraryView({ onOpen }: { onOpen(id: string): void }) {
                   >
                     <Pencil className="h-4 w-4" aria-hidden="true" /> Rename
                   </button>
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-slate-700 hover:bg-slate-50"
+                    onClick={() => {
+                      setMoveMenuFor((v) => (v === nb.id ? null : nb.id));
+                    }}
+                  >
+                    <FolderInput className="h-4 w-4" aria-hidden="true" /> Move to folder…
+                  </button>
+                  {moveMenuFor === nb.id && (
+                    <div className="max-h-52 overflow-y-auto border-y border-slate-100 bg-slate-50/60 py-1">
+                      {(currentFolderId ?? null) !== null && (
+                        <button
+                          type="button"
+                          className="flex w-full items-center gap-2 px-3 py-2 text-left text-slate-700 hover:bg-slate-100"
+                          onClick={() => void moveToFolder(nb, null)}
+                        >
+                          <FolderOpen className="h-4 w-4" aria-hidden="true" /> Root (All notes)
+                        </button>
+                      )}
+                      {folders
+                        .filter((f) => f.id !== nb.folderId)
+                        .map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            className="flex w-full items-center gap-2 truncate px-3 py-2 text-left text-slate-700 hover:bg-slate-100"
+                            onClick={() => void moveToFolder(nb, f.id)}
+                          >
+                            <FolderOpen className="h-4 w-4" aria-hidden="true" /> {f.name}
+                          </button>
+                        ))}
+                      {folders.length === 0 && (
+                        <p className="px-3 py-2 text-xs text-slate-400">No folders yet — create one above.</p>
+                      )}
+                    </div>
+                  )}
                   <button
                     type="button"
                     className="flex w-full items-center gap-2 px-3 py-2 text-left text-slate-700 hover:bg-slate-50"

@@ -41,6 +41,9 @@ export interface UseNoteDoc {
   redo(): void;
   /** create a page, navigate to it, and resolve with its id (null without a notebook) */
   addPage(): Promise<string | null>;
+  /** append host-prepared pages (e.g. PDF-underlay pages), navigate to the
+   * first one, and resolve with its id (null without a notebook) */
+  addPages(newPages: NotePage[]): Promise<string | null>;
   duplicatePage(pageId: string): Promise<void>;
   removePage(pageId: string): Promise<void>;
   rename(name: string): Promise<void>;
@@ -217,6 +220,23 @@ export function useNoteDoc(
     return next.id;
   }, [notebook, pages.length]);
 
+  const addPages = useCallback(async (newPages: NotePage[]): Promise<string | null> => {
+    if (!notebook || newPages.length === 0) return null;
+    await saverRef.current.flush();
+    // re-anchor to THIS notebook and continue the page order
+    const appended = newPages.map((p, i) => ({ ...p, notebookId: notebook.id, order: pages.length + i }));
+    setPages((prev) => [...prev, ...appended]);
+    activeIdRef.current = appended[0].id;
+    await storeRef.current.putPages(appended);
+    const nb = { ...notebook, pageCount: pages.length + appended.length, updatedAt: Date.now() };
+    setNotebook(nb);
+    void storeRef.current.putNotebook(nb);
+    pastRef.current = [];
+    futureRef.current = [];
+    setPageIndex(pages.length);
+    return appended[0].id;
+  }, [notebook, pages.length]);
+
   const duplicatePage = useCallback(
     async (pageId: string) => {
       if (!notebook) return;
@@ -314,6 +334,7 @@ export function useNoteDoc(
     undo,
     redo,
     addPage,
+    addPages,
     duplicatePage,
     removePage,
     rename,

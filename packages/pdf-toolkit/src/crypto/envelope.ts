@@ -5,18 +5,21 @@
 //
 // Layout (big-endian; content AAD = bytes[0 .. ciphertextOffset)):
 //   magic "PQC1" | version u8=1 | recipientCount u8 (1..8)
-//   per recipient: type u8 (1=password, 2=xwing)
+//   per recipient: type u8 (1=password, 2=xwing, 3=kem)
 //     password: kdfId u8=1 | iterations u32 | saltLen u8=16 | salt(16)
 //               | wrapNonce(12) | wrapLen u16=48 | wrappedCEK(48)
 //     xwing:    keyFp(8) | kemCt(1120) | wrapNonce(12) | wrapLen u16=48
 //               | wrappedCEK(48)
+//     kem:      kemId u8 | keyFp(8) | kemCtLen u16 | kemCt(kemCtLen)
+//               | wrapNonce(12) | wrapLen u16=48 | wrappedCEK(48)
 //   metaLen u16 | meta JSON {"name": "..."} (plaintext, authenticated)
 //   contentNonce(12) | AES-256-GCM(CEK, contentNonce, plaintext, AAD) ct||tag
 import { ml_kem768_x25519, randomBytes, concatBytes, bytesToHex } from '@winlinaung/post-quantum';
 import { EnvelopeFormatError } from './errors';
-import { deriveKekPassword, deriveKekXwing } from './kdf';
+import { deriveKekPassword, deriveKekXwing, deriveKemKek } from './kdf';
 import { aesGcmSeal, NONCE_LEN, TAG_LEN } from './wrap';
 import { keyFingerprint } from './keys';
+import { RECIPIENT_KEM, kemById, kemNameById } from './kems';
 
 export const ENVELOPE_MAGIC = 'PQC1';
 export const ENVELOPE_VERSION = 1;
@@ -44,7 +47,13 @@ export interface EnvelopeRecipientXwing {
   type: 'xwing';
   publicKey: Uint8Array;
 }
-export type EnvelopeRecipient = EnvelopeRecipientPassword | EnvelopeRecipientXwing;
+export interface EnvelopeRecipientKem {
+  type: 'kem';
+  /** envelope-local KEM id (see ./kems.ts) */
+  kemId: number;
+  publicKey: Uint8Array;
+}
+export type EnvelopeRecipient = EnvelopeRecipientPassword | EnvelopeRecipientXwing | EnvelopeRecipientKem;
 
 /** Everything random is injectable so goldens can rebuild envelopes
  * byte-for-byte. Per-record arrays are consumed in recipient order. */
@@ -55,6 +64,8 @@ export interface EnvelopeRandomness {
   passwordWrapNonce?: Uint8Array[];
   xwingWrapNonce?: Uint8Array[];
   xwingEncapRandomness?: Uint8Array[];
+  kemWrapNonce?: Uint8Array[];
+  kemEncapRandomness?: Uint8Array[];
 }
 
 export interface EnvelopeMeta {
@@ -75,7 +86,15 @@ export interface ParsedXwingRecipient {
   wrapNonce: Uint8Array;
   wrappedCek: Uint8Array;
 }
-export type ParsedRecipient = ParsedPasswordRecipient | ParsedXwingRecipient;
+export interface ParsedKemRecipient {
+  type: 'kem';
+  kemId: number;
+  keyFp: Uint8Array;
+  kemCt: Uint8Array;
+  wrapNonce: Uint8Array;
+  wrappedCek: Uint8Array;
+}
+export type ParsedRecipient = ParsedPasswordRecipient | ParsedXwingRecipient | ParsedKemRecipient;
 
 export interface ParsedEnvelope {
   version: number;
@@ -90,7 +109,11 @@ export interface ParsedEnvelope {
 export interface InspectedEnvelope {
   version: number;
   name: string;
-  recipients: { type: 'password' | 'xwing'; keyFpHex?: string }[];
+  recipients: Array<
+    | { type: 'password' }
+    | { type: 'xwing'; keyFpHex: string }
+    | { type: 'kem'; kemId: number; kemName: string; keyFpHex: string }
+  >;
 }
 
 export function isEnvelope(bytes: Uint8Array): boolean {
@@ -145,8 +168,11 @@ export async function buildEnvelope(opts: {
   let pwWrapIdx = 0;
   let xwWrapIdx = 0;
   let xwEncIdx = 0;
+  let kemWrapIdx = 0;
+  let kemEncIdx = 0;
   let sawPassword = false;
   let sawXwing = false;
+  let sawKem = false;
   for (const r of recipients) {
     if (r.type === 'password') {
       sawPassword = true;
@@ -173,7 +199,7 @@ export async function buildEnvelope(opts: {
       v.setUint16(o, wrapped.length, false); o += 2;
       rec.set(wrapped, o);
       recordChunks.push(rec);
-    } else {
+    } else if (r.type === 'xwing') {
       sawXwing = true;
       if (r.publicKey.length !== ml_kem768_x25519.lengths.publicKey) {
         throw new Error(`X-Wing public key must be ${ml_kem768_x25519.lengths.publicKey} bytes`);
@@ -201,9 +227,40 @@ export async function buildEnvelope(opts: {
       v.setUint16(o, wrapped.length, false); o += 2;
       rec.set(wrapped, o);
       recordChunks.push(rec);
+    } else {
+      // general-KEM recipient (type 3)
+      sawKem = true;
+      const def = kemById(r.kemId); // throws on unknown/reserved ids
+      if (r.publicKey.length !== def.publicKeyLen) {
+        throw new Error(`${def.name} public key must be ${def.publicKeyLen} bytes`);
+      }
+      const fp = keyFingerprint(r.publicKey);
+      const encRand = rnd.kemEncapRandomness?.[kemEncIdx];
+      kemEncIdx++;
+      const enc = encRand ? def.kem.encapsulate(r.publicKey, encRand) : def.kem.encapsulate(r.publicKey);
+      if (enc.cipherText.length !== def.ctLen) throw new Error(`Unexpected ${def.name} ciphertext length`);
+      const wrapNonce = rnd.kemWrapNonce?.[kemWrapIdx] ?? randomBytes(NONCE_LEN);
+      kemWrapIdx++;
+      if (wrapNonce.length !== NONCE_LEN) throw new Error('Wrap nonce must be 12 bytes');
+      const kek = deriveKemKek(def.id, enc.sharedSecret);
+      const wrapped = await aesGcmSeal(kek, wrapNonce, cek);
+      const rec = new Uint8Array(
+        1 + 1 + KEY_FP_LEN + 2 + def.ctLen + NONCE_LEN + 2 + wrapped.length,
+      );
+      const v = new DataView(rec.buffer);
+      let o = 0;
+      rec[o++] = RECIPIENT_KEM;
+      rec[o++] = def.id;
+      rec.set(fp, o); o += KEY_FP_LEN;
+      v.setUint16(o, def.ctLen, false); o += 2;
+      rec.set(enc.cipherText, o); o += def.ctLen;
+      rec.set(wrapNonce, o); o += NONCE_LEN;
+      v.setUint16(o, wrapped.length, false); o += 2;
+      rec.set(wrapped, o);
+      recordChunks.push(rec);
     }
   }
-  if (!sawPassword && !sawXwing) throw new Error('No valid recipients');
+  if (!sawPassword && !sawXwing && !sawKem) throw new Error('No valid recipients');
 
   // -- header ------------------------------------------------------------
   const magicBytes = utf8.encode(ENVELOPE_MAGIC);
@@ -269,6 +326,22 @@ export function parseEnvelope(bytes: Uint8Array): ParsedEnvelope {
       need(wrapLen, 'wrapped key');
       const wrappedCek = bytes.slice(o, o + wrapLen); o += wrapLen;
       recipients.push({ type: 'xwing', keyFp, kemCt, wrapNonce, wrappedCek });
+    } else if (type === RECIPIENT_KEM) {
+      need(1 + KEY_FP_LEN + 2 + NONCE_LEN + 2, 'kem record');
+      const kemId = bytes[o++];
+      const def = kemById(kemId); // EnvelopeFormatError for unknown/reserved ids
+      const keyFp = bytes.slice(o, o + KEY_FP_LEN); o += KEY_FP_LEN;
+      const kemCtLen = u16(view, o); o += 2;
+      if (kemCtLen !== def.ctLen) fail(`Invalid ${def.name} ciphertext length ${kemCtLen}`);
+      need(kemCtLen, 'kem ciphertext');
+      const kemCt = bytes.slice(o, o + kemCtLen); o += kemCtLen;
+      need(NONCE_LEN + 2, 'kem record');
+      const wrapNonce = bytes.slice(o, o + NONCE_LEN); o += NONCE_LEN;
+      const wrapLen = u16(view, o); o += 2;
+      if (wrapLen !== CEK_LEN + TAG_LEN) fail('Invalid wrap length');
+      need(wrapLen, 'wrapped key');
+      const wrappedCek = bytes.slice(o, o + wrapLen); o += wrapLen;
+      recipients.push({ type: 'kem', kemId, keyFp, kemCt, wrapNonce, wrappedCek });
     } else {
       fail(`Unknown recipient type ${type}`);
     }
@@ -307,8 +380,10 @@ export function inspectEnvelope(bytes: Uint8Array): InspectedEnvelope {
     name: env.meta.name,
     recipients: env.recipients.map((r) =>
       r.type === 'xwing'
-        ? { type: 'xwing', keyFpHex: bytesToHex(r.keyFp) }
-        : { type: 'password' },
+        ? { type: 'xwing' as const, keyFpHex: bytesToHex(r.keyFp) }
+        : r.type === 'kem'
+          ? { type: 'kem' as const, kemId: r.kemId, kemName: kemNameById(r.kemId), keyFpHex: bytesToHex(r.keyFp) }
+          : { type: 'password' as const },
     ),
   };
 }

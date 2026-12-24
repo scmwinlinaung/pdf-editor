@@ -32,7 +32,7 @@ const TOOLS: Array<{ tool: NoteTool; label: string; icon: typeof Pen }> = [
   { tool: 'select', label: 'Select', icon: MousePointer2 },
   { tool: 'text', label: 'Text', icon: Type },
   { tool: 'shape', label: 'Shapes', icon: Square },
-  { tool: 'image', label: 'Image', icon: ImagePlus },
+  { tool: 'image', label: 'Image / PDF', icon: ImagePlus },
 ];
 
 const SHAPE_KINDS: Array<{ kind: ShapeKind; label: string; icon: typeof Pen }> = [
@@ -58,6 +58,9 @@ export interface ToolDockProps {
   onDeleteSelection(): void;
   /** file picked by the Image tool's chooser — host decodes + places it */
   onInsertImage(file: File): void;
+  /** PDF picked by the same chooser — host appends its pages as underlay
+   * pages of the open notebook. Absent → PDFs are not offered. */
+  onInsertPdf?(file: File): void;
 }
 
 export function ToolDock(props: ToolDockProps) {
@@ -69,15 +72,24 @@ export function ToolDock(props: ToolDockProps) {
   return (
     <div className="relative border-t border-slate-200 bg-white">
       {/* Image tool is an action, not a mode: the toolbar icon opens the
-          chooser directly and insertion keeps the current tool. */}
+          chooser directly and insertion keeps the current tool. Images place
+          on the page; PDFs append their pages as underlay pages (when the
+          host supports it). */}
       <input
         ref={fileRef}
         type="file"
-        accept="image/*"
+        accept={props.onInsertPdf ? 'image/*,application/pdf,.pdf' : 'image/*'}
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0];
-          if (f) props.onInsertImage(f);
+          if (f) {
+            if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) {
+              if (props.onInsertPdf) props.onInsertPdf(f);
+              else window.alert('PDF insertion is not available here.');
+            } else {
+              props.onInsertImage(f);
+            }
+          }
           e.target.value = ''; // allow re-picking the same file
         }}
       />
