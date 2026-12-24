@@ -158,6 +158,15 @@ class _BrowserScreenState extends State<BrowserScreen> {
     }
   }
 
+  bool _isAdHost(String host) {
+    return host.contains('doubleclick') ||
+        host.contains('googlesyndication') ||
+        host.contains('googleadservices') ||
+        host.contains('google-analytics') ||
+        host.contains('adservice.google') ||
+        host.contains('adtrafficquality');
+  }
+
   @override
   Widget build(BuildContext context) {
     return PopScope(
@@ -217,8 +226,11 @@ class _BrowserScreenState extends State<BrowserScreen> {
                   await launchExternal(url.toString());
                   return NavigationActionPolicy.CANCEL;
                 }
-                // off-site links open in the system browser; the app stays on-site
                 final host = url.host.toLowerCase();
+                // ad/tracker traffic never leaves the webview — opening it
+                // presents a browser sheet over the app (seen on iOS)
+                if (_isAdHost(host)) return NavigationActionPolicy.CANCEL;
+                // off-site links open in the system browser; the app stays on-site
                 if (!host.endsWith('pdfeditor.asia') &&
                     !host.contains('accounts.google.com') &&
                     !host.contains('googleapis.com')) {
@@ -228,9 +240,14 @@ class _BrowserScreenState extends State<BrowserScreen> {
                 return NavigationActionPolicy.ALLOW;
               },
               onCreateWindow: (controller, createWindowAction) async {
-                // window.open (Drive OAuth popup) → system browser for v1
-                final url = createWindowAction.request.url?.toString() ?? '';
-                if (url.isNotEmpty) await launchExternal(url);
+                // window.open: ads/consent/analytics fire popups constantly —
+                // swallow everything except the Google OAuth popup, which
+                // goes to the system browser
+                final url = createWindowAction.request.url;
+                final host = url?.host.toLowerCase() ?? '';
+                if (host.contains('accounts.google.com') && url != null) {
+                  await launchExternal(url.toString());
+                }
                 return true;
               },
               onDownloadStartRequest: (controller, request) {
