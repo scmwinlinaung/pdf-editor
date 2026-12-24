@@ -179,7 +179,13 @@ class _BrowserScreenState extends State<BrowserScreen> {
         }
       },
       child: Scaffold(
-        body: _offline ? _offlineView() : _webView(),
+        // top safe-area inset respected: the site's sticky header must
+        // render BELOW the status bar / Dynamic Island, not under it
+        body: SafeArea(
+          top: true,
+          bottom: false,
+          child: _offline ? _offlineView() : _webView(),
+        ),
       ),
     );
   }
@@ -205,7 +211,10 @@ class _BrowserScreenState extends State<BrowserScreen> {
               ),
               pullToRefreshController: _pullToRefresh,
               onWebViewCreated: (controller) => _controller = controller,
-              onLoadStart: (_, __) => _loadStart(),
+              onLoadStart: (controller, url) {
+                developer.log('NAV-START: $url');
+                _loadStart();
+              },
               onLoadStop: (controller, url) async {
                 _pullToRefresh.endRefreshing();
                 if (mounted) setState(() => _loading = false);
@@ -219,6 +228,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
               },
               shouldOverrideUrlLoading: (controller, navAction) async {
                 final url = navAction.request.url;
+                developer.log('NAV-OVERRIDE[${navAction.navigationType}]: $url');
                 if (url == null) return NavigationActionPolicy.ALLOW;
                 final scheme = url.scheme.toLowerCase();
                 // mail/tel/intent/whatsapp/… go to the OS
@@ -240,6 +250,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
                 return NavigationActionPolicy.ALLOW;
               },
               onCreateWindow: (controller, createWindowAction) async {
+                developer.log('POPUP: ${createWindowAction.request.url}');
                 // window.open: ads/consent/analytics fire popups constantly —
                 // swallow everything except the Google OAuth popup, which
                 // goes to the system browser
