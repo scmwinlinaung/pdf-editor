@@ -1,3 +1,17 @@
+## 0.4.0
+
+- **PDF annotation parity with the npm package.**
+  - `importPdfAsNotebook` — PDF bytes → annotatable notebook (one underlay
+    page per PDF page, viewport-derived aspects, stored pdf asset). The PDF
+    renderer is host-injected: implement `UnderlayDoc` over any Flutter PDF
+    plugin (pdfrx, pdfium, …) — the package ships no PDF engine.
+  - `NoteEditorView` gained `underlayDoc`: underlay pages paint the
+    host-rendered raster behind the ink; ruled lines are suppressed there.
+  - `exportNotebookToPdf` — flatten ink strokes (per-segment widths,
+    highlighter opacity) and placed images (PNG flattened to JPEG) back
+    onto the original PDF pages via the new pdf_toolkit 0.5.0 ink burn.
+  - New dependency: `pdf_toolkit ^0.5.0`.
+
 ## 0.3.3
 
 - **Library folders** — `NoteNotebook.folderId` (nullable; null = library

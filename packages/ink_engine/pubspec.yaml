@@ -1,6 +1,6 @@
 name: ink_engine
 description: "DOM-free ink engine core + a batteries-included Flutter notes editor (pen, highlighter, eraser, ruler, images, undo, persistence)."
-version: 0.3.3
+version: 0.4.0
 repository: https://github.com/scmwinlinaung/pdf-editor/tree/main/packages/ink_engine
 
 environment:
