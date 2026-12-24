@@ -36,6 +36,9 @@ const STAMP_ANGLES = [-45, -15, 0, 15, 45];
 
 interface ItemPanelsProps {
   tool: EditorTool;
+  /** 'inline' renders in the toolbar flow (phones); 'floating' (default) is
+   * the bottom-right desktop inspector */
+  variant?: 'floating' | 'inline';
   items: EditorItem[];
   selected: EditorItem | null;
   editingId: string | null;
@@ -61,6 +64,7 @@ interface ItemPanelsProps {
  * and the Edit Images mode panel. Each panel has a ✕ close. */
 export function ItemPanels({
   tool,
+  variant = 'floating',
   items,
   selected,
   editingId,
@@ -96,9 +100,10 @@ export function ItemPanels({
   // murky gray over the dark stage (bg-brand-50/50 needs a light backdrop),
   // and squeezed the page so the item being edited scrolled out of view.
   // z-60: the consent banner (z-50) must not block panel controls.
-  return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[60] flex justify-end p-3 sm:p-4">
-      <div className="pointer-events-auto max-h-[68vh] w-full max-w-sm overflow-y-auto overscroll-contain rounded-2xl bg-white shadow-2xl">
+  // Phones (`inline` variant) render IN the toolbar flow instead — a bottom
+  // card covered the item just placed (signatures sat dead center).
+  const panel = (
+    <div className="pointer-events-auto max-h-[68vh] w-full max-w-sm overflow-y-auto overscroll-contain rounded-2xl bg-white shadow-2xl">
         {/* Selected text item editor */}
       {selected?.type === 'text' && editingId !== selected.id && (
         <div className="rounded-2xl border border-brand-200 bg-brand-50/50 p-4">
@@ -566,7 +571,20 @@ export function ItemPanels({
           )}
         </div>
       )}
-      </div>
     </div>
+  );
+  if (variant === 'inline') {
+    // in the toolbar flow: pushes content down instead of covering the page;
+    // the inner card's max-w-sm/max-h are relaxed so it fills the width
+    return (
+      <div className="md:hidden px-3 pb-3">
+        <div className="max-h-[46vh] w-full overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white shadow-lg [&>*]:max-h-none [&>*]:max-w-none">
+          {panel}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[60] hidden justify-end p-4 md:flex">{panel}</div>
   );
 }

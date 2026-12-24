@@ -65,6 +65,18 @@ interface CropEdges {
  * text (pdf.js text layer), white-out boxes, undo/redo, inline text editing.
  */
 export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = false, doneLabel = 'Done' }: PdfEditorProps) {
+  // phones render the item-options panel IN the toolbar flow (a floating
+  // bottom card covered items just placed, e.g. signatures); desktop keeps
+  // the bottom-right inspector. One instance at a time — duplicate panels
+  // break getByText strict-mode in tests.
+  const [inlinePanels, setInlinePanels] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 767px)');
+    const apply = () => setInlinePanels(mq.matches);
+    apply();
+    mq.addEventListener('change', apply);
+    return () => mq.removeEventListener('change', apply);
+  }, []);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [placingId, setPlacingId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -1310,6 +1322,8 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
         doneLabel={doneLabel}
         voice={voiceApi}
       />
+      {/* phones: item options render inside the toolbar flow (the bottom
+          floating card covered items just placed, e.g. signatures) */}
 
       {/* Voice assistant */}
       <VoicePanel voice={voice} />
@@ -1851,6 +1865,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
       </div>
 
       <ItemPanels
+        variant={inlinePanels ? 'inline' : 'floating'}
         tool={tool}
         items={items}
         selected={selected}
