@@ -678,12 +678,14 @@ export function LibraryView({ onOpen }: { onOpen(id: string, folderId?: string |
                   )}
                   <p className="mt-1 text-xs text-slate-400">{count} {count === 1 ? 'note' : 'notes'}</p>
                 </button>
+                {/* ⋯ always visible below md — touch devices have no hover,
+                    so a hover-reveal menu is undiscoverable there */}
                 <button
                   type="button"
                   aria-label={`Options for folder ${folder.name}`}
                   aria-expanded={menuId === folder.id}
                   onClick={() => { setMoveMenuFor(null); setMenuId((v) => (v === folder.id ? null : folder.id)); }}
-                  className="absolute right-2 top-2 rounded-lg bg-white/90 p-1.5 text-slate-500 opacity-0 shadow transition-opacity hover:text-slate-900 focus:opacity-100 group-hover:opacity-100"
+                  className="absolute right-2 top-2 rounded-lg bg-white/90 p-1.5 text-slate-500 opacity-100 shadow transition-opacity hover:text-slate-900 focus:opacity-100 md:opacity-0 md:group-hover:opacity-100"
                 >
                   <MoreVertical className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -797,12 +799,14 @@ export function LibraryView({ onOpen }: { onOpen(id: string, folderId?: string |
                   </p>
                 </div>
               </button>
+              {/* ⋯ always visible below md — touch devices have no hover,
+                  so a hover-reveal menu is undiscoverable there */}
               <button
                 type="button"
                 aria-label={`Options for ${nb.name}`}
                 aria-expanded={menuId === nb.id}
                 onClick={() => setMenuId((v) => (v === nb.id ? null : nb.id))}
-                className="absolute right-2 top-2 rounded-lg bg-white/90 p-1.5 text-slate-500 opacity-0 shadow transition-opacity hover:text-slate-900 focus:opacity-100 group-hover:opacity-100"
+                className="absolute right-2 top-2 rounded-lg bg-white/90 p-1.5 text-slate-500 opacity-100 shadow transition-opacity hover:text-slate-900 focus:opacity-100 md:opacity-0 md:group-hover:opacity-100"
               >
                 <MoreVertical className="h-4 w-4" aria-hidden="true" />
               </button>
