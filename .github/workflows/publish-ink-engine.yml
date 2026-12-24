@@ -7,11 +7,6 @@ name: Publish @winlinaung/ink-engine
 # `release:` sync commits — which only realign package.json — skip publish.
 # Manual dispatch available for republishing without an engine change.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'packages/ink-engine/**'
-      - '.github/workflows/publish-ink-engine.yml'
   workflow_dispatch:
 
 permissions:

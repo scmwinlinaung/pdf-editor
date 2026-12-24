@@ -13,11 +13,6 @@ name: Publish ink_engine (pub.dev)
 # GitHub Actions OIDC, configured per-package on pub.dev → Admin — then no
 # long-lived secret is needed.)
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'packages/ink_engine/**'
-      - '.github/workflows/publish-ink-engine-pub.yml'
   workflow_dispatch:
 
 permissions:

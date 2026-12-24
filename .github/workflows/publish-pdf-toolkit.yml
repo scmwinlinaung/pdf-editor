@@ -7,11 +7,6 @@ name: Publish @winlinaung/pdf-toolkit
 # `release:` sync commits — which only realign package.json — skip publish.
 # Manual dispatch available for republishing without an engine change.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'packages/pdf-toolkit/**'
-      - '.github/workflows/publish-pdf-toolkit.yml'
   workflow_dispatch:
 
 permissions:
