@@ -37,16 +37,17 @@ import {
   putFolder as storePutFolder,
   putNotebook,
   putPages,
+  putSyncMeta,
 } from '@winlinaung/ink-engine/web';
 import { renderPageThumb } from '@winlinaung/ink-engine/web';
 import { importPdfAsNotebook, importImageAsNotebook, isImageImport } from '@/lib/notes/importPdf';
 import { parseBackupZip, restoreBackup } from '@/lib/notes/backup';
-import { createLibraryFolder, listLibraryFolders, normalizeFolderName, pickRestoreFolder } from '@/lib/notes/folders';
+import { createLibraryFolder, listLibraryFolders, normalizeFolderName, resolveOrCreateFolder } from '@/lib/notes/folders';
 import { DriveSyncSection } from './DriveSyncSection';
 import { InstallAppButton } from './InstallAppButton';
 import { driveConnect, driveDisconnect, driveIsConnected, driveListBackups, drivePull, hasDriveClientId, removeDuplicateBackups, type DriveBackupInfo } from '@/lib/notes/sync/googleDrive';
-import { startAutoSync, stopAutoSync } from '@/lib/notes/sync/autoSync';
-import { syncNotebookToDrive } from '@/lib/notes/sync/syncService';
+import { reconcileDriveFoldersToLocal, startAutoSync, stopAutoSync } from '@/lib/notes/sync/autoSync';
+import { pickRemotePulls, syncNotebookToDrive } from '@/lib/notes/sync/syncService';
 
 function timeAgo(ts: number): string {
   const s = Math.floor((Date.now() - ts) / 1000);
@@ -117,8 +118,7 @@ export function LibraryView({ onOpen }: { onOpen(id: string, folderId?: string |
     async (file: File) => {
       try {
         const parsed = await parseBackupZip(file);
-        const foldersNow = await listLibraryFolders();
-        const id = await restoreBackup(parsed, (name) => Promise.resolve(pickRestoreFolder(name, foldersNow)));
+        const id = await restoreBackup(parsed, resolveOrCreateFolder);
         await reload();
         onOpen(id);
       } catch (err) {
@@ -173,7 +173,8 @@ export function LibraryView({ onOpen }: { onOpen(id: string, folderId?: string |
     return () => window.removeEventListener('notes-autosync', onAuto);
   }, []);
 
-  /** Back up every notebook (sequential, one Drive query per note).
+  /** Two-way sync: pull remote notes this device has never seen (one-click
+   * restore on a fresh device), then back up every local notebook.
    * Connecting counts as consent — driveToggle runs this right after OAuth. */
   const syncAllNotes = useCallback(async () => {
     setDriveBusy(true);
@@ -181,13 +182,51 @@ export function LibraryView({ onOpen }: { onOpen(id: string, folderId?: string |
       let pushed = 0;
       let current = 0;
       let restored = 0;
+      let pulled = 0;
       let conflicts = 0;
       const failures: string[] = [];
+      // folders first: pulled/restored notes file into records that already
+      // carry their Drive mirror — empty Drive folders reappear here too
+      try {
+        await reconcileDriveFoldersToLocal();
+      } catch (err) {
+        failures.push(`Folders: ${err instanceof Error ? err.message : 'reconcile failed'}`);
+      }
+      // ONE backup-list query for the whole run (each syncNotebookToDrive
+      // call below would otherwise cost its own full tree walk)
+      const backups = await removeDuplicateBackups(await driveListBackups());
+      // pull half: mirrors syncNotebookToDrive's pull path — notes whose
+      // notebookId is unknown locally are imported (resolveOrCreateFolder
+      // files them, minting the folder when needed); remote-newer notes
+      // with a local twin are the loop below's conflict handling instead
+      const pulls = pickRemotePulls(notebooks, backups);
+      for (let i = 0; i < pulls.length; i += 1) {
+        const remote = pulls[i];
+        setDriveMsg(`Restoring “${remote.name.replace(/\.notes\.zip$/, '')}” (${i + 1}/${pulls.length})…`);
+        try {
+          const blob = await drivePull(remote.fileId);
+          const parsed = await parseBackupZip(blob);
+          const restoredId = await restoreBackup(parsed, resolveOrCreateFolder);
+          // mark synced so the next sweep doesn't see the restored copy
+          // (updatedAt = now) as local-newer and re-push it — the twin
+          // fingerprint check backstops anyway, this keeps it clean
+          await putSyncMeta({
+            notebookId: restoredId,
+            lastSyncedRev: 0,
+            lastSyncedAt: Date.now(),
+            driveFileId: remote.fileId,
+            dirty: false,
+          });
+          pulled += 1;
+        } catch (err) {
+          failures.push(`“${remote.name}”: ${err instanceof Error ? err.message : 'restore failed'}`);
+        }
+      }
       for (let i = 0; i < notebooks.length; i += 1) {
         const nb = notebooks[i];
         setDriveMsg(`Backing up “${nb.name}” (${i + 1}/${notebooks.length})…`);
         try {
-          const res = await syncNotebookToDrive(nb);
+          const res = await syncNotebookToDrive(nb, undefined, backups);
           if (res.action === 'push') pushed += 1;
           else if (res.action === 'none') current += 1;
           else if (res.action === 'pull') restored += 1;
@@ -196,10 +235,11 @@ export function LibraryView({ onOpen }: { onOpen(id: string, folderId?: string |
           failures.push(`“${nb.name}”: ${err instanceof Error ? err.message : 'sync failed'}`);
         }
       }
-      if (restored + conflicts > 0) await reload();
+      if (restored + conflicts + pulled > 0) await reload();
       const parts: string[] = [];
       if (pushed) parts.push(`${pushed} note${pushed === 1 ? '' : 's'} backed up`);
       if (current) parts.push(`${current} already up to date`);
+      if (pulled) parts.push(`${pulled} pulled from Drive`);
       if (restored) parts.push(`${restored} restored from Drive`);
       if (conflicts) parts.push(`${conflicts} conflict${conflicts === 1 ? '' : 's'} — both versions kept`);
       if (failures.length) parts.push(`Failed: ${failures.join('; ')}`);
@@ -266,8 +306,7 @@ export function LibraryView({ onOpen }: { onOpen(id: string, folderId?: string |
       try {
         const blob = await drivePull(fileId);
         const parsed = await parseBackupZip(blob);
-        const foldersNow = await listLibraryFolders();
-        const id = await restoreBackup(parsed, (name) => Promise.resolve(pickRestoreFolder(name, foldersNow)));
+        const id = await restoreBackup(parsed, resolveOrCreateFolder);
         await reload();
         onOpen(id);
       } catch (err) {
@@ -484,7 +523,9 @@ export function LibraryView({ onOpen }: { onOpen(id: string, folderId?: string |
                 >
                   {driveBusy ? 'Working…' : driveConnected ? 'Disconnect Drive' : 'Connect Google Drive'}
                 </button>
-                {driveConnected && notebooks.length > 0 && (
+                {/* visible on a fresh device too — the pull half of sync is
+                    the whole point there (notebooks.length is 0) */}
+                {driveConnected && (notebooks.length > 0 || driveBackups.length > 0) && (
                   <button
                     type="button"
                     onClick={() => void syncAllNotes()}

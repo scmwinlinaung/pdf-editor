@@ -3,9 +3,9 @@
 // Lean: no continuous background sync; the user triggers "Sync now".
 
 import { buildBackupZip, collectNotebookAssets, parseBackupZip, restoreBackup } from '../backup';
-import { pickRestoreFolder } from '../folders';
+import { resolveOrCreateFolder } from '../folders';
 import { contentFingerprint } from '../fingerprint';
-import { getFolder, listFolders, listPages, putFolder, putSyncMeta } from '@winlinaung/ink-engine/web';
+import { getFolder, listPages, putFolder, putSyncMeta } from '@winlinaung/ink-engine/web';
 import type { PageSaver } from '@winlinaung/ink-engine/core';
 import type { NoteNotebook } from '@winlinaung/ink-engine/core';
 import { resolveSync, type SyncAction } from './conflict';
@@ -14,6 +14,17 @@ import { driveListBackups, drivePull, drivePush, ensureBackupRoot, ensureSubFold
 export interface SyncResult {
   action: SyncAction;
   message: string;
+}
+
+/** Pure: Drive backups whose notebookId is absent locally — the pull half of
+ * one-click sync ("Sync all notes" on a fresh device, which has no local
+ * notebooks to iterate). Only the ABSENT-id case pulls here: remote-newer
+ * notes with a local twin go through syncNotebookToDrive's resolveSync, and
+ * same-content twins were already pruned by removeDuplicateBackups. Rows
+ * without a notebookId are not backups. */
+export function pickRemotePulls(localNotebooks: Array<{ id: string }>, backups: DriveBackupInfo[]): DriveBackupInfo[] {
+  const local = new Set(localNotebooks.map((nb) => nb.id));
+  return backups.filter((b) => b.notebookId && !local.has(b.notebookId));
 }
 
 /** Sync one notebook with its Drive backup. Callers that sync several
@@ -40,8 +51,9 @@ export async function syncNotebookToDrive(
   if (action === 'pull') {
     const blob = await drivePull(remote!.fileId);
     const parsed = await parseBackupZip(blob);
-    const folders = await listFolders();
-    const restoredId = await restoreBackup(parsed, (folderName) => Promise.resolve(pickRestoreFolder(folderName, folders)));
+    // creating resolver: a folder name not on this device is minted here, so
+    // a pull on a fresh device lands filed instead of in the root
+    const restoredId = await restoreBackup(parsed, resolveOrCreateFolder);
     await putSyncMeta({
       notebookId: restoredId,
       lastSyncedRev: 0,
@@ -70,8 +82,7 @@ export async function syncNotebookToDrive(
     // keep local untouched; import the remote as a separate conflict copy
     const blob = await drivePull(remote!.fileId);
     const parsed = await parseBackupZip(blob);
-    const folders = await listFolders();
-    await restoreBackup(parsed, (folderName) => Promise.resolve(pickRestoreFolder(folderName, folders)));
+    await restoreBackup(parsed, resolveOrCreateFolder);
   }
 
   // Resolve the note's folder to its Drive subfolder (find-or-create, cached

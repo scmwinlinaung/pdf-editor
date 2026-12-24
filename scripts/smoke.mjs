@@ -2635,5 +2635,92 @@ globalThis.fetch = realFetch;
   }
 }
 
+// 52. cross-device folder restore — the download half of the folder mirror:
+// pickFolderImports mirrors Drive subfolders back into local records (empty
+// folders included, records look pre-materialized), resolveOrCreateFolder
+// single-flights duplicate folder creation during concurrent restores,
+// pickRemotePulls selects only unknown notebookIds, and listDriveSubFolders
+// walks the backup root with the battle-tested query shape
+{
+  const gd = await import('../src/lib/notes/sync/googleDrive.ts');
+  const foldersMod = await import('../src/lib/notes/folders.ts');
+  const syncMod = await import('../src/lib/notes/sync/syncService.ts');
+  const coreModel = await import('../packages/ink-engine/src/core/model.ts');
+
+  // pure pickFolderImports — reverse of pickFolderEnsures
+  const mirrored = { ...coreModel.createFolder('Work'), driveFileId: 'sub-live', driveName: 'Work' };
+  const unmirrored = { ...coreModel.createFolder('Personal'), driveFileId: undefined, driveName: undefined };
+  const imports = foldersMod.pickFolderImports(
+    [
+      { id: 'd-twin', name: 'Work' }, // like-named twin of a live mirror → skip
+      { id: 'd-pers', name: 'personal' }, // case-insensitive match → attach
+      { id: 'd-new', name: '  Trips  ' }, // unknown → fresh record, drive ids preset
+      { id: 'd-blank', name: '   ' }, // blank after normalize → skip
+    ],
+    [mirrored, unmirrored],
+  );
+  check('folders import: live mirror never clobbered', !imports.some((f) => f.driveFileId === 'd-twin'), JSON.stringify(imports));
+  const attached = imports.find((f) => f.name.toLowerCase() === 'personal');
+  check('folders import: un-mirrored folder attached, driveName = LOCAL name', attached?.driveFileId === 'd-pers' && attached?.driveName === 'Personal', JSON.stringify(attached));
+  const fresh = imports.find((f) => f.name === 'Trips');
+  check('folders import: unknown Drive folder → local record, ids preset', Boolean(fresh) && fresh.driveFileId === 'd-new' && fresh.driveName === 'Trips');
+  check('folders import: imported records look materialized (no re-ensure)', foldersMod.pickFolderEnsures(imports).length === 0);
+  check('folders import: blank Drive name skipped', imports.length === 2, `got ${imports.length}`);
+
+  // resolveOrCreateFolder over the Node-no-op store (listFolders → [], putFolder
+  // swallows) — the single-flight map is module state, so the race is testable
+  const [racedA, racedB] = await Promise.all([foldersMod.resolveOrCreateFolder('  Work   '), foldersMod.resolveOrCreateFolder('work')]);
+  check('folders resolve-or-create: concurrent same-name → one folder', racedA === racedB && racedA !== null && racedA.name === 'Work', `${racedA === racedB} ${racedA?.name}`);
+  check('folders resolve-or-create: undefined → root (null)', (await foldersMod.resolveOrCreateFolder(undefined)) === null);
+  const other = await foldersMod.resolveOrCreateFolder('Other');
+  check('folders resolve-or-create: distinct names → distinct folders', other !== null && other.id !== racedA.id);
+  check('folders resolve-or-create: whitespace-only name → root', (await foldersMod.resolveOrCreateFolder('   ')) === null);
+
+  // pure pickRemotePulls — only notebooks this device has never seen
+  const pulls = syncMod.pickRemotePulls(
+    [{ id: 'n1' }, { id: 'n2' }],
+    [
+      { fileId: 'b1', notebookId: 'n1', updatedAt: 1 }, // local twin → skip
+      { fileId: 'b2', notebookId: 'n9', updatedAt: 2 }, // unknown → pull
+      { fileId: 'b3', notebookId: '', updatedAt: 3 }, // not a backup row
+    ],
+  );
+  check('pull picker: only unknown notebookIds pulled', pulls.length === 1 && pulls[0].fileId === 'b2', JSON.stringify(pulls));
+  check('pull picker: empty backup list → nothing to pull', syncMod.pickRemotePulls([{ id: 'n1' }], []).length === 0);
+  check('pull picker: fresh device pulls everything', syncMod.pickRemotePulls([], [{ fileId: 'b', notebookId: 'n1', updatedAt: 1 }]).length === 1);
+
+  // listDriveSubFolders over the stubbed Drive — proven query shape, folder rows only
+  {
+    const calls = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      const u = decodeURIComponent(String(url));
+      calls.push(u);
+      if (String(url).includes('oauth2.googleapis.com/token')) return { ok: true, status: 200, json: async () => ({ access_token: 'tok-f2' }) };
+      if (u.includes('/files?')) {
+        if (u.includes("'root-7' in parents")) {
+          return { ok: true, status: 200, json: async () => ({ files: [
+            { id: 'subF', name: 'Work', mimeType: 'application/vnd.google-apps.folder' },
+            { id: 'fileB', name: 'b.notes.zip', mimeType: 'application/zip' },
+          ] }) };
+        }
+        // root-folder search (ensureBackupRoot) — not hit when rootId is passed
+        return { ok: true, status: 200, json: async () => ({ files: [{ id: 'root-7' }] }) };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    };
+    mem.set('pdfeditor-drive-refresh', 'refresh-1');
+    await gd.driveTrySilentConnect();
+    const subs = await gd.listDriveSubFolders('root-7');
+    globalThis.fetch = async (url) => (String(url).includes('oauth2.googleapis.com/revoke') ? { ok: true, status: 200, json: async () => ({}) } : realFetch(url));
+    driveDisconnect();
+    globalThis.fetch = realFetch;
+    check('subfolders list: root parents query, folder rows only',
+      calls.some((c) => c.includes("'root-7' in parents")) && subs.length === 1 && subs[0].id === 'subF' && subs[0].name === 'Work',
+      JSON.stringify(subs));
+    check('subfolders list: explicit rootId skips the root lookup', !calls.some((c) => c.includes("name = 'pdfeditor-notes'")), calls.join(' | '));
+  }
+}
+
 console.log(out.join('\n'));
 console.log(`\n${out.filter((l) => l.startsWith('PASS')).length}/${out.length} passed`);

@@ -6,8 +6,8 @@
 // mounted view (library panel, editor) can surface progress.
 
 import { listNotebooks, listFolders, putFolder } from '@winlinaung/ink-engine/web';
-import { pickFolderEnsures, pickFolderMoves } from '../folders';
-import { driveIsConnected, driveListBackups, ensureBackupRoot, ensureSubFolder, moveBackupFile, removeDuplicateBackups, renameDriveFolder, type DriveBackupInfo } from './googleDrive';
+import { pickFolderEnsures, pickFolderImports, pickFolderMoves } from '../folders';
+import { driveIsConnected, driveListBackups, ensureBackupRoot, ensureSubFolder, listDriveSubFolders, moveBackupFile, removeDuplicateBackups, renameDriveFolder, type DriveBackupInfo } from './googleDrive';
 import { syncNotebookToDrive } from './syncService';
 
 const INTERVAL_MS = 60_000;
@@ -116,6 +116,24 @@ export async function reconcileFoldersToDrive(): Promise<{ ensured: number; rena
     }
   }
   return { ensured, renamed, moved };
+}
+
+/** Reverse of reconcileFoldersToDrive: list the Drive subfolders under the
+ * backup root and create/attach the local folder records (pickFolderImports)
+ * so cross-device restores can file notes into them — including folders that
+ * are empty on Drive. DELIBERATELY not part of the 60s sweep: Drive
+ * subfolders are never deleted (their backups are the recovery path), so
+ * sweep-time import would resurrect a folder the user deleted locally every
+ * sweep. Like pulls, importing into the library stays an explicit user
+ * action ("Sync all notes" runs this first). Drive errors propagate — the
+ * caller decides whether that is fatal. */
+export async function reconcileDriveFoldersToLocal(): Promise<number> {
+  const [folders, subFolders] = await Promise.all([listFolders(), listDriveSubFolders()]);
+  const records = pickFolderImports(subFolders, folders);
+  for (const record of records) {
+    await putFolder(record); // never rejects — store writes swallow internally
+  }
+  return records.length;
 }
 
 async function sweep(): Promise<void> {

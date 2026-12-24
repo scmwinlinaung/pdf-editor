@@ -402,6 +402,26 @@ export async function ensureSubFolder(rootId: string, folderName: string, cached
   return folder.id;
 }
 
+export interface DriveSubFolderInfo {
+  id: string;
+  name: string;
+}
+
+/** Library-folder subfolders directly under the backup root (mirrors of
+ * local folders — input for the reverse reconcile, pickFolderImports).
+ * Uses ONLY the battle-tested `'<id>' in parents and trashed = false`
+ * query (fancier filters 400'd on production Drive); folders are filtered
+ * client-side by mimeType, like driveListBackups does. */
+export async function listDriveSubFolders(rootId?: string): Promise<DriveSubFolderInfo[]> {
+  const parentId = rootId ?? (await ensureBackupRoot());
+  const q = encodeURIComponent(`'${parentId}' in parents and trashed = false`);
+  const res = await api(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,mimeType)&pageSize=100`);
+  const data = (await res.json()) as { files: Array<{ id: string; name: string; mimeType?: string }> };
+  return data.files
+    .filter((f) => f.mimeType === 'application/vnd.google-apps.folder')
+    .map((f) => ({ id: f.id, name: f.name }));
+}
+
 /** Move a backup file between folders (parents are NOT writable on the
  * multipart upload endpoint, but files.update handles addParents/removeParents).
  * Best-effort callers pass cached folder ids. */

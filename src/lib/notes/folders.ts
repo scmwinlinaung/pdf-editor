@@ -36,6 +36,72 @@ export function pickRestoreFolder(folderName: string | undefined, folders: NoteF
   return folders.find((f) => f.name.toLowerCase() === wanted) ?? null;
 }
 
+/** A Drive subfolder under the backup root, as listed by
+ * `listDriveSubFolders` (id + raw Drive name). Kept here so the pure
+ * helpers below stay decoupled from the sync module. */
+export interface DriveSubFolderRef {
+  id: string;
+  name: string;
+}
+
+/** Pure: local folder records to write so every Drive subfolder under the
+ * backup root exists locally — the reverse of pickFolderEnsures. Matching
+ * is the same NAME-keyed, case-insensitive rule as pickRestoreFolder:
+ *  - match WITH a driveFileId → skipped (a live mirror is never clobbered;
+ *    a Drive-side like-named twin is adopted by ensureSubFolder on push);
+ *  - match WITHOUT → attached, with driveName = the LOCAL name (the
+ *    syncService.ts convention) so pickFolderEnsures flags no rename;
+ *  - no match → fresh record with driveFileId + driveName preset, so the
+ *    upload-side sweep sees it as fully materialized and does not
+ *    re-create/rename it on Drive (empty Drive folders reappear too). */
+export function pickFolderImports(subFolders: DriveSubFolderRef[], folders: NoteFolder[]): NoteFolder[] {
+  const byName = new Map(folders.map((f) => [f.name.toLowerCase(), f]));
+  const out: NoteFolder[] = [];
+  for (const sub of subFolders) {
+    const name = normalizeFolderName(sub.name);
+    if (!name) continue;
+    const existing = byName.get(name.toLowerCase());
+    if (existing) {
+      if (existing.driveFileId) continue;
+      out.push({ ...existing, driveFileId: sub.id, driveName: existing.name });
+    } else {
+      out.push({ ...createFolder(name), driveFileId: sub.id, driveName: name });
+    }
+  }
+  return out;
+}
+
+// Single-flight per normalized folder name: two concurrent restores of the
+// same folder (or a pull racing a manual restore) must not mint two
+// like-named library folders — putFolder is id-keyed, so both writes would
+// stick as duplicates. Same in-flight-promise pattern as the token refresh
+// in sync/googleDrive.
+const pendingCreates = new Map<string, Promise<NoteFolder | null>>();
+
+/** Like pickRestoreFolder, but a bundle folder name with NO local match
+ * CREATES the folder — the missing half of cross-device restore (fresh
+ * devices have an empty folder list, so every name-miss used to drop the
+ * note in the library root). No name → null (root, unchanged). */
+export async function resolveOrCreateFolder(folderName?: string): Promise<NoteFolder | null> {
+  const name = normalizeFolderName(folderName ?? '');
+  if (!name) return null;
+  const key = name.toLowerCase();
+  let pending = pendingCreates.get(key);
+  if (!pending) {
+    pending = (async () => {
+      const folders = await listLibraryFolders();
+      return pickRestoreFolder(name, folders) ?? (await createLibraryFolder(name));
+    })();
+    pendingCreates.set(key, pending);
+  }
+  try {
+    return await pending;
+  } finally {
+    // settled — later callers must re-list (folders may have changed since)
+    if (pendingCreates.get(key) === pending) pendingCreates.delete(key);
+  }
+}
+
 export interface FolderMoveOp {
   fileId: string;
   addParentId: string;
