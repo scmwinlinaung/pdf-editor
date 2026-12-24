@@ -1,0 +1,5 @@
+dependency_overrides:
+  ink_engine:
+    path: ..
+  pdf_toolkit:
+    path: ../../pdf_toolkit

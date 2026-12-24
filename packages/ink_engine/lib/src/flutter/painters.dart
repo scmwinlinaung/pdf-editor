@@ -10,6 +10,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 
 import '../model.dart' show NotePage;
+import '../underlay_doc.dart';
+import 'underlay_cache.dart';
 import '../types.dart';
 import 'engine.dart';
 import 'image_cache.dart';
@@ -34,6 +36,59 @@ class PaperPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(PaperPainter oldDelegate) => oldDelegate.ruled != ruled;
+}
+
+/// Paper + PDF-underlay raster for underlay pages: when [doc]/[cache] are
+/// present and the page carries an underlay, the rendered PDF page paints
+/// over the white paper and ruled lines are suppressed (they only belong
+/// on plain pages). Peek-then-render like ImageLayerPainter — misses kick
+/// async renders and [UnderlayCacheFlutter.version] triggers the repaint.
+class UnderlayLayerPainter extends CustomPainter {
+  UnderlayLayerPainter({
+    required this.page,
+    required this.doc,
+    required this.cache,
+    required this.ruled,
+  }) : super(repaint: cache?.version);
+
+  final NotePage page;
+  final UnderlayDoc? doc;
+  final UnderlayCacheFlutter? cache;
+
+  /// ruled lines only ever apply to plain pages
+  final bool ruled;
+
+  @override
+  void paint(ui.Canvas canvas, ui.Size size) {
+    canvas.drawRect(
+      ui.Offset.zero & size,
+      ui.Paint()..color = const ui.Color(0xFFFFFFFF),
+    );
+    final underlay = page.underlay;
+    if (underlay == null || doc == null || cache == null) {
+      if (ruled) drawRuledLines(canvas, size.width, size.height, 1);
+      return;
+    }
+    final widthPx = size.width.round();
+    final bitmap = cache!.peek(underlay.assetId, underlay.pageIndex, widthPx);
+    if (bitmap == null) {
+      cache!.load(underlay.assetId, underlay.pageIndex, widthPx);
+      return; // blank until the raster lands; version bump repaints
+    }
+    canvas.drawImageRect(
+      bitmap,
+      ui.Offset.zero & size,
+      ui.Offset.zero & size,
+      ui.Paint(),
+    );
+    // NOTE: ruled lines intentionally never draw on underlay pages
+  }
+
+  @override
+  bool shouldRepaint(UnderlayLayerPainter oldDelegate) =>
+      oldDelegate.ruled != ruled ||
+      oldDelegate.page.id != page.id ||
+      oldDelegate.page.rev != page.rev;
 }
 
 /// Placed images, peek-then-decode: the painter draws whatever is resident

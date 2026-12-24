@@ -44,3 +44,4 @@ packages/*/dist/
 
 # generated at prebuild/predev (handwriting model, ~64 MB q8 — see scripts/copy-trocr-assets.mjs)
 /public/trocr/
+apps/ink_engine/pubspec_overrides.yaml

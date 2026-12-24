@@ -21,6 +21,8 @@ import '../ruler.dart';
 import '../types.dart';
 import 'canvas_stage.dart';
 import 'image_cache.dart';
+import 'underlay_cache.dart';
+import '../underlay_doc.dart';
 import 'image_picker_adapter.dart';
 import 'image_pipeline.dart';
 import 'note_doc_controller.dart';
@@ -41,6 +43,7 @@ class NoteEditorView extends StatefulWidget {
     this.theme = const InkEditorTheme(),
     this.pickImage,
     this.imageCache,
+    this.underlayDoc,
     this.onPenSeen,
     this.confirmDelete,
     super.key,
@@ -61,6 +64,10 @@ class NoteEditorView extends StatefulWidget {
 
   /// shared decoded-bitmap LRU; created over [doc.store] when null
   final ImageCacheFlutter? imageCache;
+
+  /// host-injected PDF renderer — pages with an underlay paint the
+  /// rendered PDF page behind the ink (see UnderlayDoc)
+  final UnderlayDoc? underlayDoc;
 
   /// first pencil activity — hosts persist it to pre-arm strict palm mode
   final VoidCallback? onPenSeen;
@@ -96,6 +103,9 @@ class _NoteEditorViewState extends State<NoteEditorView>
     getAsset: widget.doc.store.getAsset,
   );
   ImageCacheFlutter get _imageCache => widget.imageCache ?? _ownCache;
+
+  late final UnderlayCacheFlutter _underlayCache =
+      UnderlayCacheFlutter(doc: widget.underlayDoc ?? const _NullUnderlayDoc());
 
   final TextEditingController _nameCtrl = TextEditingController();
 
@@ -153,6 +163,7 @@ class _NoteEditorViewState extends State<NoteEditorView>
     widget.doc.removeListener(_onDocChanged);
     _nameCtrl.dispose();
     if (widget.imageCache == null) _ownCache.dispose();
+    _underlayCache.dispose();
     super.dispose();
   }
 
@@ -467,6 +478,8 @@ class _NoteEditorViewState extends State<NoteEditorView>
                                       ruler: _activeRuler,
                                       selectedImageId: _selectedImageId,
                                       imageCache: _imageCache,
+                                      underlayDoc: widget.underlayDoc,
+                                      underlayCache: _underlayCache,
                                       callbacks: CanvasStageCallbacks(
                                         onCommitStroke: _commitStroke,
                                         onEraseStart: _eraseStart,
@@ -716,4 +729,21 @@ class _NoteEditorViewState extends State<NoteEditorView>
       ),
     );
   }
+}
+
+/// Inert renderer for hosts without a PDF plugin — never dereferenced
+/// (underlay painters check for a null doc first).
+class _NullUnderlayDoc implements UnderlayDoc {
+  const _NullUnderlayDoc();
+
+  @override
+  int get numPages => 0;
+
+  @override
+  Future<UnderlayPageBytes> getPage(int index, {double widthPx = 2}) async {
+    throw UnsupportedError('No PDF renderer injected into NoteEditorView');
+  }
+
+  @override
+  Future<void> destroy() async {}
 }

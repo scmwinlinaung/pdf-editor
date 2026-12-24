@@ -137,4 +137,4 @@ export 'src/stamps.dart'
         kStampLineHeight,
         kStampPadX,
         kStampPadY;
-export 'src/ink.dart' show InkPoint, InkStroke, PageImage, inkPdf;
+export 'src/ink.dart' show InkPoint, InkStroke, PageImage, inkPdf, inkStrokeOps;

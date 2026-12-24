@@ -7,7 +7,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'content.dart';
-export 'content.dart' show InkPoint;
+export 'content.dart' show InkPoint, inkStrokeOps;
 import 'document.dart';
 import 'objects.dart';
 import 'operations.dart' show ToolOutput;

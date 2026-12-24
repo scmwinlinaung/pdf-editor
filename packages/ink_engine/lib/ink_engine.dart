@@ -10,6 +10,9 @@ library;
 
 export 'src/commit.dart';
 export 'src/erase.dart';
+export 'src/underlay_doc.dart';
+export 'src/import_pdf.dart';
+export 'src/export_pdf.dart';
 export 'src/hit_test.dart';
 export 'src/image.dart';
 export 'src/json_codec.dart';

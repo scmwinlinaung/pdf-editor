@@ -22,6 +22,8 @@ import '../ruler.dart';
 import '../types.dart';
 import 'engine.dart';
 import 'image_cache.dart';
+import 'underlay_cache.dart';
+import '../underlay_doc.dart';
 import 'image_overlay.dart';
 import 'painters.dart';
 import 'picture_cache.dart';
@@ -83,6 +85,8 @@ class CanvasStage extends StatefulWidget {
     required this.ruler,
     required this.selectedImageId,
     required this.imageCache,
+    this.underlayDoc,
+    this.underlayCache,
     required this.callbacks,
     super.key,
   });
@@ -106,6 +110,13 @@ class CanvasStage extends StatefulWidget {
 
   /// shared decoded-bitmap LRU (host-scoped so thumbs and pages share)
   final ImageCacheFlutter imageCache;
+
+  /// host-injected PDF renderer — when set, pages with an underlay paint
+  /// the rendered PDF page instead of white paper (ruled lines suppressed)
+  final UnderlayDoc? underlayDoc;
+
+  /// raster cache for [underlayDoc] renders (owned by NoteEditorView)
+  final UnderlayCacheFlutter? underlayCache;
   final CanvasStageCallbacks callbacks;
 
   @override
@@ -412,7 +423,12 @@ class _CanvasStageState extends State<CanvasStage> {
                                   ],
                                 ),
                                 child: CustomPaint(
-                                  painter: PaperPainter(ruled: widget.ruled),
+                                  painter: UnderlayLayerPainter(
+                                    page: page,
+                                    doc: widget.underlayDoc,
+                                    cache: widget.underlayCache,
+                                    ruled: widget.ruled,
+                                  ),
                                   foregroundPainter: ImageLayerPainter(
                                     page: page,
                                     cache: widget.imageCache,

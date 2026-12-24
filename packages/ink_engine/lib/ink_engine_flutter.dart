@@ -27,3 +27,4 @@ export 'src/flutter/picture_cache.dart';
 export 'src/flutter/ruler_overlay.dart';
 export 'src/flutter/theme_data.dart';
 export 'src/flutter/tool_dock.dart';
+export 'src/flutter/underlay_cache.dart';
