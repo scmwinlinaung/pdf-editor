@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0
+
+- **Ink annotation burn** — draw freehand strokes and JPEG images onto the
+  pages of an existing PDF: `inkPdf` + `InkStroke`/`InkPoint`/`PageImage` +
+  `inkStrokeOps`. Per-segment stroke widths, round caps, filled dots for
+  taps, ExtGState opacity for highlighter-style strokes, image XObjects
+  (`/TkImN`) on existing pages. Foundation for ink_engine 0.4.0's
+  `exportNotebookToPdf` (npm parity). No changes to existing APIs.
+
 ## 0.4.0
 
 - **PQC1 envelope recipient type 3 — general KEM recipients.** Wire layout:
