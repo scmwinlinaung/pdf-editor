@@ -47,7 +47,8 @@ jobs:
           else
             echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
-      - name: Resolve publish version (pubspec version must be new)
+      - id: resolve-version
+        name: Resolve publish version (pubspec version must be new)
         if: steps.gate.outputs.publish == 'true'
         run: |
           LOCAL=$(grep -E '^version:' pubspec.yaml | awk '{print $2}')
