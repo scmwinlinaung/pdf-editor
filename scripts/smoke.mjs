@@ -2537,21 +2537,27 @@ globalThis.fetch = realFetch;
   const webStore = await import('../packages/ink-engine/src/web/noteStore.ts');
   const coreModel = await import('../packages/ink-engine/src/core/model.ts');
 
-  // list: one query keyed on the appProperties, parents surfaced
+  // list: root children + each mirrored subfolder's children (query shapes
+  // battle-tested against real Drive — the appProperties `has` filter 400'd
+  // on production and was removed)
   {
     const calls = [];
     const realFetch = globalThis.fetch;
-    const BACKUPS = [
-      { id: 'fileA', name: 'a.notes.zip', modifiedTime: new Date(100).toISOString(), parents: ['subX'], appProperties: { notebookId: 'n1', updatedAt: '100' } },
-      { id: 'fileB', name: 'b.notes.zip', modifiedTime: new Date(200).toISOString(), parents: ['root-7'], appProperties: { notebookId: 'n2', updatedAt: '200' } },
-    ];
     globalThis.fetch = async (url) => {
       const u = decodeURIComponent(String(url));
       calls.push(u);
       if (String(url).includes('oauth2.googleapis.com/token')) return { ok: true, status: 200, json: async () => ({ access_token: 'tok-f1' }) };
       if (u.includes('/files?')) {
-        if (u.includes('appProperties has')) {
-          return { ok: true, status: 200, json: async () => ({ files: BACKUPS }) };
+        if (u.includes("'root-7' in parents")) {
+          return { ok: true, status: 200, json: async () => ({ files: [
+            { id: 'subF', name: 'Work', mimeType: 'application/vnd.google-apps.folder', parents: ['root-7'] },
+            { id: 'fileB', name: 'b.notes.zip', modifiedTime: new Date(200).toISOString(), parents: ['root-7'], appProperties: { notebookId: 'n2', updatedAt: '200' } },
+          ] }) };
+        }
+        if (u.includes("'subX' in parents") || u.includes("'subF' in parents")) {
+          return { ok: true, status: 200, json: async () => ({ files: [
+            { id: 'fileA', name: 'a.notes.zip', modifiedTime: new Date(100).toISOString(), parents: ['subF'], appProperties: { notebookId: 'n1', updatedAt: '100' } },
+          ] }) };
         }
         // root-folder search (ensureBackupRoot)
         return { ok: true, status: 200, json: async () => ({ files: [{ id: 'root-7' }] }) };
@@ -2564,10 +2570,9 @@ globalThis.fetch = realFetch;
     globalThis.fetch = async (url) => (String(url).includes('oauth2.googleapis.com/revoke') ? { ok: true, status: 200, json: async () => ({}) } : realFetch(url));
     driveDisconnect();
     globalThis.fetch = realFetch;
-    const listQuery = calls.find((c) => c.includes('appProperties has'));
-    check('folders drive: list queries appProperties across the whole tree', !!listQuery, calls.join(' | '));
-    check('folders drive: list carries parentFolderId', list.length === 2 && list[0].parentFolderId === 'subX' && list[1].parentFolderId === 'root-7', JSON.stringify(list.map((b) => [b.fileId, b.parentFolderId])));
-    check('folders drive: every listed row is a real backup', list.every((b) => b.notebookId !== ''));
+    check('folders drive: list walks root + subfolders with parents queries', calls.some((c) => c.includes("'root-7' in parents")) && calls.some((c) => c.includes("'subF' in parents")), calls.join(' | '));
+    check('folders drive: list carries parentFolderId from both levels', list.length === 2 && list.some((b) => b.fileId === 'fileA' && b.parentFolderId === 'subF') && list.some((b) => b.fileId === 'fileB' && b.parentFolderId === 'root-7'), JSON.stringify(list.map((b) => [b.fileId, b.parentFolderId])));
+    check('folders drive: every listed row is a real backup (folders excluded)', list.every((b) => b.notebookId !== ''));
   }
 
   // push: a parentFolderId lands NEW files in the subfolder; updates skip parents

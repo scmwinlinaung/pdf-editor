@@ -386,10 +386,13 @@ export async function ensureSubFolder(rootId: string, folderName: string, cached
     }
   }
   const safe = folderName.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-  const q = encodeURIComponent(`name = '${safe}' and '${rootId}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`);
-  const res = await api(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&pageSize=5`);
-  const data = (await res.json()) as { files: Array<{ id: string }> };
-  if (data.files.length > 0) return data.files[0].id;
+  // same query shape as ensureFolder (the only q-syntax Drive has never
+  // rejected on us) — parent filtering happens client-side on `parents`
+  const q = encodeURIComponent(`name = '${safe}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`);
+  const res = await api(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,parents)&pageSize=10`);
+  const data = (await res.json()) as { files: Array<{ id: string; parents?: string[] }> };
+  const underRoot = data.files.find((f) => f.parents?.includes(rootId));
+  if (underRoot) return underRoot.id;
   const created = await api('https://www.googleapis.com/drive/v3/files', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -418,25 +421,55 @@ export async function renameDriveFolder(fileId: string, newName: string): Promis
   });
 }
 
-/** List app-created notebook backups across the whole tree (root + library
- * subfolders). Querying on the appProperties key instead of a parent keeps
- * this one query — only app-created files are visible under drive.file, and
- * the root/subfolders themselves carry no notebookId so they never appear. */
+/** List app-created notebook backups across the whole tree (backup root +
+ * each library subfolder). Uses ONLY the query shapes this app has run
+ * against real Drive for months (`'<id>' in parents and trashed = false`) —
+ * fancier filters (appProperties has {}) 400'd on production. Only files
+ * carrying appProperties.notebookId are backups; the root/subfolders
+ * themselves never have it, so they are naturally excluded. */
 export async function driveListBackups(): Promise<DriveBackupInfo[]> {
-  await ensureBackupRoot();
-  const q = encodeURIComponent(`appProperties has { key = 'notebookId' } and trashed = false`);
-  const res = await api(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,modifiedTime,appProperties,parents)&pageSize=100`);
-  const data = (await res.json()) as {
-    files: Array<{ id: string; name: string; modifiedTime: string; parents?: string[]; appProperties?: { notebookId?: string; updatedAt?: string; fingerprint?: string } }>;
-  };
-  return data.files.map((f) => ({
+  const rootId = await ensureBackupRoot();
+  const toInfo = (f: {
+    id: string;
+    name: string;
+    modifiedTime: string;
+    parents?: string[];
+    appProperties?: { notebookId?: string; updatedAt?: string; fingerprint?: string };
+  }): DriveBackupInfo => ({
     fileId: f.id,
     name: f.name,
     updatedAt: f.appProperties?.updatedAt ? Number(f.appProperties.updatedAt) : Date.parse(f.modifiedTime),
     notebookId: f.appProperties?.notebookId ?? '',
     fingerprint: f.appProperties?.fingerprint,
     parentFolderId: f.parents?.[0],
-  }));
+  });
+  // 1. root children
+  const q = encodeURIComponent(`'${rootId}' in parents and trashed = false`);
+  const res = await api(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,modifiedTime,appProperties,parents,mimeType)&pageSize=100`);
+  const data = (await res.json()) as {
+    files: Array<{ id: string; name: string; modifiedTime: string; parents?: string[]; mimeType?: string; appProperties?: { notebookId?: string; updatedAt?: string; fingerprint?: string } }>;
+  };
+  const backups: DriveBackupInfo[] = [];
+  const subFolders: string[] = [];
+  for (const f of data.files) {
+    if (f.mimeType === 'application/vnd.google-apps.folder') {
+      subFolders.push(f.id);
+      continue;
+    }
+    if (f.appProperties?.notebookId) backups.push(toInfo(f));
+  }
+  // 2. each subfolder's children (the mirrored library folders — usually none)
+  for (const folderId of subFolders) {
+    const subQ = encodeURIComponent(`'${folderId}' in parents and trashed = false`);
+    const subRes = await api(`https://www.googleapis.com/drive/v3/files?q=${subQ}&fields=files(id,name,modifiedTime,appProperties,parents)&pageSize=100`);
+    const subData = (await subRes.json()) as {
+      files: Array<{ id: string; name: string; modifiedTime: string; parents?: string[]; appProperties?: { notebookId?: string; updatedAt?: string; fingerprint?: string } }>;
+    };
+    for (const f of subData.files) {
+      if (f.appProperties?.notebookId) backups.push(toInfo(f));
+    }
+  }
+  return backups;
 }
 
 /** Upload a backup bundle for a notebook (multipart). Returns the fileId.
