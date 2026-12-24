@@ -1,0 +1,37 @@
+pdfeditor.asia — your private PDF toolkit, now on Android.
+
+Edit, organize, and secure PDFs without uploading a single byte. Everything
+runs on your device: your files never leave your phone or tablet, there are
+no accounts, and nothing is stored on our servers.
+
+TOOLS (18 and counting)
+• Edit PDFs — add text, white-out and retype, place images, shapes, freehand
+  ink, and rubber stamps
+• Sign — draw your signature and place it anywhere on the page
+• Organize — reorder, rotate, duplicate, and delete pages
+• Merge and split PDFs in seconds
+• Compress PDFs for easier sharing
+• Convert — PDF to Word / Excel, JPG to PDF
+• OCR — turn scans into searchable PDFs (English & Myanmar)
+• Text to Speech — listen to any document; Speech to PDF — dictate into a PDF
+• Watermarks and page numbers
+• Protect and unlock PDFs with passwords
+• Post-quantum encryption — quantum-safe .pqc files locked with a password or
+  your own ML-KEM keys
+
+HANDWRITTEN NOTES
+A full notes app included: pressure-tapered ink, a ruler for straight lines,
+palm rejection for pen-less tablets, PDF and photo annotation, audio
+recordings per page, handwriting OCR (English & Myanmar), AI summaries, and
+optional Google Drive backup — everything stays on-device unless you choose
+to back up.
+
+WHY PDFEDITOR?
+• 100% private — processing happens on your device, never on a server
+• 100% free — no subscriptions, no sign-up, no watermarks on your files
+• Fast — most tools finish in seconds, even on big documents
+• Trusted — the same toolkit thousands use on the web at pdfeditor.asia
+
+Perfect for students, small businesses, and anyone who values their privacy.
+
+Same tools, same privacy, on the web: https://pdfeditor.asia
