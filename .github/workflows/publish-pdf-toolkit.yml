@@ -1,0 +1,70 @@
+name: Publish @winlinaung/pdf-toolkit
+
+# Keep the npm package in lockstep with the website: any push to main that
+# touches the toolkit (or this workflow) runs the smoke suite, builds, and
+# publishes. The target version is patch(max(registry latest, package.json))
+# so registry/repo drift can never collide with a taken version (E403), and
+# `release:` sync commits — which only realign package.json — skip publish.
+# Manual dispatch available for republishing without an engine change.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'packages/pdf-toolkit/**'
+      - '.github/workflows/publish-pdf-toolkit.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-pdf-toolkit
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: 'https://registry.npmjs.org/'
+      - id: gate
+        name: Decide whether this push should publish
+        run: |
+          if [ -z "$NPM_TOKEN" ]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "Repo secret NPM_TOKEN is not set — skipping publish. Add it under Settings → Secrets and variables → Actions, then re-run this workflow (Actions tab → Publish @winlinaung/pdf-toolkit → Run workflow)."
+          elif git log --format=%s "${{ github.event.before }}..HEAD" 2>/dev/null | grep -q '^release:'; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "This push contains a release-sync commit — the version it names is already on the registry; skipping (next real change publishes a fresh patch)."
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+      - run: npm install
+        if: steps.gate.outputs.publish == 'true'
+      - run: npm test
+        if: steps.gate.outputs.publish == 'true'
+      - name: Bump patch version (registry is the source of truth)
+        if: steps.gate.outputs.publish == 'true'
+        working-directory: packages/pdf-toolkit
+        run: |
+          # E404 = never published — first release starts from the local version
+          LATEST=$(npm view "@winlinaung/pdf-toolkit" version 2>/dev/null || true)
+          LOCAL=$(node -p "require('./package.json').version")
+          if [ -z "$LATEST" ]; then
+            echo "package not on the registry yet — first release from local $LOCAL"
+            LATEST="$LOCAL"
+          fi
+          BASE=$(node -e "const a=process.argv[1].split('.').map(Number),b=process.argv[2].split('.').map(Number);let hi=process.argv[1];for(let i=0;i<3;i++){if(a[i]!==b[i]){hi=a[i]>b[i]?process.argv[1]:process.argv[2];break}}console.log(hi)" "$LATEST" "$LOCAL")
+          echo "registry=$LATEST local=$LOCAL -> base=$BASE"
+          npm version "$BASE" --no-git-tag-version --allow-same-version
+          npm version patch --no-git-tag-version
+      - run: npm publish --access public
+        if: steps.gate.outputs.publish == 'true'
+        working-directory: packages/pdf-toolkit
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

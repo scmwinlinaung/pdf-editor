@@ -1,0 +1,85 @@
+name: Publish ink_engine (pub.dev)
+
+# Pub.dev twin of "Publish @winlinaung/ink-engine". Any push to main that
+# touches the Dart engine (or this workflow) runs analyze + format + the
+# full test suite, then publishes — but only when pubspec.yaml names a
+# version the registry doesn't have yet. There is no auto-bump on the Dart
+# side: bump the version in pubspec.yaml (and CHANGELOG.md) to ship.
+# Manual dispatch available for republishing checks without an engine change.
+#
+# Requires the repo secret PUB_CREDENTIALS — the JSON contents of
+# ~/.pub-cache/credentials.json from a machine that ran `flutter pub publish`
+# once interactively. (Long-term upgrade: pub.dev's automated publishing via
+# GitHub Actions OIDC, configured per-package on pub.dev → Admin — then no
+# long-lived secret is needed.)
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'packages/ink_engine/**'
+      - '.github/workflows/publish-ink-engine-pub.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-ink-engine-pub
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      PUB_CREDENTIALS: ${{ secrets.PUB_CREDENTIALS }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.47.6
+      - id: gate
+        name: Decide whether this push should publish
+        run: |
+          if [ -z "$PUB_CREDENTIALS" ]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "Repo secret PUB_CREDENTIALS is not set — skipping publish. Add it under Settings → Secrets and variables → Actions (contents of ~/.pub-cache/credentials.json), then re-run this workflow (Actions tab → Publish ink_engine (pub.dev) → Run workflow)."
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+      - id: resolve-version
+        name: Resolve publish version (pubspec version must be new)
+        if: steps.gate.outputs.publish == 'true'
+        run: |
+          LOCAL=$(grep -E '^version:' pubspec.yaml | awk '{print $2}')
+          PUBLISHED=$(curl -s https://pub.dev/api/packages/ink_engine | jq -r .latest.version)
+          echo "registry=$PUBLISHED pubspec=$LOCAL"
+          if [ "$LOCAL" = "$PUBLISHED" ]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "$LOCAL is already on the registry — nothing to publish (bump pubspec.yaml to ship)."
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "$LOCAL is new — publishing after the gates."
+          fi
+      - run: flutter pub get
+        if: steps.resolve-version.outputs.publish == 'true'
+        working-directory: packages/ink_engine
+      - name: dart format (pana checks this)
+        if: steps.resolve-version.outputs.publish == 'true'
+        working-directory: packages/ink_engine
+        run: dart format --output=none --set-exit-if-changed .
+      - run: flutter analyze --fatal-infos
+        if: steps.resolve-version.outputs.publish == 'true'
+        working-directory: packages/ink_engine
+      - run: flutter test
+        if: steps.resolve-version.outputs.publish == 'true'
+        working-directory: packages/ink_engine
+      - name: Publish
+        if: steps.resolve-version.outputs.publish == 'true'
+        working-directory: packages/ink_engine
+        run: |
+          mkdir -p ~/.pub-cache
+          printf '%s' "$PUB_CREDENTIALS" > ~/.pub-cache/credentials.json
+          flutter pub publish --force
+        env:
+          PUB_CREDENTIALS: ${{ secrets.PUB_CREDENTIALS }}
