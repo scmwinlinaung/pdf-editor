@@ -701,10 +701,12 @@ if (!process.env.SKIP_TTS_E2E) {
   await page.goto(`${BASE}/edit-pdf/`, { waitUntil: 'networkidle' });
   await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
   await page.getByRole('button', { name: 'Convert' }).click();
-  const panel = page.locator('div.absolute.left-0.top-full');
+  // dropdowns render position:fixed (viewport-anchored) so the mobile
+  // scrollable tool strip can't clip them
+  const panel = page.locator('div.fixed.z-40.w-56');
   await panel.waitFor({ timeout: 15000 });
   const verdict = await page.evaluate(() => {
-    const menu = document.querySelector('div.absolute.left-0.top-full');
+    const menu = document.querySelector('div.fixed.z-40.w-56');
     if (!menu) return 'menu missing';
     const r = menu.getBoundingClientRect();
     const top = document.elementFromPoint(r.left + r.width / 2, Math.min(r.top + 12, window.innerHeight - 1));

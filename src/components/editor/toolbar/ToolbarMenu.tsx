@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { menuItemClass, toolBtn } from './styles';
 
@@ -14,7 +14,10 @@ export interface ToolbarMenuItem {
   divider?: boolean;
 }
 
-/** Toolbar dropdown (More ▾ / Secure ▾) — closes on outside click or Escape. */
+/** Toolbar dropdown (More ▾ / Secure ▾) — closes on outside click or Escape.
+ * The menu renders POSITION:FIXED at the button's viewport coordinates: the
+ * toolbar is a scroll container on phones (single tool strip), and an
+ * absolute menu inside it would be clipped by the overflow box. */
 export function ToolbarMenu({ label, icon, title, disabled, items }: {
   label: string;
   icon: ReactNode;
@@ -23,7 +26,20 @@ export function ToolbarMenu({ label, icon, title, disabled, items }: {
   items: ToolbarMenuItem[];
 }) {
   const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const rect = ref.current?.getBoundingClientRect();
+    if (rect) {
+      // clamp right edge inside the viewport (menu is 224px + 8px margin)
+      setPos({
+        top: rect.bottom + 4,
+        left: Math.max(8, Math.min(rect.left, window.innerWidth - 232)),
+      });
+    }
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -33,11 +49,27 @@ export function ToolbarMenu({ label, icon, title, disabled, items }: {
     function onKey(e: KeyboardEvent) {
       if (e.key === 'Escape') setOpen(false);
     }
+    // the menu is viewport-anchored — any scroll/resize moves the anchor
+    function onReflow() {
+      const rect = ref.current?.getBoundingClientRect();
+      if (rect) {
+        setPos({
+          top: rect.bottom + 4,
+          left: Math.max(8, Math.min(rect.left, window.innerWidth - 232)),
+        });
+      } else {
+        setOpen(false);
+      }
+    }
     document.addEventListener('pointerdown', onDocPointerDown);
     document.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', onReflow, true);
+    window.addEventListener('resize', onReflow);
     return () => {
       document.removeEventListener('pointerdown', onDocPointerDown);
       document.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', onReflow, true);
+      window.removeEventListener('resize', onReflow);
     };
   }, [open]);
 
@@ -57,8 +89,11 @@ export function ToolbarMenu({ label, icon, title, disabled, items }: {
           <ChevronDown className="h-3 w-3" aria-hidden="true" />
         </span>
       </button>
-      {open && (
-        <div className="absolute left-0 top-full z-40 mt-1 w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
+      {open && pos && (
+        <div
+          style={{ top: pos.top, left: pos.left }}
+          className="fixed z-40 w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl"
+        >
           {items.map((item, i) =>
             item.divider ? (
               <div key={i} className="my-1 h-px bg-slate-200" />

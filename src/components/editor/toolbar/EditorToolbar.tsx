@@ -137,7 +137,9 @@ export function EditorToolbar({
     // relative + z keeps the dropdowns above the scrollable page area — iOS
     // Safari paints composited overflow-auto siblings over positioned menus
     // that don't sit in their own stacking context
-    <div className="relative z-30 flex flex-wrap items-center gap-1 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
+    // phones: single scrollable tool strip (the wrapped grid ate 5 rows of
+    // a phone screen); ≥md keeps the wrapped grid
+    <div className="relative z-30 flex flex-nowrap items-center gap-1 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-2 shadow-sm [scrollbar-width:none] md:flex-wrap md:overflow-visible [&::-webkit-scrollbar]:hidden">
       <button type="button" onClick={() => { setTool('move'); setStroke(null); }} className={toolBtn(tool === 'move' && !placingId)} title="Select and move items">
         <Move className="h-5 w-5" aria-hidden="true" />
         Move
@@ -252,7 +254,7 @@ export function EditorToolbar({
         ]}
       />
 
-      <div className="mx-1 hidden h-8 w-px bg-slate-200 sm:block" />
+      <div className="mx-1 hidden h-8 w-px shrink-0 bg-slate-200 sm:block" />
 
       <button
         type="button"
@@ -260,7 +262,7 @@ export function EditorToolbar({
         disabled={!canUndo}
         title="Undo (Ctrl+Z)"
         aria-label="Undo"
-        className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 disabled:text-slate-300"
+        className="shrink-0 rounded-lg p-2 text-slate-600 hover:bg-slate-100 disabled:text-slate-300"
       >
         <Undo2 className="h-4.5 w-4.5" aria-hidden="true" />
       </button>
@@ -270,12 +272,12 @@ export function EditorToolbar({
         disabled={!canRedo}
         title="Redo (Ctrl+Shift+Z)"
         aria-label="Redo"
-        className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 disabled:text-slate-300"
+        className="shrink-0 rounded-lg p-2 text-slate-600 hover:bg-slate-100 disabled:text-slate-300"
       >
         <Redo2 className="h-4.5 w-4.5" aria-hidden="true" />
       </button>
 
-      <div className="mx-1 hidden h-8 w-px bg-slate-200 sm:block" />
+      <div className="mx-1 hidden h-8 w-px shrink-0 bg-slate-200 sm:block" />
 
       <ToolbarMenu
         label="Convert"
@@ -323,14 +325,14 @@ export function EditorToolbar({
       )}
 
       {/* zoom */}
-      <div className="flex items-center gap-0.5">
+      <div className="flex shrink-0 items-center gap-0.5">
         <button
           type="button"
           onClick={() => setZoom((z) => Math.max(ZOOM_MIN, z - 0.25))}
           disabled={zoom <= ZOOM_MIN}
           title="Zoom out"
           aria-label="Zoom out"
-          className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 disabled:text-slate-300"
+          className="shrink-0 rounded-lg p-2 text-slate-600 hover:bg-slate-100 disabled:text-slate-300"
         >
           <ZoomOut className="h-4.5 w-4.5" aria-hidden="true" />
         </button>
@@ -348,20 +350,20 @@ export function EditorToolbar({
           disabled={zoom >= ZOOM_MAX}
           title="Zoom in"
           aria-label="Zoom in"
-          className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 disabled:text-slate-300"
+          className="shrink-0 rounded-lg p-2 text-slate-600 hover:bg-slate-100 disabled:text-slate-300"
         >
           <ZoomIn className="h-4.5 w-4.5" aria-hidden="true" />
         </button>
       </div>
 
       {/* page nav */}
-      <div className="flex items-center gap-1">
+      <div className="flex shrink-0 items-center gap-1">
         <button
           type="button"
           onClick={() => setPageIdx((p) => Math.max(0, p - 1))}
           disabled={pageIdx === 0}
           aria-label="Previous page"
-          className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 disabled:text-slate-300"
+          className="shrink-0 rounded-lg p-2 text-slate-600 hover:bg-slate-100 disabled:text-slate-300"
         >
           <ChevronLeft className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -373,7 +375,7 @@ export function EditorToolbar({
           onClick={() => setPageIdx((p) => Math.min(numPages - 1, p + 1))}
           disabled={pageIdx >= numPages - 1}
           aria-label="Next page"
-          className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 disabled:text-slate-300"
+          className="shrink-0 rounded-lg p-2 text-slate-600 hover:bg-slate-100 disabled:text-slate-300"
         >
           <ChevronRight className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -384,7 +386,7 @@ export function EditorToolbar({
           size="md"
           onClick={onDone}
           disabled={doneDisabled}
-          className="ml-auto rounded-lg px-5 py-2.5 text-sm"
+          className="ml-auto shrink-0 rounded-lg px-5 py-2.5 text-sm"
         >
           <Check className="h-4 w-4" aria-hidden="true" />
           {doneLabel}
