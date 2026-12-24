@@ -134,3 +134,66 @@ double sinDeg(double degrees) {
 double _rad(double degrees) => degrees * math.pi / 180;
 
 double _round(double v) => (v * 1e9).roundToDouble() / 1e9;
+
+/// One point of an ink stroke, in page-space points (bottom-left origin).
+class InkPoint {
+  final double x;
+  final double y;
+  const InkPoint(this.x, this.y);
+}
+
+/// `q … RG … w … 1 J … m/l … S Q` blocks for a freehand ink stroke — the
+/// Dart twin of the TypeScript export's burnStroke: one stroked subpath per
+/// segment so per-point widths survive (a single path has one width), a
+/// filled circle for single-point taps, round caps throughout. Optionally
+/// applies an ExtGState fill+stroke opacity (highlighter).
+String inkStrokeOps({
+  required List<InkPoint> points,
+  required List<double> widths,
+  required ({double r, double g, double b}) color,
+  String? gsName,
+}) {
+  if (points.isEmpty) {
+    throw ArgumentError('An ink stroke needs at least one point');
+  }
+  if (points.length == 1) {
+    // tap → dot: a filled circle (two beziers), nominal width drives size
+    final w = widths.isNotEmpty ? widths.first : 2.0;
+    final r = w / 2;
+    final x = points.first.x;
+    final y = points.first.y;
+    final k = r * 0.5523; // cubic circle constant
+    final b = StringBuffer();
+    b.write('q\n');
+    if (gsName != null) b.write('$gsName gs\n');
+    b.write('${pdfNum(color.r)} ${pdfNum(color.g)} ${pdfNum(color.b)} rg\n');
+    b.write('${pdfNum(x - r)} ${pdfNum(y)} m\n');
+    b.write(
+        '${pdfNum(x - r)} ${pdfNum(y + k)} ${pdfNum(x)} ${pdfNum(y + k)} ${pdfNum(x)} ${pdfNum(y + r)} c\n');
+    b.write(
+        '${pdfNum(x + k)} ${pdfNum(y + r)} ${pdfNum(x + r)} ${pdfNum(y + k)} ${pdfNum(x + r)} ${pdfNum(y)} c\n');
+    b.write(
+        '${pdfNum(x + r)} ${pdfNum(y - k)} ${pdfNum(x)} ${pdfNum(y - k)} ${pdfNum(x)} ${pdfNum(y - r)} c\n');
+    b.write(
+        '${pdfNum(x - k)} ${pdfNum(y - r)} ${pdfNum(x - r)} ${pdfNum(y - k)} ${pdfNum(x - r)} ${pdfNum(y)} c\n');
+    b.write('f\n');
+    b.write('Q\n');
+    return b.toString();
+  }
+  final b = StringBuffer();
+  b.write('q\n');
+  if (gsName != null) b.write('$gsName gs\n');
+  b.write('1 J\n1 j\n');
+  for (var i = 1; i < points.length; i++) {
+    final a = points[i - 1];
+    final z = points[i];
+    final w = widths.length > i - 1 ? widths[i - 1] : widths.last;
+    b.write('${pdfNum(color.r)} ${pdfNum(color.g)} ${pdfNum(color.b)} RG\n');
+    b.write('${pdfNum(w)} w\n');
+    b.write('${pdfNum(a.x)} ${pdfNum(a.y)} m\n');
+    b.write('${pdfNum(z.x)} ${pdfNum(z.y)} l\n');
+    b.write('S\n');
+  }
+  b.write('Q\n');
+  return b.toString();
+}
