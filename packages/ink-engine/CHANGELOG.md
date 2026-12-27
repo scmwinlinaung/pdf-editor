@@ -5,6 +5,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/); versions
 before 0.2.0 were auto-published patch bumps, so their entries are grouped
 by the feature that triggered them.
 
+## 0.2.5 — 2026-12-27
+
+### Added
+- **Custom color picker** — a rainbow-ringed dot at the end of the pen/
+  highlighter palette (and the shape row) opens the platform color picker
+  via a hidden `<input type="color">`, so any ink works, not just the 11
+  presets. While a non-palette color is active, the dot itself shows it —
+  and de-selects as soon as a preset swatch is tapped again.
+
 ## 0.2.0 — 2026-12-23
 
 ### Added
