@@ -1,3 +1,16 @@
+## 0.4.1
+
+- **Custom color picker** — a rainbow-ringed dot at the end of the pen/
+  highlighter palette opens a compact HSV picker panel (saturation/value
+  square + hue slider, live preview, Cancel/Apply — no new dependencies,
+  no Navigator required). Any ink works, not just the theme's presets;
+  while a non-palette color is active, the dot itself shows it, and
+  de-selects as soon as a preset dot is tapped again.
+- **Material migration** — imports moved from the deprecated
+  `package:flutter/material.dart` to the extracted
+  `package:material_ui/material_ui.dart` (new dependency), recovering the
+  10 pub.dev static-analysis points.
+
 ## 0.4.0
 
 - **PDF annotation parity with the npm package.**
