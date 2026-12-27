@@ -4,7 +4,7 @@
 // deleted via the pill. InkDemoApp must live UNDER a MaterialApp — its
 // own context reaches showModalBottomSheet through it.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_engine/ink_engine.dart';
 import 'package:ink_engine/ink_engine_flutter.dart';

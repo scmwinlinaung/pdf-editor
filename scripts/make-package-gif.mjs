@@ -1,5 +1,6 @@
 // Records the notes editor for the @winlinaung/ink-engine README GIF:
-// handwriting → ruler straightedge (wobbly line snaps straight) → pixel eraser.
+// handwriting → ruler straightedge (wobbly line snaps straight) → custom
+// color pick (rainbow dot → violet ink) → pixel eraser.
 // Output: packages/ink-engine/docs/demo.gif (ffmpeg two-pass palette).
 // Run: node scripts/make-package-gif.mjs   (requires serve out -l 4173 up)
 
@@ -15,9 +16,9 @@ mkdirSync('packages/ink-engine/docs', { recursive: true });
 
 const browser = await chromium.launch();
 const context = await browser.newContext({
-  viewport: { width: 960, height: 720 },
+  viewport: { width: 960, height: 900 },
   deviceScaleFactor: 2,
-  recordVideo: { dir: VIDEO_DIR, size: { width: 960, height: 720 } },
+  recordVideo: { dir: VIDEO_DIR, size: { width: 960, height: 900 } },
 });
 // pre-accept consent so the banner neither blocks clicks nor appears in the GIF
 await context.addInitScript(() => {
@@ -82,7 +83,26 @@ for (let i = 1; i <= 30; i += 1) {
 await page.mouse.up();
 await page.waitForTimeout(700);
 
-// beat 3 — pixel eraser splits the squiggle
+// beat 3 — custom color: set violet through the hidden color input (the
+// native picker popup must NOT be opened — headless Chromium renders it
+// invisibly and it swallows every later mouse event), then draw in the new
+// ink; the width dots recolor too and the rainbow dot stays in view
+await page.getByRole('button', { name: 'Ruler', exact: true }).click(); // ruler off
+await page.evaluate(() => {
+  const input = document.querySelector('input[type=color]');
+  // React's value tracker dedupes direct .value writes — go through the
+  // native setter, then fire both events React may listen for
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+  setter.call(input, '#7c3aed');
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+});
+await page.waitForTimeout(600);
+await draw(0.14, 0.55, 0.36, 0.60, 6, 22); // violet flourish
+await draw(0.40, 0.60, 0.58, 0.55, 5, 18);
+await page.waitForTimeout(700);
+
+// beat 4 — pixel eraser splits the squiggle
 await page.getByRole('button', { name: 'Eraser' }).click();
 await page.mouse.move(box.x + box.width * 0.26, box.y + box.height * 0.34);
 await page.mouse.down();

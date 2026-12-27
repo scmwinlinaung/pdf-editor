@@ -25,6 +25,52 @@ const COLORS = [
 
 const WIDTH_PRESETS = [0.002, 0.004, 0.008] as const;
 
+const isPresetColor = (c: string) => (COLORS as readonly string[]).includes(c);
+
+/** Rainbow-ringed "pick any color" circle — opens the platform color picker
+ * (hidden <input type="color">). While a non-preset color is active, the
+ * circle itself shows it so the choice stays visible after the picker closes. */
+function CustomColorDot({
+  color,
+  className,
+  onPick,
+}: {
+  color: string;
+  className: string;
+  onPick(color: string): void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const custom = !isPresetColor(color);
+  return (
+    <>
+      <button
+        type="button"
+        title="Custom color"
+        aria-label="Custom color"
+        aria-pressed={custom}
+        onClick={() => inputRef.current?.click()}
+        className={`shrink-0 rounded-full border-2 transition-transform ${
+          custom ? 'scale-110 border-slate-800' : 'border-slate-200'
+        } ${className}`}
+        style={{
+          background: custom
+            ? color
+            : 'conic-gradient(#ef4444, #eab308, #22c55e, #06b6d4, #3b82f6, #a855f7, #ef4444)',
+        }}
+      />
+      <input
+        ref={inputRef}
+        type="color"
+        value={color}
+        aria-hidden="true"
+        tabIndex={-1}
+        className="sr-only"
+        onChange={(e) => onPick(e.target.value)}
+      />
+    </>
+  );
+}
+
 const TOOLS: Array<{ tool: NoteTool; label: string; icon: typeof Pen }> = [
   { tool: 'pen', label: 'Pen', icon: Pen },
   { tool: 'highlighter', label: 'Highlighter', icon: Highlighter },
@@ -164,6 +210,11 @@ export function ToolDock(props: ToolDockProps) {
                   style={{ backgroundColor: c }}
                 />
               ))}
+              <CustomColorDot
+                color={style.color}
+                className="h-6 w-6"
+                onPick={(c) => props.onStyleChange({ ...style, color: c })}
+              />
             </div>
           </div>
         ) : isPenKind ? (
@@ -183,6 +234,11 @@ export function ToolDock(props: ToolDockProps) {
                   style={{ backgroundColor: c }}
                 />
               ))}
+              <CustomColorDot
+                color={style.color}
+                className="h-7 w-7"
+                onPick={(c) => props.onStyleChange({ ...style, color: c })}
+              />
             </div>
             <div className="flex items-center gap-1" aria-label="Stroke width">
               {WIDTH_PRESETS.map((w) => (

@@ -1,6 +1,6 @@
 # ink_engine
 
-![The ink engine's Flutter editor: handwriting with pressure taper, highlighter, pixel eraser, ruler straightening, stroke select/delete, image insert/move/resize, page ops, and live accent theming](https://raw.githubusercontent.com/scmwinlinaung/pdf-editor/main/docs/ink_engine_flutter_demo.gif)
+![The ink engine's Flutter editor: handwriting with pressure taper, highlighter, custom color picking, pixel eraser, ruler straightening, stroke select/delete, image insert/move/resize, page ops, and live accent theming](https://raw.githubusercontent.com/scmwinlinaung/pdf-editor/main/docs/ink_engine_flutter_demo.gif)
 
 The Dart port of `@winlinaung/ink-engine` — the ink capture math, note
 document model, and a batteries-included Flutter notes editor behind a
@@ -32,7 +32,7 @@ The demo above is the package's own example app running on macOS. What's in
 the box:
 
 - **Pen & highlighter** — pressure EMA + velocity taper widths, per-point
-  rendering, 11-color palette, three width presets.
+  rendering, 11-color palette plus a custom color picker, three width presets.
 - **Pixel eraser** — Notability-style: splits crossed strokes exactly at the
   eraser boundary; tapping erases what's under the tip; atomic whole-image
   erase too.

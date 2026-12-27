@@ -1,11 +1,12 @@
 # @winlinaung/ink-engine
 
-![The ink engine in action: pressure-tapered handwriting, a ruler straightedge snapping strokes straight, and the pixel eraser](https://raw.githubusercontent.com/scmwinlinaung/pdf-editor/main/packages/ink-engine/docs/demo.gif)
+![The ink engine in action: pressure-tapered handwriting, a ruler straightedge snapping strokes straight, a custom color picked from the palette, and the pixel eraser](https://raw.githubusercontent.com/scmwinlinaung/pdf-editor/main/packages/ink-engine/docs/demo.gif)
 
 **The ink engine behind [pdfeditor.asia](https://pdfeditor.asia)'s notes app — now yours.**
 Everything a note-taking product needs to feel expensive: pressure-tapered handwriting
 that looks inked, not drawn; a pixel eraser that splits strokes exactly; a ruler
-straightedge that snaps wobbly lines perfectly straight; audio-linked strokes; PDF export.
+straightedge that snaps wobbly lines perfectly straight; an 11-color palette with a
+custom color picker for any ink you like; audio-linked strokes; PDF export.
 100% client-side — nothing uploads, nothing phones home, works offline.
 
 Core note-taking engine: pressure-tapered ink capture, a Notability-style pixel eraser, a

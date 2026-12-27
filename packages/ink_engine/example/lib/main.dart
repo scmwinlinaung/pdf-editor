@@ -1,7 +1,8 @@
 // ink_engine demo — the full editor over a real platform store, playing a
 // scripted pass through the tools: pen → highlighter → eraser → ruler →
-// select/delete → image (insert/move/resize/delete) → accent flip → page
-// ops. The script drives synthetic pointer events through the same pipeline
+// custom color picker → select/delete → image (insert/move/resize/delete)
+// → accent flip → page ops. The script drives synthetic pointer events
+// through the same pipeline
 // as real input (engine → commit → undo), so the demo doubles as a smoke
 // test and a repeatable subject for recording the README GIF. Humans can
 // interact anytime; Replay restarts the script on a fresh notebook.
@@ -12,7 +13,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:ink_engine/ink_engine.dart';
 import 'package:ink_engine/ink_engine_flutter.dart';
 
@@ -178,6 +179,27 @@ class _InkDemoAppState extends State<InkDemoApp> {
     return ro.localToGlobal(Offset.zero) & ro.size;
   }
 
+  /// a widget's rect by its `ValueKey<String>` (palette dots, picker panel)
+  Rect? _stringKeyRect(String value) {
+    final root = WidgetsBinding.instance.rootElement;
+    if (root == null) return null;
+    Element? found;
+    void visit(Element el) {
+      if (found != null) return;
+      final key = el.widget.key;
+      if (key is ValueKey<String> && key.value == value) {
+        found = el;
+        return;
+      }
+      el.visitChildren(visit);
+    }
+
+    visit(root);
+    final ro = found?.findRenderObject();
+    if (ro is! RenderBox || !ro.attached || !ro.hasSize) return null;
+    return ro.localToGlobal(Offset.zero) & ro.size;
+  }
+
   Rect _rectOfKey(GlobalKey key) {
     final ctx = key.currentContext!;
     final ro = ctx.findRenderObject() as RenderBox;
@@ -243,6 +265,38 @@ class _InkDemoAppState extends State<InkDemoApp> {
     ));
     // yield so the arena-resolution microtask drains before the next down —
     // a same-turn down replaces the arena under the pending resolver
+    await Future<void>.delayed(const Duration(milliseconds: 8));
+  }
+
+  /// pointer drag between two global points (picker thumbs) — paced moves,
+  /// always an over-threshold gesture so the recognizers see a real drag
+  Future<void> _drag(Offset from, Offset to, int gen) async {
+    _send(PointerDownEvent(
+      pointer: 3,
+      kind: PointerDeviceKind.touch,
+      position: from,
+      pressure: 0.5,
+      timeStamp: Duration(milliseconds: _t),
+    ));
+    for (var i = 1; i <= 10; i++) {
+      await _pause(20, gen);
+      _t += 20;
+      _send(PointerMoveEvent(
+        pointer: 3,
+        kind: PointerDeviceKind.touch,
+        position: Offset.lerp(from, to, i / 10)!,
+        pressure: 0.5,
+        timeStamp: Duration(milliseconds: _t),
+      ));
+    }
+    await _pause(60, gen);
+    _t += 60;
+    _send(PointerUpEvent(
+      pointer: 3,
+      kind: PointerDeviceKind.touch,
+      position: to,
+      timeStamp: Duration(milliseconds: _t),
+    ));
     await Future<void>.delayed(const Duration(milliseconds: 8));
   }
 
@@ -410,6 +464,35 @@ class _InkDemoAppState extends State<InkDemoApp> {
       }
       await _tapDock(5, gen); // ruler off
       await _pause(300, gen);
+
+      // 4b. custom color: rainbow dot opens the picker → hue to violet, SV
+      // to the full corner → Apply → a stroke in the picked ink
+      final customDot = _stringKeyRect('dot:custom');
+      if (customDot != null) {
+        await _tap(customDot.center, gen);
+        await _pause(500, gen);
+        final hue = _stringKeyRect('picker:hue');
+        if (hue != null) {
+          await _drag(
+              hue.center, hue.center + Offset(hue.width * 0.72, 0), gen);
+        }
+        final sv = _stringKeyRect('picker:sv');
+        if (sv != null) {
+          await _drag(sv.center, sv.topRight, gen);
+        }
+        final apply = _stringKeyRect('picker:apply');
+        if (apply != null) await _tap(apply.center, gen);
+        await _pause(300, gen);
+        await _stroke(
+          page,
+          [
+            for (var i = 0; i <= 18; i++)
+              (0.16 + 0.30 * i / 18, 0.32 + 0.03 * math.sin(i / 2.5)),
+          ],
+          gen: gen,
+        );
+        await _pause(350, gen);
+      }
 
       // 5. select the arc (mid-limb point), delete via the pill, undo, redo
       await _ensureTool(NoteTool.select, 3, gen);
