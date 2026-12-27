@@ -41,6 +41,9 @@ interface PdfEditorProps {
   onDone?: () => void;
   doneDisabled?: boolean;
   doneLabel?: string;
+  /** direct export from the toolbar (see EditorToolbarProps.onExport) */
+  onExport?: (kind: 'pdf' | 'word' | 'excel') => void;
+  exportBusy?: boolean;
 }
 
 let idCounter = 0;
@@ -64,7 +67,7 @@ interface CropEdges {
  * rendered canvas with draggable/resizable items, click-to-edit existing
  * text (pdf.js text layer), white-out boxes, undo/redo, inline text editing.
  */
-export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = false, doneLabel = 'Done' }: PdfEditorProps) {
+export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = false, doneLabel = 'Done', onExport, exportBusy }: PdfEditorProps) {
   // phones render the item-options panel IN the toolbar flow (a floating
   // bottom card covered items just placed, e.g. signatures); desktop keeps
   // the bottom-right inspector. One instance at a time — duplicate panels
@@ -1321,6 +1324,8 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
         doneDisabled={doneDisabled}
         doneLabel={doneLabel}
         voice={voiceApi}
+        onExport={onExport}
+        exportBusy={exportBusy}
       />
       {/* phones: item options render inside the toolbar flow (the bottom
           floating card covered items just placed, e.g. signatures) */}

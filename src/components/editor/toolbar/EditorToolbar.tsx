@@ -90,6 +90,10 @@ interface EditorToolbarProps {
   doneDisabled?: boolean;
   doneLabel?: string;
   voice?: VoiceToolbarApi;
+  /** present → the Convert menu becomes a direct Export menu that flattens
+   * the CURRENT edits into the download (no handoff, no download-first) */
+  onExport?: (kind: 'pdf' | 'word' | 'excel') => void;
+  exportBusy?: boolean;
 }
 
 /** pdfmaster-parity editor toolbar: tools, history, handoff menus, zoom, page nav. */
@@ -132,6 +136,8 @@ export function EditorToolbar({
   doneDisabled,
   doneLabel = 'Done',
   voice,
+  onExport,
+  exportBusy = false,
 }: EditorToolbarProps) {
   return (
     // relative + z keeps the dropdowns above the scrollable page area — iOS
@@ -279,16 +285,30 @@ export function EditorToolbar({
 
       <div className="mx-1 hidden h-8 w-px shrink-0 bg-slate-200 sm:block" />
 
-      <ToolbarMenu
-        label="Convert"
-        icon={<FileText className="h-5 w-5" aria-hidden="true" />}
-        title={items.length > 0 ? 'Download your edited PDF first, then convert it' : 'Convert this PDF to Word or Excel'}
-        disabled={items.length > 0}
-        items={[
-          { label: 'To Word…', icon: <FileText className="h-4 w-4" aria-hidden="true" />, onSelect: () => handOff('/pdf-to-word/') },
-          { label: 'To Excel…', icon: <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />, onSelect: () => handOff('/pdf-to-excel/') },
-        ]}
-      />
+      {onExport ? (
+        <ToolbarMenu
+          label={exportBusy ? 'Exporting…' : 'Export'}
+          icon={<ArrowDownToLine className="h-5 w-5" aria-hidden="true" />}
+          title="Download this PDF — with your edits — as PDF, Word, or Excel"
+          disabled={exportBusy}
+          items={[
+            { label: 'Export PDF', icon: <FileText className="h-4 w-4" aria-hidden="true" />, onSelect: () => onExport('pdf') },
+            { label: 'Export Word (.docx)', icon: <FileText className="h-4 w-4" aria-hidden="true" />, onSelect: () => onExport('word') },
+            { label: 'Export Excel (.xlsx)', icon: <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />, onSelect: () => onExport('excel') },
+          ]}
+        />
+      ) : (
+        <ToolbarMenu
+          label="Convert"
+          icon={<FileText className="h-5 w-5" aria-hidden="true" />}
+          title={items.length > 0 ? 'Download your edited PDF first, then convert it' : 'Convert this PDF to Word or Excel'}
+          disabled={items.length > 0}
+          items={[
+            { label: 'To Word…', icon: <FileText className="h-4 w-4" aria-hidden="true" />, onSelect: () => handOff('/pdf-to-word/') },
+            { label: 'To Excel…', icon: <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />, onSelect: () => handOff('/pdf-to-excel/') },
+          ]}
+        />
+      )}
       <ToolbarMenu
         label="Secure"
         icon={<Lock className="h-5 w-5" aria-hidden="true" />}

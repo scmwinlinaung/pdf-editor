@@ -575,6 +575,37 @@ async function canvasBox(page) {
   await page.close();
 }
 
+// --- Test 7o: editor Export menu — PDF/Word/Excel download the current edits directly ---
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/edit-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
+  const exportBtn = page.getByRole('button', { name: 'Export', exact: true });
+  await exportBtn.waitFor({ timeout: 30000 });
+
+  // Word: flattened edits → docx (no handoff, no Done step)
+  await exportBtn.click();
+  let download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export Word (.docx)' }).click();
+  const wd = await download;
+  check('editor export Word downloads .docx', wd.suggestedFilename().endsWith('.docx'), wd.suggestedFilename());
+
+  // Excel: same flatten → xlsx
+  await exportBtn.click();
+  download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export Excel (.xlsx)' }).click();
+  const xd = await download;
+  check('editor export Excel downloads .xlsx', xd.suggestedFilename().endsWith('.xlsx'), xd.suggestedFilename());
+
+  // PDF: flatten → download
+  await exportBtn.click();
+  download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export PDF', exact: true }).click();
+  const pd = await download;
+  check('editor export PDF downloads', pd.suggestedFilename().includes('edited') && pd.suggestedFilename().endsWith('.pdf'), pd.suggestedFilename());
+  await page.close();
+}
+
 // --- Test 8: protected pdf on merge → error links to unlock ---
 {
   const page = await newPage();
@@ -700,7 +731,7 @@ if (!process.env.SKIP_TTS_E2E) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${BASE}/edit-pdf/`, { waitUntil: 'networkidle' });
   await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
-  await page.getByRole('button', { name: 'Convert' }).click();
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
   // dropdowns render position:fixed (viewport-anchored) so the mobile
   // scrollable tool strip can't clip them
   const panel = page.locator('div.fixed.z-40.w-56');
@@ -852,32 +883,9 @@ if (await stat('/tmp/test-tts.mp3').then(() => true).catch(() => false)) {
   await page.close();
 }
 
-// --- Test 20: editor Convert menu — handoff stages the file on the tool page ---
-{
-  const page = await newPage();
-  await page.goto(`${BASE}/edit-pdf/`, { waitUntil: 'networkidle' });
-  await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
-  await page.getByRole('button', { name: 'Convert' }).click();
-  await page.getByRole('button', { name: 'To Word…' }).click();
-  await page.waitForURL('**/pdf-to-word/');
-  // pendingFiles handoff: the staged file list appears without touching the dropzone
-  await page.locator('li', { hasText: 'test-a.pdf' }).waitFor({ timeout: 15000 });
-  check('convert menu: handoff stages the file on /pdf-to-word/', true);
-  await page.close();
-}
-
-// --- Test 21: editor Convert menu — disabled once an edit exists (never discard unseen edits) ---
-{
-  const page = await newPage();
-  await page.goto(`${BASE}/edit-pdf/`, { waitUntil: 'networkidle' });
-  await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
-  await page.getByRole('button', { name: 'Add Text' }).click();
-  const convert = page.getByRole('button', { name: 'Convert' });
-  await convert.waitFor({ timeout: 15000 });
-  check('convert menu: disabled mid-edit', await convert.isDisabled());
-  check('convert menu: title explains why', (await convert.getAttribute('title')).includes('Download your edited PDF first'), await convert.getAttribute('title'));
-  await page.close();
-}
+// --- Test 20/21 (retired): the Convert handoff menu was replaced by the
+// direct Export menu (Test 7o) — edits no longer force a download-first
+// detour, so the "disabled mid-edit" guard no longer applies either.
 
 // --- Test 22: voice assistant — fake mic records a burst, feedback panel appears ---
 // (fake-mic launch flags at the top of this file; the synthetic tone won't match

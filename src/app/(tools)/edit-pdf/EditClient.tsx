@@ -3,9 +3,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { getTool } from '@/lib/tools';
 import { annotatePdf, type EditorItem } from '@/lib/tools/annotate';
+import { pdfToDocx } from '@/lib/tools/pdfToDocx';
+import { pdfToXlsx } from '@/lib/tools/pdfToXlsx';
 import { ToolWorkflow } from '@/components/tools/ToolWorkflow';
 import { PdfEditor } from '@/components/editor/PdfEditor';
 import { Button } from '@/components/ui';
+import { saveBlob } from '@/lib/download';
 import { clearSession, loadSession, saveSession } from '@/lib/sessionStore';
 
 const tool = getTool('edit-pdf')!;
@@ -18,6 +21,52 @@ export function EditClient() {
   const [stagedFile, setStagedFile] = useState<File | null>(null);
   const stagedFileRef = useRef<File | null>(null);
   const [restore, setRestore] = useState<{ file: File; items: EditorItem[]; savedAt: number } | null>(null);
+  const [exporting, setExporting] = useState(false);
+
+  /** Flatten the CURRENT edits onto the staged PDF and download it as PDF,
+   * Word, or Excel — no handoff, no "download first" detour. Word/Excel
+   * convert the flattened copy so edits (text boxes, white-out, stamps…)
+   * are reflected in the extracted text. */
+  async function handleExport(kind: 'pdf' | 'word' | 'excel') {
+    if (!stagedFile || exporting) return;
+    setExporting(true);
+    try {
+      const flat = await annotatePdf({
+        files: [stagedFile],
+        options: { items, outputSuffix: 'edited' },
+        report: () => {},
+        signal: new AbortController().signal,
+      });
+      if (kind === 'pdf') {
+        saveBlob(flat[0].blob, flat[0].name);
+        return;
+      }
+      const flatFile = new File([flat[0].blob], flat[0].name, { type: 'application/pdf' });
+      const outs =
+        kind === 'word'
+          ? await pdfToDocx({
+              files: [flatFile],
+              options: { pageBreaks: true },
+              report: () => {},
+              signal: new AbortController().signal,
+            })
+          : await pdfToXlsx({
+              files: [flatFile],
+              options: { layout: 'single-sheet' },
+              report: () => {},
+              signal: new AbortController().signal,
+            });
+      saveBlob(outs[0].blob, outs[0].name);
+    } catch (err) {
+      window.alert(
+        err instanceof Error
+          ? `Export failed: ${err.message}`
+          : 'Export failed — try again, or use Done to download the PDF first.',
+      );
+    } finally {
+      setExporting(false);
+    }
+  }
 
   // look for a draft session once on mount
   useEffect(() => {
@@ -119,6 +168,8 @@ export function EditClient() {
                   onDone={process}
                   doneDisabled={items.length === 0}
                   doneLabel="Done"
+                  onExport={handleExport}
+                  exportBusy={exporting}
                 />
               </div>
             </div>
