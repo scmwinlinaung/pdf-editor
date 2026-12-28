@@ -6,6 +6,7 @@ import type { ToolConfig } from '@/lib/tools';
 import { fileExtension, validateFiles } from '@/lib/files';
 import { PdfEncryptedError, PdfPasswordError } from '@/lib/pdf/pdfLib';
 import { ToolSuggestError } from '@/lib/tools/errors';
+import { trackToolRun } from '@/lib/analytics/track';
 
 export type ToolPhase = 'idle' | 'ready' | 'processing' | 'done' | 'error';
 
@@ -31,7 +32,7 @@ export type ToolRun = (ctx: ToolContext) => Promise<OutputFile[]>;
  * idle → ready (files staged) → processing → done | error.
  */
 export function useFileTool(
-  config: Pick<ToolConfig, 'accept' | 'extensions' | 'minFiles' | 'maxFiles' | 'maxFileMb' | 'reorderable'>,
+  config: Pick<ToolConfig, 'slug' | 'accept' | 'extensions' | 'minFiles' | 'maxFiles' | 'maxFileMb' | 'reorderable'>,
   run: ToolRun,
   options: Record<string, unknown>,
   /** Files staged at mount (e.g. a restored editor session) — skips the dropzone. */
@@ -103,6 +104,8 @@ export function useFileTool(
     setPhase('processing');
     const controller = new AbortController();
     abortRef.current = controller;
+    const startedAt = performance.now();
+    const inputBytes = files.reduce((total, f) => total + f.size, 0);
     try {
       const out = await run({
         files,
@@ -113,12 +116,21 @@ export function useFileTool(
       setOutputs(out);
       setProgress(null);
       setPhase('done');
+      trackToolRun({
+        tool: config.slug,
+        status: 'success',
+        inputBytes,
+        outputBytes: out.reduce((total, f) => total + f.blob.size, 0),
+        durationMs: performance.now() - startedAt,
+      });
     } catch (err) {
       setProgress(null);
       if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+        trackToolRun({ tool: config.slug, status: 'cancel', inputBytes, durationMs: performance.now() - startedAt });
         setPhase(files.length > 0 ? 'ready' : 'idle');
         return;
       }
+      let errorSlug: string | undefined;
       if (err instanceof PdfPasswordError || (err as { name?: string })?.name === 'PqcUnlockError') {
         // retriable in place: keep the file staged so the user can just retype
         // (duck-typed by name — the PQC error class lives behind the /crypto
@@ -130,17 +142,26 @@ export function useFileTool(
       if (err instanceof ToolSuggestError) {
         setError(err.message);
         setErrorSlug(err.suggestSlug);
+        errorSlug = err.suggestSlug;
       } else if (err instanceof PdfEncryptedError) {
         setError('This PDF is password-protected. Remove the password first — it only takes a second.');
         setErrorSlug('unlock-pdf');
+        errorSlug = 'unlock-pdf';
       } else {
         setError(err instanceof Error ? err.message : 'Something went wrong while processing your file.');
       }
+      trackToolRun({
+        tool: config.slug,
+        status: 'error',
+        inputBytes,
+        durationMs: performance.now() - startedAt,
+        errorSlug,
+      });
       setPhase('error');
     } finally {
       abortRef.current = null;
     }
-  }, [config.minFiles, files, run]);
+  }, [config, files, run]);
 
   const cancel = useCallback(() => {
     abortRef.current?.abort();
