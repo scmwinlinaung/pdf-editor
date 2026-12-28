@@ -51,7 +51,7 @@
   },
   "dependencies": {
     "@cantoo/pdf-lib": "^2.11.1",
-    "lucide-react": "^1.91.0"
+    "lucide-react": "^1.96.0"
   },
   "peerDependencies": {
     "react": ">=18"

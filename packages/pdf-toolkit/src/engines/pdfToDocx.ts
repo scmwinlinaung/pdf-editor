@@ -33,13 +33,16 @@ export async function paragraphsToDocx(paragraphs: LayoutParagraph[], pageBreaks
     if (!p.text) continue;
     const breakBefore = pageBreaks && lastPage > 0 && p.page !== lastPage;
     lastPage = p.page;
+    // docx ≥ 9.21 serializes `pageBreakBefore: false` as <w:pageBreakBefore/>
+    // (a hard break!), so the option is only attached when actually true.
+    const breakOpt = breakBefore ? { pageBreakBefore: true } : {};
     if (p.kind === 'heading') {
       const level = p.level === 1 ? HeadingLevel.HEADING_1 : p.level === 2 ? HeadingLevel.HEADING_2 : HeadingLevel.HEADING_3;
-      children.push(new Paragraph({ text: p.text, heading: level, pageBreakBefore: breakBefore }));
+      children.push(new Paragraph({ text: p.text, heading: level, ...breakOpt }));
     } else if (p.kind === 'list') {
-      children.push(new Paragraph({ text: p.text, bullet: { level: 0 }, pageBreakBefore: breakBefore }));
+      children.push(new Paragraph({ text: p.text, bullet: { level: 0 }, ...breakOpt }));
     } else {
-      children.push(new Paragraph({ children: [new TextRun(p.text)], pageBreakBefore: breakBefore }));
+      children.push(new Paragraph({ children: [new TextRun(p.text)], ...breakOpt }));
     }
   }
   const doc = new Document({

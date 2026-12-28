@@ -88,7 +88,7 @@
     "@breezystack/lamejs": "1.2.7",
     "@huggingface/transformers": "3.8.1",
     "@pdf-lib/fontkit": "^1.1.1",
-    "docx": "^9.16.2",
+    "docx": "^9.21.0",
     "jszip": "^3.10.2",
     "pdfjs-dist": "6.5.438",
     "phonemizer": "1.2.1",
