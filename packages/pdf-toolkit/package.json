@@ -94,7 +94,7 @@
     "phonemizer": "1.2.1",
     "tesseract.js": "^7.0.0",
     "tsup": "^8",
-    "typescript": "^5"
+    "typescript": "~6.0.3"
   },
   "keywords": [
     "pdf",
