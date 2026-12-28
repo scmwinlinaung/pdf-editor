@@ -1,0 +1,41 @@
+name: CI
+
+# Test gate before anything ships: every push to dev, every PR targeting
+# main, and deploy.yml's `build` job `needs` this workflow's `test` job —
+# main cannot deploy untested builds.
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Site typecheck (same gate as scripts/ci.mjs locally).
+      - run: npx tsc --noEmit
+      # Root smoke suite (scripts/smoke.mjs — headless Node engine checks;
+      # pretest hook runs `npm run assets`, downloading pinned model files
+      # from the Hugging Face Hub).
+      - run: npm test
+      # ink-engine package vitest + dual build.
+      - run: npm test
+        working-directory: packages/ink-engine
+      - run: npm run build
+        working-directory: packages/ink-engine
+      # pdf-toolkit package build (its vitest suite is the root smoke run;
+      # this catches tsup/dts breakage before a publish attempt).
+      - run: npm run build
+        working-directory: packages/pdf-toolkit
