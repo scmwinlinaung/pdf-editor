@@ -31,11 +31,21 @@ const MANIFEST = [
   })),
 ];
 
+// transformers.js ≥ 4 ships only the .mjs loader in its dist/ — the .wasm
+// binaries live in the onnxruntime-web dependency (byte-identical .mjs in
+// both packages, verified). Copy both from ORT so versions can't drift.
 const WASM_FILES = [
+  // jsep = WebGPU path; asyncify/jspi = the wasm-backend loaders ORT ≥ 1.31
+  // picks between at runtime — all three must be self-hosted or the tool
+  // dies with "no available backend found".
   'ort-wasm-simd-threaded.jsep.wasm',
   'ort-wasm-simd-threaded.jsep.mjs',
+  'ort-wasm-simd-threaded.asyncify.wasm',
+  'ort-wasm-simd-threaded.asyncify.mjs',
+  'ort-wasm-simd-threaded.jspi.wasm',
+  'ort-wasm-simd-threaded.jspi.mjs',
 ].map((name) => ({
-  src: join(root, 'node_modules', '@huggingface', 'transformers', 'dist', name),
+  src: join(root, 'node_modules', 'onnxruntime-web', 'dist', name),
   dest: join(WASM_DIR, name),
 }));
 
