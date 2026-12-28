@@ -5,13 +5,16 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, Menu, ShieldCheck, X } from 'lucide-react';
-import { CATEGORY_LABELS, TOOLS, toolsByCategory } from '@/lib/tools';
+import { TOOLS, toolsByCategory } from '@/lib/tools';
 import { ToolIcon } from './ToolIcon';
 import { Logo } from './Logo';
+import { LanguageToggle } from './LanguageToggle';
+import { useLocale } from '@/i18n/LocaleProvider';
 
 const categories = toolsByCategory();
 
 function ToolsDropdown() {
+  const { t } = useLocale();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -39,7 +42,7 @@ function ToolsDropdown() {
         aria-haspopup="true"
         className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
       >
-        All tools
+        {t.menu.allTools}
         <ChevronDown className={`h-4 w-4 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
       </button>
       {open && (
@@ -48,21 +51,21 @@ function ToolsDropdown() {
             {categories.map(({ category, tools }) => (
               <div key={category} className="py-2">
                 <div className="px-3 pb-1 text-xs font-bold uppercase tracking-wider text-slate-400">
-                  {CATEGORY_LABELS[category]}
+                  {t.categories[category] as string}
                 </div>
-                {tools.map((t) => (
+                {tools.map((tool) => (
                   <Link
-                    key={t.slug}
-                    href={`/${t.slug}/`}
+                    key={tool.slug}
+                    href={`/${tool.slug}/`}
                     onClick={() => setOpen(false)}
                     className="flex items-center gap-3 rounded-xl px-3 py-2 hover:bg-brand-50"
                   >
                     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600">
-                      <ToolIcon icon={t.icon} className="h-4.5 w-4.5" />
+                      <ToolIcon icon={tool.icon} className="h-4.5 w-4.5" />
                     </span>
                     <span>
-                      <span className="block text-sm font-semibold text-slate-800">{t.name}</span>
-                      <span className="block text-xs text-slate-500">{t.tagline}</span>
+                      <span className="block text-sm font-semibold text-slate-800">{tool.name}</span>
+                      <span className="block text-xs text-slate-500">{tool.tagline}</span>
                     </span>
                   </Link>
                 ))}
@@ -76,6 +79,7 @@ function ToolsDropdown() {
 }
 
 function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { t } = useLocale();
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
@@ -99,7 +103,7 @@ function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => void })
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close menu"
+            aria-label={t.menu.closeMenu}
             className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
           >
             <X className="h-5 w-5" aria-hidden="true" />
@@ -108,33 +112,34 @@ function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => void })
         {categories.map(({ category, tools }) => (
           <div key={category} className="mt-4">
             <div className="px-1 pb-1 text-xs font-bold uppercase tracking-wider text-slate-400">
-              {CATEGORY_LABELS[category]}
+              {t.categories[category] as string}
             </div>
-            {tools.map((t) => (
+            {tools.map((tool) => (
               <Link
-                key={t.slug}
-                href={`/${t.slug}/`}
+                key={tool.slug}
+                href={`/${tool.slug}/`}
                 onClick={onClose}
                 className="flex items-center gap-3 rounded-xl px-2 py-2.5 hover:bg-brand-50"
               >
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600">
-                  <ToolIcon icon={t.icon} className="h-4 w-4" />
+                  <ToolIcon icon={tool.icon} className="h-4 w-4" />
                 </span>
-                <span className="text-sm font-semibold text-slate-800">{t.name}</span>
+                <span className="text-sm font-semibold text-slate-800">{tool.name}</span>
               </Link>
             ))}
           </div>
         ))}
         <div className="mt-6 space-y-1 border-t border-slate-200 pt-4">
+          <LanguageToggle />
           <Link href="/about/" onClick={onClose} className="block rounded-lg px-2 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">
-            About
+            {t.menu.about}
           </Link>
           <Link href="/privacy/" onClick={onClose} className="block rounded-lg px-2 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">
-            Privacy
+            {t.menu.privacy}
           </Link>
           <p className="flex items-center gap-1.5 px-2 pt-2 text-xs text-emerald-700">
             <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-            Files never leave your device
+            {t.menu.filesNeverLeave}
           </p>
         </div>
       </nav>
@@ -144,6 +149,7 @@ function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => void })
 }
 
 export function ToolsMenu() {
+  const { t } = useLocale();
   const [mobileOpen, setMobileOpen] = useState(false);
   const pathname = usePathname();
 
@@ -161,7 +167,7 @@ export function ToolsMenu() {
         <button
           type="button"
           onClick={() => setMobileOpen(true)}
-          aria-label="Open menu"
+          aria-label={t.menu.openMenu}
           className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 md:hidden"
         >
           <Menu className="h-6 w-6" aria-hidden="true" />

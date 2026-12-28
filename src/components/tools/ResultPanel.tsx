@@ -6,6 +6,7 @@ import type { OutputFile } from '@/lib/tools/types';
 import { saveBlob, zipAndSave } from '@/lib/download';
 import { formatBytes } from '@/lib/files';
 import { Button } from '@/components/ui';
+import { useLocale } from '@/i18n/LocaleProvider';
 import { PagePreview } from './PagePreview';
 
 interface ResultPanelProps {
@@ -43,9 +44,10 @@ export function ResultPanel({
   outputs,
   zipName,
   onReset,
-  resetLabel = 'Process another file',
+  resetLabel,
   previewPdf = false,
 }: ResultPanelProps) {
+  const { t, fmt } = useLocale();
   const [zipping, setZipping] = useState(false);
 
   async function downloadAll() {
@@ -71,9 +73,9 @@ export function ResultPanel({
           <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
         </span>
         <div>
-          <h2 className="text-base font-bold text-slate-900">Done!</h2>
+          <h2 className="text-base font-bold text-slate-900">{t.common.done}</h2>
           <p className="text-xs text-slate-500">
-            {outputs.length} file{outputs.length > 1 ? 's' : ''} · {formatBytes(totalSize)} total
+            {fmt(t.common.resultMeta, { count: outputs.length, size: formatBytes(totalSize) })}
           </p>
         </div>
       </div>
@@ -95,7 +97,7 @@ export function ResultPanel({
                 className="shrink-0"
               >
                 <Download className="h-4 w-4" aria-hidden="true" />
-                Download
+                {t.common.download}
               </Button>
             </div>
             {o.blob.type.startsWith('audio/') && <AudioPreview blob={o.blob} />}
@@ -108,18 +110,18 @@ export function ResultPanel({
         {outputs.length > 1 && (
           <Button size="lg" onClick={downloadAll} disabled={zipping}>
             <FileArchive className="h-4 w-4" aria-hidden="true" />
-            {zipping ? 'Zipping…' : 'Download all (.zip)'}
+            {zipping ? t.common.zipping : t.common.downloadAllZip}
           </Button>
         )}
         <Button size="lg" variant="secondary" onClick={onReset}>
           <RotateCcw className="h-4 w-4" aria-hidden="true" />
-          {resetLabel}
+          {resetLabel ?? t.common.processAnother}
         </Button>
       </div>
 
       <p className="mt-4 flex items-center gap-1.5 text-xs text-emerald-700">
         <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-        Processed on your device — nothing was uploaded.
+        {t.common.processedOnDevice}
       </p>
     </div>
   );

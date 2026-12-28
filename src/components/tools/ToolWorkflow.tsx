@@ -10,6 +10,7 @@ import { ProgressBar } from './ProgressBar';
 import { ResultPanel } from './ResultPanel';
 import { ErrorAlert } from './ErrorAlert';
 import { Button } from '@/components/ui';
+import { useLocale } from '@/i18n/LocaleProvider';
 
 interface ToolWorkflowProps {
   config: ToolConfig;
@@ -52,7 +53,7 @@ export function ToolWorkflow({
   optionsForm,
   run,
   options,
-  actionLabel = 'Process',
+  actionLabel,
   zipName = 'files.zip',
   hideAction = false,
   actionDisabled = false,
@@ -62,6 +63,7 @@ export function ToolWorkflow({
   initialFiles,
 }: ToolWorkflowProps) {
   const tool = useFileTool(config, run, options, initialFiles);
+  const { t } = useLocale();
   const tookPending = useRef(false);
 
   // Handoff: a file dropped on the homepage lands here.
@@ -126,7 +128,7 @@ export function ToolWorkflow({
                 disabled={!canProcess || actionDisabled}
                 className="w-full sm:w-auto"
               >
-                {actionLabel}
+                {actionLabel ?? t.common.process}
               </Button>
             )}
           </div>
@@ -138,7 +140,7 @@ export function ToolWorkflow({
 
       {tool.phase === 'processing' && !tool.progress && (
         <div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500" role="status">
-          Working on your file…
+          {t.common.workingOnFile}
         </div>
       )}
 

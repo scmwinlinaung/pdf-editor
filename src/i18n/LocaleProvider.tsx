@@ -1,0 +1,52 @@
+'use client';
+
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { DICTIONARIES, LOCALE_KEY, fmt, readStoredLocale, type Dictionary, type Locale } from './index';
+
+interface LocaleContextValue {
+  locale: Locale;
+  setLocale: (locale: Locale) => void;
+  /** The active (English-fallback-merged) dictionary. */
+  t: Dictionary;
+  /** `{name}` interpolation for dictionary strings. */
+  fmt: typeof fmt;
+}
+
+const LocaleContext = createContext<LocaleContextValue>({
+  locale: 'en',
+  setLocale: () => {},
+  t: DICTIONARIES.en,
+  fmt,
+});
+
+export function LocaleProvider({ children }: { children: ReactNode }) {
+  // English first — the pre-paint inline script in layout.tsx already set
+  // <html lang> from localStorage, so the switch below only corrects text.
+  const [locale, setLocaleState] = useState<Locale>('en');
+
+  useEffect(() => {
+    const stored = readStoredLocale();
+    if (stored) setLocaleState(stored);
+  }, []);
+
+  const setLocale = useCallback((next: Locale) => {
+    setLocaleState(next);
+    document.documentElement.lang = next;
+    try {
+      localStorage.setItem(LOCALE_KEY, next);
+    } catch {
+      // storage blocked — locale just resets next visit
+    }
+  }, []);
+
+  const value = useMemo<LocaleContextValue>(
+    () => ({ locale, setLocale, t: DICTIONARIES[locale], fmt }),
+    [locale, setLocale],
+  );
+
+  return <LocaleContext.Provider value={value}>{children}</LocaleContext.Provider>;
+}
+
+export function useLocale(): LocaleContextValue {
+  return useContext(LocaleContext);
+}

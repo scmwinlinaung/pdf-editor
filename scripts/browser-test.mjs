@@ -2140,6 +2140,23 @@ if (process.env.HANDWRITING_E2E) {
   await page.close();
 }
 
+{
+  // i18n: chrome switcher swaps <html lang> + homepage copy; runs last and
+  // restores 'en' so its localStorage write can't affect anything after it.
+  const page = await newPage();
+  await page.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'မြန်မာ' }).click();
+  await page.waitForFunction(() => document.documentElement.lang === 'my');
+  await page.getByText('PDF ကိရိယာ အားလုံး').waitFor({ timeout: 10000 });
+  check('i18n: မြန်မာ toggle sets lang + Burmese homepage copy', true);
+  await page.getByRole('button', { name: 'EN', exact: true }).click();
+  await page.waitForFunction(() => document.documentElement.lang === 'en');
+  await page.getByText('All PDF tools').waitFor({ timeout: 10000 });
+  check('i18n: EN toggle restores English copy', true);
+  await page.evaluate(() => localStorage.removeItem('pdfeditor-locale'));
+  await page.close();
+}
+
 await browser.close();
 
 // worker file check

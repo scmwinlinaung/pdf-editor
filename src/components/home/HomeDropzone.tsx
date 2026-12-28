@@ -7,6 +7,7 @@ import { FileText, Lock, UploadCloud, X } from 'lucide-react';
 import { getTool } from '@/lib/tools';
 import { setPendingFiles } from '@/lib/pendingFiles';
 import { ToolIcon } from '@/components/layout/ToolIcon';
+import { useLocale } from '@/i18n/LocaleProvider';
 
 // Tools a dropped PDF can be sent to from the homepage (single-PDF tools).
 const HANDOFF_SLUGS = [
@@ -29,15 +30,16 @@ export function HomeDropzone() {
   const [dragging, setDragging] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { t } = useLocale();
 
   const acceptFile = useCallback((f: File) => {
     setError(null);
     if (!f.name.toLowerCase().endsWith('.pdf')) {
-      setError('Please choose a PDF file. For images, use the JPG to PDF tool.');
+      setError(t.homeDropzone.notPdf);
       return;
     }
     setFile(f);
-  }, []);
+  }, [t]);
 
   const onDrop = useCallback(
     (e: React.DragEvent) => {
@@ -73,7 +75,7 @@ export function HomeDropzone() {
       <div
         role="button"
         tabIndex={0}
-        aria-label="Drop a PDF file or click to browse"
+        aria-label={t.homeDropzone.aria}
         onClick={() => inputRef.current?.click()}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') inputRef.current?.click();
@@ -92,10 +94,10 @@ export function HomeDropzone() {
           <UploadCloud className="h-7 w-7" aria-hidden="true" />
         </span>
         <p className="mt-4 text-base font-bold text-slate-900">
-          Drop your PDF here or click to browse
+          {t.homeDropzone.title}
         </p>
         <p className="mt-1 text-sm text-slate-500">
-          Up to 100 MB per file · processed on your device
+          {t.homeDropzone.meta}
         </p>
         {error && <p className="mt-3 text-sm font-medium text-red-600">{error}</p>}
         <input
@@ -117,13 +119,13 @@ export function HomeDropzone() {
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="Choose a tool"
+            aria-label={t.homeDropzone.chooseTool}
             className="relative w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl"
           >
             <button
               type="button"
               onClick={closeModal}
-              aria-label="Close"
+              aria-label={t.homeDropzone.close}
               className="absolute right-4 top-4 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"
             >
               <X className="h-5 w-5" aria-hidden="true" />
@@ -134,7 +136,7 @@ export function HomeDropzone() {
               </span>
               <div className="min-w-0">
                 <p className="truncate text-sm font-bold text-slate-900">{file.name}</p>
-                <p className="text-xs text-slate-500">Choose what you want to do</p>
+                <p className="text-xs text-slate-500">{t.homeDropzone.chooseWhat}</p>
               </div>
             </div>
             <div className="mt-5 grid max-h-72 grid-cols-2 gap-2 overflow-y-auto">

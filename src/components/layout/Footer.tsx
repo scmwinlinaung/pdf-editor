@@ -1,12 +1,16 @@
+'use client';
+
 import Link from 'next/link';
 import { SITE } from '@/lib/site';
-import { CATEGORY_LABELS, toolsByCategory } from '@/lib/tools';
+import { toolsByCategory } from '@/lib/tools';
 import { Logo } from './Logo';
 import { AdSlot } from '@/components/ads/AdSlot';
+import { useLocale } from '@/i18n/LocaleProvider';
 
 const categories = toolsByCategory();
 
 export function Footer() {
+  const { t } = useLocale();
   return (
     <footer className="mt-20 border-t border-slate-200 bg-slate-50">
       <div className="mx-auto max-w-6xl px-4 py-12">
@@ -15,22 +19,22 @@ export function Footer() {
             <Logo />
             <p className="mt-3 max-w-xs text-sm text-slate-500">{SITE.tagline}</p>
             <p className="mt-3 text-sm font-medium text-emerald-700">
-              Every tool works 100% in your browser — your files are never uploaded.
+              {t.footer.browserPromise}
             </p>
           </div>
           {categories.map(({ category, tools }) => (
-            <nav key={category} aria-label={CATEGORY_LABELS[category]}>
+            <nav key={category} aria-label={t.categories[category] as string}>
               <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                {CATEGORY_LABELS[category]}
+                {t.categories[category] as string}
               </div>
               <ul className="mt-3 space-y-2">
-                {tools.map((t) => (
-                  <li key={t.slug}>
+                {tools.map((tool) => (
+                  <li key={tool.slug}>
                     <Link
-                      href={`/${t.slug}/`}
+                      href={`/${tool.slug}/`}
                       className="text-sm text-slate-600 hover:text-brand-600"
                     >
-                      {t.name}
+                      {tool.name}
                     </Link>
                   </li>
                 ))}
@@ -38,39 +42,41 @@ export function Footer() {
             </nav>
           ))}
           {/* Notes is a standalone feature — its own column, outside the tools */}
-          <nav aria-label="Notes">
-            <div className="text-xs font-bold uppercase tracking-wider text-slate-400">Notes</div>
+          <nav aria-label={t.common.notes}>
+            <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
+              {t.common.notes}
+            </div>
             <ul className="mt-3 space-y-2">
               <li>
                 <Link href="/notes/" className="text-sm text-slate-600 hover:text-brand-600">
-                  Handwritten Notes
+                  {t.footer.handwrittenNotes}
                 </Link>
               </li>
             </ul>
           </nav>
-          <nav aria-label="Company">
+          <nav aria-label={t.footer.company}>
             <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
-              Company
+              {t.footer.company}
             </div>
             <ul className="mt-3 space-y-2">
               <li>
                 <Link href="/about/" className="text-sm text-slate-600 hover:text-brand-600">
-                  About
+                  {t.common.about}
                 </Link>
               </li>
               <li>
                 <Link href="/contact/" className="text-sm text-slate-600 hover:text-brand-600">
-                  Contact
+                  {t.footer.contact}
                 </Link>
               </li>
               <li>
                 <Link href="/privacy/" className="text-sm text-slate-600 hover:text-brand-600">
-                  Privacy Policy
+                  {t.footer.privacyPolicy}
                 </Link>
               </li>
               <li>
                 <Link href="/terms/" className="text-sm text-slate-600 hover:text-brand-600">
-                  Terms of Service
+                  {t.footer.termsOfService}
                 </Link>
               </li>
             </ul>
@@ -81,7 +87,7 @@ export function Footer() {
           <p>
             © {new Date().getFullYear()} {SITE.name} · {SITE.domain}
           </p>
-          <p>Free forever. No signup. No uploads.</p>
+          <p>{t.footer.freeForever}</p>
         </div>
       </div>
     </footer>

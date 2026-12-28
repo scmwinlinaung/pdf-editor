@@ -1,9 +1,9 @@
-import { ShieldCheck } from 'lucide-react';
 import type { ToolConfig } from '@/lib/tools';
 import { getTool } from '@/lib/tools';
 import { faqJsonLd, howToJsonLd, webAppJsonLd, breadcrumbJsonLd } from '@/lib/seo';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { FAQSection } from '@/components/faq/FAQSection';
+import { PrivacyNote } from './PrivacyNote';
 import { ToolCard } from './ToolCard';
 import { AdSlot } from '@/components/ads/AdSlot';
 import type { ReactNode } from 'react';
@@ -45,15 +45,7 @@ export function RelatedTools({ slugs }: { slugs: string[] }) {
   );
 }
 
-export function PrivacyNote() {
-  return (
-    <p className="mt-10 flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
-      <ShieldCheck className="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
-      100% private: this tool runs entirely in your browser. Your file is never uploaded to any
-      server.
-    </p>
-  );
-}
+export { PrivacyNote };
 
 /** Keyword-rich intro copy — rendered below the tool UI, above the How-to steps. */
 export function IntroSection({ tool }: { tool: ToolConfig }) {

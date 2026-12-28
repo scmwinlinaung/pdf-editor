@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import { UploadCloud } from 'lucide-react';
 import { formatBytes } from '@/lib/files';
+import { useLocale } from '@/i18n/LocaleProvider';
 
 interface UploadDropzoneProps {
   accept: string;
@@ -14,6 +15,7 @@ interface UploadDropzoneProps {
 }
 
 export function UploadDropzone({ accept, extensions, multiple, maxFileMb, onFiles, compact = false }: UploadDropzoneProps) {
+  const { t, fmt } = useLocale();
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
 
@@ -28,7 +30,7 @@ export function UploadDropzone({ accept, extensions, multiple, maxFileMb, onFile
     <div
       role="button"
       tabIndex={0}
-      aria-label="Drop files here or click to browse"
+      aria-label={t.dropzone.aria}
       onClick={() => inputRef.current?.click()}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') inputRef.current?.click();
@@ -51,11 +53,13 @@ export function UploadDropzone({ accept, extensions, multiple, maxFileMb, onFile
         <UploadCloud className={compact ? 'h-5 w-5' : 'h-7 w-7'} aria-hidden="true" />
       </span>
       <p className={`font-bold text-slate-900 ${compact ? 'text-sm' : 'text-base'}`}>
-        Drop {multiple ? 'files' : 'a file'} here or click to browse
+        {multiple ? t.dropzone.titleMultiple : t.dropzone.titleSingle}
       </p>
       <p className="text-xs text-slate-500">
-        {extensions.join(', ')} · up to {formatBytes(maxFileMb * 1024 * 1024)} per file
-        {multiple ? ' · select several at once' : ''}
+        {fmt(multiple ? t.dropzone.metaMultiple : t.dropzone.meta, {
+          exts: extensions.join(', '),
+          size: formatBytes(maxFileMb * 1024 * 1024),
+        })}
       </p>
       <input
         ref={inputRef}

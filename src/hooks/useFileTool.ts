@@ -7,6 +7,7 @@ import { fileExtension, validateFiles } from '@/lib/files';
 import { PdfEncryptedError, PdfPasswordError } from '@/lib/pdf/pdfLib';
 import { ToolSuggestError } from '@/lib/tools/errors';
 import { trackToolRun } from '@/lib/analytics/track';
+import { useLocale } from '@/i18n/LocaleProvider';
 
 export type ToolPhase = 'idle' | 'ready' | 'processing' | 'done' | 'error';
 
@@ -45,6 +46,7 @@ export function useFileTool(
   const [errorSlug, setErrorSlug] = useState<string | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const { t, fmt } = useLocale();
   // keep latest options without making process() stale
   const optionsRef = useRef(options);
   optionsRef.current = options;
@@ -58,7 +60,7 @@ export function useFileTool(
       const room = config.maxFiles - files.length;
       const limited = accepted.slice(0, Math.max(room, 0));
       if (accepted.length > room) {
-        errors.push(`You can process up to ${config.maxFiles} files here`);
+        errors.push(fmt(t.errors.tooManyFiles, { count: config.maxFiles }));
       }
       if (errors.length > 0) {
         setError(errors.join(' · '));
@@ -71,7 +73,7 @@ export function useFileTool(
         setPhase('idle');
       }
     },
-    [config, files],
+    [config, files, fmt, t],
   );
 
   const removeFile = useCallback((index: number) => {
@@ -94,7 +96,7 @@ export function useFileTool(
 
   const process = useCallback(async () => {
     if (files.length < config.minFiles) {
-      setError(`Select at least ${config.minFiles} file${config.minFiles > 1 ? 's' : ''} first`);
+      setError(fmt(t.errors.selectAtLeast, { count: config.minFiles }));
       setPhase('error');
       return;
     }
@@ -135,7 +137,7 @@ export function useFileTool(
         // retriable in place: keep the file staged so the user can just retype
         // (duck-typed by name — the PQC error class lives behind the /crypto
         // subpath and must not be imported into this shared hook)
-        setError(err instanceof Error ? err.message : 'Wrong password');
+        setError(err instanceof Error ? err.message : t.errors.wrongPassword);
         setPhase('ready');
         return;
       }
@@ -144,11 +146,11 @@ export function useFileTool(
         setErrorSlug(err.suggestSlug);
         errorSlug = err.suggestSlug;
       } else if (err instanceof PdfEncryptedError) {
-        setError('This PDF is password-protected. Remove the password first — it only takes a second.');
+        setError(t.errors.pdfEncrypted);
         setErrorSlug('unlock-pdf');
         errorSlug = 'unlock-pdf';
       } else {
-        setError(err instanceof Error ? err.message : 'Something went wrong while processing your file.');
+        setError(err instanceof Error ? err.message : t.errors.generic);
       }
       trackToolRun({
         tool: config.slug,
@@ -161,7 +163,7 @@ export function useFileTool(
     } finally {
       abortRef.current = null;
     }
-  }, [config, files, run]);
+  }, [config, files, run, fmt, t]);
 
   const cancel = useCallback(() => {
     abortRef.current?.abort();

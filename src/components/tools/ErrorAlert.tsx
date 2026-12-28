@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { AlertTriangle, LockOpen } from 'lucide-react';
 import { getTool } from '@/lib/tools';
 import { Button, ButtonLink } from '@/components/ui';
+import { useLocale } from '@/i18n/LocaleProvider';
 
 interface ErrorAlertProps {
   error: string;
@@ -12,6 +13,7 @@ interface ErrorAlertProps {
 }
 
 export function ErrorAlert({ error, suggestSlug, onRetry }: ErrorAlertProps) {
+  const { t } = useLocale();
   const suggested = suggestSlug ? getTool(suggestSlug) : undefined;
   return (
     <div className="rounded-2xl border border-red-200 bg-red-50 p-5" role="alert">
@@ -21,7 +23,7 @@ export function ErrorAlert({ error, suggestSlug, onRetry }: ErrorAlertProps) {
           <p className="text-sm font-semibold text-red-800">{error}</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <Button size="md" variant="secondary" onClick={onRetry}>
-              Try again
+              {t.common.tryAgain}
             </Button>
             {suggested && (
               <ButtonLink href={`/${suggested.slug}/`} size="md" variant="primary">
