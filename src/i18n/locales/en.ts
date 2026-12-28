@@ -18,6 +18,7 @@ export const en = {
     workingOnFile: 'Working on your file…',
     done: 'Done!',
     process: 'Process',
+    copy: 'Copy',
     resultMeta: '{count} file(s) · {size} total',
     processedOnDevice: 'Processed on your device — nothing was uploaded.',
     notes: 'Notes',
@@ -182,6 +183,12 @@ export const en = {
     label: 'Language',
     en: 'EN',
     my: 'မြန်မာ',
+    es: 'ES',
+    de: 'DE',
+    ru: 'RU',
+    hi: 'हिन्दी',
+    zh: '中文',
+    ja: '日本語',
   },
 } as const;
 

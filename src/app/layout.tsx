@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next';
-import { Inter, Noto_Sans_Myanmar } from 'next/font/google';
+import { Inter, Noto_Sans_Devanagari, Noto_Sans_JP, Noto_Sans_Myanmar, Noto_Sans_SC } from 'next/font/google';
 import { SITE } from '@/lib/site';
 import { Header } from '@/components/layout/Header';
 import { Footer } from '@/components/layout/Footer';
@@ -10,9 +10,15 @@ import { ServiceWorkerRegistration } from '@/components/pwa/ServiceWorkerRegistr
 import { LocaleProvider } from '@/i18n/LocaleProvider';
 import './globals.css';
 
-const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
-// Burmese glyphs — self-hosted/subset by next/font (works with output:'export').
+const inter = Inter({ subsets: ['latin', 'cyrillic'], variable: '--font-inter' });
+// Non-Latin glyph sets — self-hosted/subset by next/font (works with
+// output:'export'). es/de/ru render from Inter (latin/cyrillic subsets).
 const notoMyanmar = Noto_Sans_Myanmar({ subsets: ['myanmar'], weight: ['400', '600', '700'], variable: '--font-noto-myanmar' });
+// CJK fonts take no `subsets` — Google serves them via automatic
+// unicode-range slices, so next/font self-hosts only the used slices.
+const notoSC = Noto_Sans_SC({ weight: ['400', '600', '700'], variable: '--font-noto-sc' });
+const notoJP = Noto_Sans_JP({ weight: ['400', '600', '700'], variable: '--font-noto-jp' });
+const notoDevanagari = Noto_Sans_Devanagari({ subsets: ['devanagari'], weight: ['400', '600', '700'], variable: '--font-noto-devanagari' });
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE.url),
@@ -48,13 +54,17 @@ export const viewport: Viewport = {
 };
 
 // Runs before first paint: restores <html lang> from localStorage so a
-// Burmese visitor never sees an English-flash or a font swap on the
+// non-English visitor never sees an English-flash or a font swap on the
 // language-critical attributes. Plain script — no framework needed.
-const localePrepaintScript = `try{if(localStorage.getItem('pdfeditor-locale')==='my')document.documentElement.lang='my'}catch(e){}`;
+const NON_EN_LOCALES = ['my', 'es', 'de', 'ru', 'hi', 'zh', 'ja'];
+const localePrepaintScript = `try{var l=localStorage.getItem('pdfeditor-locale');if(${JSON.stringify(NON_EN_LOCALES)}.indexOf(l)>=0)document.documentElement.lang=l}catch(e){}`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${inter.variable} ${notoMyanmar.variable}`}>
+    <html
+      lang="en"
+      className={`${inter.variable} ${notoMyanmar.variable} ${notoSC.variable} ${notoJP.variable} ${notoDevanagari.variable}`}
+    >
       <head>
         <script dangerouslySetInnerHTML={{ __html: localePrepaintScript }} />
       </head>

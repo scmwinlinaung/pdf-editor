@@ -1,12 +1,19 @@
-// Locale registry + merge + interpolation. The merged Burmese dictionary is
-// computed once at module load; components just read `t.<area>.<key>` off
-// the context — missing Burmese keys come back as their English original.
+// Locale registry + merge + interpolation. Each locale's dictionary is
+// merged with English once at module load; components just read
+// `t.<area>.<key>` off the context — missing keys come back as their
+// English original.
 
 import { en, type Dictionary } from './locales/en';
 import { my } from './locales/my';
+import { es } from './locales/es';
+import { de } from './locales/de';
+import { ru } from './locales/ru';
+import { hi } from './locales/hi';
+import { zh } from './locales/zh';
+import { ja } from './locales/ja';
 
-export type Locale = 'en' | 'my';
-export const LOCALES: Locale[] = ['en', 'my'];
+export type Locale = 'en' | 'my' | 'es' | 'de' | 'ru' | 'hi' | 'zh' | 'ja';
+export const LOCALES: Locale[] = ['en', 'my', 'es', 'de', 'ru', 'hi', 'zh', 'ja'];
 export const LOCALE_KEY = 'pdfeditor-locale';
 
 type DeepPartial<T> = {
@@ -47,6 +54,12 @@ export function fmt(template: string, vars?: Record<string, string | number>): s
 export const DICTIONARIES: Record<Locale, Dictionary> = {
   en,
   my: merge(en, my),
+  es: merge(en, es),
+  de: merge(en, de),
+  ru: merge(en, ru),
+  hi: merge(en, hi),
+  zh: merge(en, zh),
+  ja: merge(en, ja),
 };
 
 /** Read the stored locale choice (SSR-safe; returns null when unset). */
@@ -54,7 +67,7 @@ export function readStoredLocale(): Locale | null {
   if (typeof window === 'undefined') return null;
   try {
     const raw = window.localStorage.getItem(LOCALE_KEY);
-    return raw === 'my' || raw === 'en' ? raw : null;
+    return (LOCALES as string[]).includes(raw ?? '') ? (raw as Locale) : null;
   } catch {
     return null;
   }

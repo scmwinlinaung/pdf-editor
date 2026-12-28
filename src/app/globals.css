@@ -14,8 +14,18 @@
   --color-brand-900: #7f1d1d;
 }
 
-/* Burmese locale — Noto Sans Myanmar covers the Myanmar script; Inter has
- * no Burmese glyphs, so it stays as the Latin fallback after Noto. */
+/* Non-Latin locales — the matching Noto font covers the script; Inter stays
+ * as the Latin fallback. es/de/ru need no rule: Inter's latin/cyrillic
+ * subsets cover them at the default font stack. */
 html[lang='my'] body {
   font-family: var(--font-noto-myanmar), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+}
+html[lang='zh'] body {
+  font-family: var(--font-noto-sc), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+}
+html[lang='ja'] body {
+  font-family: var(--font-noto-jp), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+}
+html[lang='hi'] body {
+  font-family: var(--font-noto-devanagari), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 }
