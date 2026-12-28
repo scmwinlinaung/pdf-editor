@@ -11,7 +11,7 @@
 const VERSION = 'v1';
 const STATIC_CACHE = `pdfeditor-static-${VERSION}`;
 const PAGE_CACHE = `pdfeditor-pages-${VERSION}`;
-const EXCLUDE = [/\/kokoro\//, /\/whisper\//, /\/tesseract\//];
+const EXCLUDE = [/\/kokoro\//, /\/ai\//, /\/tesseract\//];
 
 self.addEventListener('install', () => {
   self.skipWaiting();

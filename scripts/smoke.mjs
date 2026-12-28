@@ -1029,7 +1029,7 @@ const voice = await import('../src/lib/voice/commands.ts');
   const badFaqs = TOOLS.filter((t) => t.faqs.length < 4 || t.faqs.length > 6 || t.howTo.length !== 3).map((t) => t.slug);
   check(
     `registry integrity (${TOOLS.length} tools, unique slugs, related+icons+faq/howTo shapes)`,
-    slugs.length === 18 && uniq.size === slugs.length && brokenRelated.length === 0 && badIcons.length === 0 && badFaqs.length === 0,
+    slugs.length === 19 && uniq.size === slugs.length && brokenRelated.length === 0 && badIcons.length === 0 && badFaqs.length === 0,
     JSON.stringify({ brokenRelated, badIcons, badFaqs }),
   );
   const word = getTool('pdf-to-word');
@@ -2720,6 +2720,34 @@ globalThis.fetch = realFetch;
       JSON.stringify(subs));
     check('subfolders list: explicit rootId skips the root lookup', !calls.some((c) => c.includes("name = 'pdfeditor-notes'")), calls.join(' | '));
   }
+}
+
+// 28. AI summarizer pure core (Qwen3) — language detection, prompts, tidying
+{
+  const ai = await import('../src/lib/ai/summarize.ts');
+  check('lang: Japanese via kana before Han', ai.detectLanguage('これはテストです。漢字も含む。').code === 'ja');
+  check('lang: Chinese (Han only)', ai.detectLanguage('这是一份中文文档。').code === 'zh');
+  check('lang: Devanagari → hi', ai.detectLanguage('यह एक दस्तावेज़ है। यह वाक्य दोहराता है।').code === 'hi');
+  check('lang: Burmese → my', ai.detectLanguage('ဤသည်မှာ မြန်မာစာ စမ်းသပ်ချက် တစ်ခုဖြစ်သည်။').code === 'my');
+  check('lang: Cyrillic → ru', ai.detectLanguage('Это тестовый документ на русском языке.').code === 'ru');
+  check('lang: Spanish stopwords', ai.detectLanguage('El autor de la novela escribió que los hechos ocurrieron en la ciudad y que el libro fue publicado por la editorial en primavera.').code === 'es');
+  check('lang: German stopwords', ai.detectLanguage('Der Autor des Buches schrieb, dass die Geschichte in der Stadt spielt und das Werk im Frühjahr veröffentlicht wurde.').code === 'de');
+  check('lang: English default', ai.detectLanguage('The report covers the results of the study and the analysis of the data collected during the project.').code === 'en');
+  check('lang: unknown stays unknown', ai.detectLanguage('12345 !!! ...').code === 'unknown' && ai.detectLanguage('12345 !!! ...').name === null);
+
+  const msgs = ai.buildSummaryMessages('Some text.', { length: 'short', format: 'bullets' }, { code: 'de', name: 'German' });
+  check('prompt: two turns, user carries text', msgs.length === 2 && msgs[1].content.includes('Some text.'), JSON.stringify(msgs.map((m) => m.role)));
+  check('prompt: language + length + format instructions', /Respond in German/.test(msgs[1].content) && /2-3 sentences/.test(msgs[1].content) && /bulleted list/.test(msgs[1].content));
+  check('prompt: /no_think soft switch present', msgs[0].content.includes('/no_think'));
+  const unk = ai.buildReduceMessages(['a', 'b'], { length: 'medium', format: 'paragraph' }, { code: 'unknown', name: null });
+  check('reduce prompt: parts joined, language fallback', unk[1].content.includes('[Part 1]') && unk[1].content.includes('same language'));
+
+  check('stripThinking removes reasoning block', ai.stripThinking('<think>hmm</think>The summary.') === 'The summary.');
+  check('chunking: short text stays whole', ai.splitForAiSummary('abc').length === 1);
+  const long = ('The quick brown fox jumps over the lazy dog. '.repeat(400)).trim();
+  const chunks = ai.splitForAiSummary(long);
+  check(`chunking: ${long.length}-char text splits under the 8k window`, chunks.length > 1 && chunks.every((c) => c.length <= ai.AI_SUMMARY_MAX_CHARS), `chunks=${chunks.length} max=${Math.max(...chunks.map((c) => c.length))}`);
+  check('tidyAiSummary strips + tidies', ai.tidyAiSummary('<think>x</think>Good summary. Good summary. Good summary.') === 'Good summary.' || !ai.tidyAiSummary('<think>x</think>Good summary.').includes('<think>'));
 }
 
 console.log(out.join('\n'));

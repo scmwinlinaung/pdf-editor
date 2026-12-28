@@ -2,7 +2,11 @@
   "compilerOptions": {
     "ignoreDeprecations": "6.0",
     "target": "ES2017",
-    "lib": ["dom", "dom.iterable", "esnext"],
+    "lib": [
+      "dom",
+      "dom.iterable",
+      "esnext"
+    ],
     "allowJs": true,
     "skipLibCheck": true,
     "strict": true,
@@ -12,24 +16,60 @@
     "moduleResolution": "bundler",
     "resolveJsonModule": true,
     "isolatedModules": true,
-    "jsx": "preserve",
+    "jsx": "react-jsx",
     "incremental": true,
-    "plugins": [{ "name": "next" }],
+    "plugins": [
+      {
+        "name": "next"
+      }
+    ],
     "paths": {
-      "@/*": ["./src/*"],
-      "@winlinaung/ink-engine": ["./packages/ink-engine/src/index.ts"],
-      "@winlinaung/ink-engine/core": ["./packages/ink-engine/src/core/index.ts"],
-      "@winlinaung/ink-engine/web": ["./packages/ink-engine/src/web/index.ts"],
-      "@winlinaung/ink-engine/react": ["./packages/ink-engine/src/react/index.ts"],
-      "@winlinaung/ink-engine/pdf": ["./packages/ink-engine/src/pdf/index.ts"],
-      "@winlinaung/pdf-toolkit": ["./packages/pdf-toolkit/src/index.ts"],
-      "@winlinaung/pdf-toolkit/core": ["./packages/pdf-toolkit/src/core/index.ts"],
-      "@winlinaung/pdf-toolkit/engines": ["./packages/pdf-toolkit/src/engines/index.ts"],
-      "@winlinaung/pdf-toolkit/render": ["./packages/pdf-toolkit/src/render/index.ts"],
-      "@winlinaung/pdf-toolkit/speech": ["./packages/pdf-toolkit/src/speech/index.ts"],
-      "@winlinaung/pdf-toolkit/crypto": ["./packages/pdf-toolkit/src/crypto/index.ts"]
+      "@/*": [
+        "./src/*"
+      ],
+      "@winlinaung/ink-engine": [
+        "./packages/ink-engine/src/index.ts"
+      ],
+      "@winlinaung/ink-engine/core": [
+        "./packages/ink-engine/src/core/index.ts"
+      ],
+      "@winlinaung/ink-engine/web": [
+        "./packages/ink-engine/src/web/index.ts"
+      ],
+      "@winlinaung/ink-engine/react": [
+        "./packages/ink-engine/src/react/index.ts"
+      ],
+      "@winlinaung/ink-engine/pdf": [
+        "./packages/ink-engine/src/pdf/index.ts"
+      ],
+      "@winlinaung/pdf-toolkit": [
+        "./packages/pdf-toolkit/src/index.ts"
+      ],
+      "@winlinaung/pdf-toolkit/core": [
+        "./packages/pdf-toolkit/src/core/index.ts"
+      ],
+      "@winlinaung/pdf-toolkit/engines": [
+        "./packages/pdf-toolkit/src/engines/index.ts"
+      ],
+      "@winlinaung/pdf-toolkit/render": [
+        "./packages/pdf-toolkit/src/render/index.ts"
+      ],
+      "@winlinaung/pdf-toolkit/speech": [
+        "./packages/pdf-toolkit/src/speech/index.ts"
+      ],
+      "@winlinaung/pdf-toolkit/crypto": [
+        "./packages/pdf-toolkit/src/crypto/index.ts"
+      ]
     }
   },
-  "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
-  "exclude": ["node_modules"]
+  "include": [
+    "next-env.d.ts",
+    "**/*.ts",
+    "**/*.tsx",
+    ".next/types/**/*.ts",
+    ".next/dev/types/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules"
+  ]
 }

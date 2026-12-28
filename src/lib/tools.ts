@@ -1001,6 +1001,70 @@ export const TOOLS: ToolConfig[] = [
     ],
     related: ['watermark-pdf', 'edit-pdf', 'merge-pdf'],
   },
+  {
+    slug: 'summarize-pdf',
+    name: 'Summarize PDF',
+    h1: 'Summarize any PDF with on-device AI',
+    tagline: 'A concise AI summary of your document, generated entirely in your browser.',
+    metaDescription:
+      'Summarize PDF files online for free with on-device AI. Short, medium, or detailed summaries in 100+ languages — your document never leaves your browser.',
+    seoTitle: 'Summarize PDF Online Free — Private On-Device AI Summary',
+    keywords: [
+      'summarize pdf',
+      'pdf summarizer',
+      'ai pdf summary',
+      'summarize pdf online',
+      'pdf summary generator',
+      'ai document summary',
+    ],
+    intro: {
+      heading: 'A PDF summarizer that never uploads your document',
+      paragraphs: [
+        'Need the key points of a long report, contract, or paper? This PDF summarizer reads your document and writes a concise summary with an AI model that runs entirely inside your browser — nothing is uploaded to any server, so confidential documents stay confidential.',
+        'The model is multilingual: English, Spanish, German, Russian, Hindi, Chinese, Japanese, Burmese, and dozens more. Pick a short, medium, or detailed summary, choose prose or bullet points, and download the result as a text file — or copy it straight into your notes.',
+      ],
+    },
+    icon: 'sparkles',
+    category: 'convert',
+    accept: 'application/pdf,.txt',
+    extensions: ['.pdf', '.txt'],
+    minFiles: 1,
+    maxFiles: 1,
+    maxFileMb: 100,
+    reorderable: false,
+    faqs: [
+      {
+        q: 'Is my document uploaded anywhere?',
+        a: 'No. The AI model is served by this site itself and runs inside your browser — your PDF and the summary never leave your device, even on the first run.',
+      },
+      {
+        q: 'Which languages does the summary support?',
+        a: 'The AI model is multilingual and summarizes in the language of your document — English, Spanish, German, French, Russian, Hindi, Chinese, Japanese, Korean, Burmese, and many more.',
+      },
+      {
+        q: 'Why does the first summary take longer?',
+        a: 'The first run downloads the AI model once (about 570 MB) from this site and caches it in your browser with WebGPU. Every summary after that starts immediately — and even works offline.',
+      },
+      {
+        q: 'Which browsers can run it?',
+        a: 'Any browser with WebGPU: recent versions of Chrome, Edge, Opera, and Safari. Firefox support depends on your platform. Without WebGPU the tool explains what is missing instead of failing silently.',
+      },
+      {
+        q: 'Does it work with scanned PDFs?',
+        a: 'Not directly — scans are just images without text. Run your file through the free OCR PDF tool first, then summarize the searchable copy.',
+      },
+      {
+        q: 'How long can my document be?',
+        a: 'About 150,000 characters per summary. For longer documents, split the PDF into parts with the Split PDF tool and summarize each one, then combine the summaries.',
+      },
+    ],
+    howTo: [
+      'Select the text-based PDF or .txt file you want to summarize.',
+      'Pick a length (short, medium, detailed) and a format (paragraph or bullets).',
+      'Click Summarize, then read, copy, or download the summary as a text file.',
+    ],
+    related: ['ocr-pdf', 'pdf-to-speech', 'pdf-to-word'],
+  },
 ];
 
 export function getTool(slug: string): ToolConfig | undefined {

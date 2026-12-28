@@ -17,6 +17,7 @@ import {
   Stamp,
   Mic,
   Volume2,
+  Sparkles,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -39,6 +40,7 @@ export const ICONS: Record<string, LucideIcon> = {
   hash: Hash,
   'volume-2': Volume2,
   mic: Mic,
+  sparkles: Sparkles,
 };
 
 export function ToolIcon({

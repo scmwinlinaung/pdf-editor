@@ -29,6 +29,10 @@ await writeFile(
   })(),
 );
 await writeFile('/tmp/test-tts.pdf', await makePdf(1, 'Hello there.'));
+await writeFile(
+  '/tmp/test-sum.pdf',
+  await makePdf(3, 'Sales grew twelve percent this year and the team expanded into two new markets.'),
+);
 
 // 0.2 s sine-wave wav — trips the "too short to transcribe" guard deterministically
 function makeWav(seconds, freq = 440) {
@@ -1395,35 +1399,90 @@ if (!process.env.SKIP_TTS_E2E) {
   await page.close();
 }
 
-// --- Test 22b2-summary-model: notes — AI summary end-to-end (SUMMARIZER_E2E=1; ~287 MB model) ---
+// --- Test 22b2-summary-model: notes — AI summary end-to-end (SUMMARIZER_E2E=1)
+// Qwen3 is WebGPU-only, so this runs in a separate full-Chromium instance
+// (the headless shell has no WebGPU). The note must exceed
+// SUMMARY_AI_MIN_CHARS (1000) to route to the model instead of extractive.
 if (process.env.SUMMARIZER_E2E) {
-  const page = await newPage();
-  await page.goto(`${BASE}/notes/`, { waitUntil: 'networkidle' });
-  await page.getByRole('button', { name: 'New note' }).first().click();
-  await page.locator('canvas').first().waitFor({ timeout: 15000 });
-  await page.waitForTimeout(600);
-  const box = await canvasBox(page);
+  const longText = Array.from(
+    { length: 30 },
+    (_, i) => `Point ${i + 1}: the quarterly review covered budget growth and the marketing spend rose twelve percent.`,
+  ).join(' ');
+  const aiBrowser = await chromium.launch({
+    channel: 'chromium',
+    args: ['--enable-unsafe-webgpu', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-capture'],
+  });
+  const aiContext = await aiBrowser.newContext({ acceptDownloads: true });
+  await aiContext.addInitScript(() => {
+    localStorage.setItem(
+      'pdfeditor-consent',
+      JSON.stringify({ personalizedAds: true, analytics: true, ts: Date.now(), version: 2 }),
+    );
+  });
+  const aiPage = await aiContext.newPage();
+  await aiPage.goto(`${BASE}/notes/`, { waitUntil: 'networkidle' });
+  await aiPage.getByRole('button', { name: 'New note' }).first().click();
+  await aiPage.locator('canvas').first().waitFor({ timeout: 15000 });
+  await aiPage.waitForTimeout(600);
+  const box = await canvasBox(aiPage);
 
-  // type deterministic source text
-  await page.getByRole('button', { name: 'Text', exact: true }).click();
-  await page.mouse.click(box.x + box.width * 0.15, box.y + 150);
-  const textarea = page.locator('textarea');
+  // type deterministic source text (long enough for the AI path)
+  await aiPage.getByRole('button', { name: 'Text', exact: true }).click();
+  await aiPage.mouse.click(box.x + box.width * 0.15, box.y + 150);
+  const textarea = aiPage.locator('textarea');
   await textarea.waitFor({ timeout: 5000 });
-  await textarea.fill('The quarterly review covered budget growth. Marketing spend rose twelve percent. The office move is delayed until Q3.');
-  await page.getByLabel('Note name').click(); // blur commits
-  await page.waitForTimeout(400);
+  await textarea.fill(longText);
+  await aiPage.getByLabel('Note name').click(); // blur commits
+  await aiPage.waitForTimeout(400);
 
-  await page.getByRole('button', { name: 'Summarize note' }).click();
-  await page.getByRole('button', { name: 'Summarize', exact: true }).click();
-  // result actions only render once a summary exists; first run downloads the model + wasm inference
-  await page.getByRole('button', { name: 'Copy summary' }).waitFor({ timeout: 600000 });
+  await aiPage.getByRole('button', { name: 'Summarize note' }).click();
+  await aiPage.getByRole('button', { name: 'Summarize', exact: true }).click();
+  // result actions only render once a summary exists; first run downloads
+  // the ~570 MB model from this origin, then WebGPU inference
+  await aiPage.getByRole('button', { name: 'Copy summary' }).waitFor({ timeout: 600000 });
   check('notes summary: model produces a summary', true);
 
-  await page.getByRole('button', { name: 'Add summary as new page' }).click();
-  await page.waitForTimeout(1500);
-  const texts = await page.evaluate(() => window.__notesDebug.texts());
+  await aiPage.getByRole('button', { name: 'Add summary as new page' }).click();
+  await aiPage.waitForTimeout(1500);
+  const texts = await aiPage.evaluate(() => window.__notesDebug.texts());
   check('notes summary: insert lands on the new page', texts.length === 1 && texts[0].length > 10, JSON.stringify(texts).slice(0, 80));
-  await page.close();
+  await aiBrowser.close();
+}
+
+// --- Test 22b3-summarize-pdf: the Summarize PDF tool end-to-end
+// (AI_SUMMARIZE_E2E=1) — same WebGPU-capable browser requirement as above.
+if (process.env.AI_SUMMARIZE_E2E) {
+  const aiBrowser = await chromium.launch({
+    channel: 'chromium',
+    args: ['--enable-unsafe-webgpu', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-capture'],
+  });
+  const aiContext = await aiBrowser.newContext({ acceptDownloads: true });
+  await aiContext.addInitScript(() => {
+    localStorage.setItem(
+      'pdfeditor-consent',
+      JSON.stringify({ personalizedAds: true, analytics: true, ts: Date.now(), version: 2 }),
+    );
+  });
+  const aiPage = await aiContext.newPage();
+  // first run downloads the model from THIS origin only — a huggingface.co
+  // request would mean the self-hosting discipline broke
+  const aiRequests = [];
+  aiPage.on('request', (r) => aiRequests.push(r.url()));
+  await aiPage.goto(`${BASE}/summarize-pdf/`, { waitUntil: 'networkidle' });
+  await aiPage.locator('input[type=file]').setInputFiles('/tmp/test-sum.pdf');
+  await aiPage.getByRole('button', { name: 'Summarize', exact: true }).click();
+  await aiPage.getByTestId('text-preview').waitFor({ timeout: 600000 });
+  const summary = await aiPage.getByTestId('text-preview').innerText();
+  check('summarize-pdf: model produces a summary preview', summary.trim().length > 10, JSON.stringify(summary).slice(0, 80));
+  check(
+    'summarize-pdf: model fetched from this origin only',
+    aiRequests.some((u) => u.includes('/ai/models/')) && aiRequests.every((u) => !u.includes('huggingface.co')),
+    `${aiRequests.filter((u) => u.includes('/ai/')).length} /ai/ requests`,
+  );
+  // the .txt output offers the standard download
+  await aiPage.getByRole('button', { name: 'Download', exact: true }).waitFor({ timeout: 10000 });
+  check('summarize-pdf: summary.txt download offered', true);
+  await aiBrowser.close();
 }
 
 // --- Test 22b2b-handwriting: notes — TrOCR escalation end-to-end (HANDWRITING_E2E=1; ~64 MB model) ---
@@ -2141,18 +2200,41 @@ if (process.env.HANDWRITING_E2E) {
 }
 
 {
-  // i18n: chrome switcher swaps <html lang> + homepage copy; runs last and
-  // restores 'en' so its localStorage write can't affect anything after it.
+  // summarize-pdf, ungated: page renders; and the WebGPU gate fails GRACEFULLY
+  // in the headless shell (no navigator.gpu there) — clear error, no download.
+  const page = await newPage();
+  await page.goto(`${BASE}/summarize-pdf/`, { waitUntil: 'networkidle' });
+  await page.getByRole('heading', { name: 'Summarize any PDF with on-device AI' }).waitFor({ timeout: 10000 });
+  check('summarize-pdf: page renders h1 + shell', true);
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-sum.pdf');
+  await page.getByRole('button', { name: 'Summarize', exact: true }).click();
+  await page.getByText(/does not support WebGPU/).waitFor({ timeout: 20000 });
+  check('summarize-pdf: WebGPU-missing browsers get a clear error, not a download', true);
+  await page.close();
+}
+
+{
+  // i18n: the switcher dropdown swaps <html lang> + homepage copy; runs last
+  // and restores 'en' so its localStorage write can't affect anything after.
   const page = await newPage();
   await page.goto(`${BASE}/`, { waitUntil: 'networkidle' });
-  await page.getByRole('button', { name: 'မြန်မာ' }).click();
-  await page.waitForFunction(() => document.documentElement.lang === 'my');
-  await page.getByText('PDF ကိရိယာ အားလုံး').waitFor({ timeout: 10000 });
-  check('i18n: မြန်မာ toggle sets lang + Burmese homepage copy', true);
-  await page.getByRole('button', { name: 'EN', exact: true }).click();
-  await page.waitForFunction(() => document.documentElement.lang === 'en');
-  await page.getByText('All PDF tools').waitFor({ timeout: 10000 });
-  check('i18n: EN toggle restores English copy', true);
+  const toggle = page.getByTestId('language-toggle').locator('summary');
+  const menu = page.getByTestId('language-menu');
+  async function switchTo(locale, label, heading) {
+    await toggle.click();
+    await menu.getByRole('button', { name: new RegExp(`^${label}`) }).click();
+    await page.waitForFunction((l) => document.documentElement.lang === l, locale);
+    await page.getByText(heading).waitFor({ timeout: 10000 });
+    check(`i18n: ${locale} toggle sets lang + translated homepage copy`, true);
+  }
+  await switchTo('my', 'မြန်မာ', 'PDF ကိရိယာ အားလုံး');
+  await switchTo('es', 'ES', 'Todas las herramientas PDF');
+  await switchTo('de', 'DE', 'Alle PDF-Tools');
+  await switchTo('ru', 'RU', 'Все PDF-инструменты');
+  await switchTo('hi', 'हिन्दी', 'सभी PDF टूल');
+  await switchTo('zh', '中文', '所有 PDF 工具');
+  await switchTo('ja', '日本語', 'すべての PDF ツール');
+  await switchTo('en', 'EN', 'All PDF tools');
   await page.evaluate(() => localStorage.removeItem('pdfeditor-locale'));
   await page.close();
 }

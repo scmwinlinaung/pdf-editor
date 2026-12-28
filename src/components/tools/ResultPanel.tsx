@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Download, FileArchive, RotateCcw, ShieldCheck } from 'lucide-react';
+import { Check, CheckCircle2, Copy, Download, FileArchive, RotateCcw, ShieldCheck } from 'lucide-react';
 import type { OutputFile } from '@/lib/tools/types';
 import { saveBlob, zipAndSave } from '@/lib/download';
 import { formatBytes } from '@/lib/files';
@@ -36,6 +36,49 @@ function PdfPreview({ blob, name }: { blob: Blob; name: string }) {
   return (
     <div className="mt-3" data-testid="pdf-preview">
       <PagePreview file={file} label="Document preview" />
+    </div>
+  );
+}
+
+/** Inline text preview with copy — for text outputs like AI summaries.
+ * The font stack chains every site script (Latin, Burmese, CJK,
+ * Devanagari) so a summary in the document's language renders correctly. */
+function TextPreview({ blob }: { blob: Blob }) {
+  const { t } = useLocale();
+  const [text, setText] = useState('');
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void blob.text().then((value) => {
+      if (alive) setText(value);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [blob]);
+  if (!text) return null;
+  async function copy() {
+    await navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  }
+  return (
+    <div className="mt-3" data-testid="text-preview">
+      <div className="flex justify-end">
+        <Button size="md" variant="secondary" onClick={() => void copy()}>
+          {copied ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
+          {copied ? t.common.done : t.common.copy}
+        </Button>
+      </div>
+      <pre
+        className="mt-1 max-h-72 overflow-auto whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-sm leading-relaxed text-slate-700"
+        style={{
+          fontFamily:
+            'var(--font-inter), var(--font-noto-myanmar), var(--font-noto-sc), var(--font-noto-jp), var(--font-noto-devanagari), sans-serif',
+        }}
+      >
+        {text}
+      </pre>
     </div>
   );
 }
@@ -101,6 +144,7 @@ export function ResultPanel({
               </Button>
             </div>
             {o.blob.type.startsWith('audio/') && <AudioPreview blob={o.blob} />}
+            {o.blob.type.startsWith('text/') && <TextPreview blob={o.blob} />}
             {i === pdfIdx && <PdfPreview blob={o.blob} name={o.name} />}
           </li>
         ))}

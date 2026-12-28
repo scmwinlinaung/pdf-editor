@@ -2,7 +2,7 @@
 
 // useNoteSummarizer — on-device AI summary of the whole notebook: OCR any
 // rev-stale pages first (same loop/cache discipline as useOcrSearch), collect
-// typed + recognized text, then run the self-hosted distilbart pipeline.
+// typed + recognized text, then run the self-hosted Qwen3 pipeline.
 // Pages whose tesseract read is weak/marginal (cursive English) escalate to
 // the self-hosted TrOCR handwriting model during the OCR pass — the download
 // progress reuses the 'model' status UI. The transformers module is imported
@@ -18,7 +18,7 @@ import {
   validHandwriting,
 } from '@/lib/notes/ocrQueue';
 import { renderPageToRasterCanvas, putPage } from '@winlinaung/ink-engine/web';
-import { SUMMARY_AI_MIN_CHARS, collectNoteText, extractiveSummary, latinShare } from '@/lib/notes/summarizeText';
+import { SUMMARY_AI_MIN_CHARS, collectNoteText, extractiveSummary } from '@/lib/notes/summarizeText';
 import type { ModelLoadProgress } from '@/lib/notes/summarizeModel';
 
 export type SummaryStatus = 'idle' | 'ocr' | 'model' | 'summarizing' | 'done' | 'error';
@@ -122,13 +122,11 @@ export function useNoteSummarizer(pages: NotePage[]): UseNoteSummarizer {
         return;
       }
 
-      // 3. Extractive routing: mostly non-Latin notes (the English-trained
-      //    model can't read them) and short notes (below the model's quality
-      //    floor it outputs paraphrase noise — measured, see
-      //    SUMMARY_AI_MIN_CHARS) get instant key lines instead, no download.
-      //    Language check uses the UNLABELED text: 'Page N:' labels are
-      //    Latin and must never tip a Burmese note across the threshold.
-      if (latinShare(collected.unlabeled) < 0.3 || collected.unlabeled.length < SUMMARY_AI_MIN_CHARS) {
+      // 3. Extractive routing: short notes (below the model's quality floor)
+      //    get instant key lines instead — no model download, works offline.
+      //    (Since the Qwen3 multilingual model replaced distilbart, language
+      //    is no longer a routing factor — Burmese notes take the AI path.)
+      if (collected.unlabeled.length < SUMMARY_AI_MIN_CHARS) {
         setStatus('summarizing');
         const text = extractiveSummary(collected.joined);
         if (!alive()) return;
