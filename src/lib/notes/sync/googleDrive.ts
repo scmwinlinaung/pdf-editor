@@ -24,11 +24,12 @@ const REVOKE_URL = 'https://oauth2.googleapis.com/revoke';
 // static member access only — computed lookups silently defeat Next env
 // inlining (see AdSlot.tsx for the documented incident)
 const CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
-// Google's token endpoint requires a client_secret on "Web application"
-// clients even with PKCE (only native client types may omit it, and those
-// can't use an https redirect). The site is 100% client-side, so the secret
-// ships in the bundle by design: it authenticates the APP — user data is
-// guarded by consent + the drive.file scope + the redirect-URI allowlist.
+// The OAuth client is a "Single-page application" type — PKCE-only, no
+// client secret. A build may still inject NEXT_PUBLIC_GOOGLE_CLIENT_SECRET
+// for a legacy "Web application" client; when present it is attached to
+// token-endpoint requests, otherwise the flow works without it. Either way
+// the secret (if any) only authenticates the APP — user data is guarded by
+// consent + the drive.file scope + the redirect-URI allowlist.
 const CLIENT_SECRET = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_SECRET;
 
 export function hasDriveClientId(): boolean {
@@ -113,7 +114,7 @@ let refreshing: Promise<boolean> | null = null;
 function refreshAccessToken(): Promise<boolean> {
   refreshing ??= (async () => {
     const refresh = storedRefresh();
-    if (!hasDriveClientId() || !hasDriveClientSecret() || !refresh) return false;
+    if (!hasDriveClientId() || !refresh) return false;
     try {
       const tokens = await tokenRequest(
         withSecret(new URLSearchParams({ client_id: CLIENT_ID as string, refresh_token: refresh, grant_type: 'refresh_token' })),
@@ -156,7 +157,6 @@ export function isStandaloneDisplay(): boolean {
  * the whole window; the return lands in driveCompleteRedirectAuth(). */
 export async function driveConnect(): Promise<void> {
   if (!hasDriveClientId()) throw new Error('Google Drive backup is not configured.');
-  if (!hasDriveClientSecret()) throw new Error('Drive setup incomplete — the Google OAuth client secret is missing.');
   if (typeof window === 'undefined' || typeof btoa === 'undefined') throw new Error('Google Drive backup needs a browser.');
   const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
   const challenge = base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
