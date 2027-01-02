@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { Logo } from './Logo';
 import { ToolsMenu } from './ToolsMenu';
 import { LanguageToggle } from './LanguageToggle';
-import { NotebookPen, ShieldCheck } from 'lucide-react';
+import { BookOpen, NotebookPen, ShieldCheck } from 'lucide-react';
 import { useLocale } from '@/i18n/LocaleProvider';
 
 export function Header() {
@@ -22,6 +22,13 @@ export function Header() {
           >
             <NotebookPen className="h-4 w-4" aria-hidden="true" />
             {t.common.notes}
+          </Link>
+          <Link
+            href="/guides/"
+            className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+          >
+            <BookOpen className="h-4 w-4" aria-hidden="true" />
+            {t.common.guides}
           </Link>
           <Link
             href="/about/"

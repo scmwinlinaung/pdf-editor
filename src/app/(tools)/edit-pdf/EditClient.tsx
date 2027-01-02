@@ -8,7 +8,8 @@ import { pdfToXlsx } from '@/lib/tools/pdfToXlsx';
 import { ToolWorkflow } from '@/components/tools/ToolWorkflow';
 import { PdfEditor } from '@/components/editor/PdfEditor';
 import { Button } from '@/components/ui';
-import { saveBlob } from '@/lib/download';
+import { printBlob, saveBlob } from '@/lib/download';
+import { trackExportFormat } from '@/lib/analytics/track';
 import { clearSession, loadSession, saveSession } from '@/lib/sessionStore';
 
 const tool = getTool('edit-pdf')!;
@@ -37,6 +38,7 @@ export function EditClient() {
         report: () => {},
         signal: new AbortController().signal,
       });
+      trackExportFormat({ format: kind, mode: 'edit' });
       if (kind === 'pdf') {
         saveBlob(flat[0].blob, flat[0].name);
         return;
@@ -62,6 +64,30 @@ export function EditClient() {
         err instanceof Error
           ? `Export failed: ${err.message}`
           : 'Export failed — try again, or use Done to download the PDF first.',
+      );
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  /** Flatten the current edits onto the staged PDF and open the browser print dialog. */
+  async function handlePrint() {
+    if (!stagedFile || exporting) return;
+    setExporting(true);
+    try {
+      const flat = await annotatePdf({
+        files: [stagedFile],
+        options: { items, outputSuffix: 'edited' },
+        report: () => {},
+        signal: new AbortController().signal,
+      });
+      trackExportFormat({ format: 'print', mode: 'edit' });
+      await printBlob(flat[0].blob);
+    } catch (err) {
+      window.alert(
+        err instanceof Error
+          ? `Print failed: ${err.message}`
+          : 'Print failed — try again, or use Done to download the PDF first.',
       );
     } finally {
       setExporting(false);
@@ -169,6 +195,7 @@ export function EditClient() {
                   doneDisabled={items.length === 0}
                   doneLabel="Done"
                   onExport={handleExport}
+                  onPrint={handlePrint}
                   exportBusy={exporting}
                 />
               </div>

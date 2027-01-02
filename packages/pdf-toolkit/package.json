@@ -1,7 +1,7 @@
 {
   "name": "@winlinaung/pdf-toolkit",
-  "version": "0.1.13",
-  "description": "17 client-side PDF tool engines (merge, split, organize, watermark, page numbers, protect/unlock, compress, OCR, Office/TTS/ASR convert), a post-quantum encryption envelope (.pqc, ML-KEM/X-Wing keys), and the shared pdf-lib/pdf.js plumbing behind pdfeditor.asia. Core is DOM-free and Node-safe.",
+  "version": "0.1.14",
+  "description": "20 client-side PDF tool engines (merge, split, organize, watermark, page numbers, protect/unlock, compress, OCR, AcroForm fill, Office/TTS/ASR/AI convert), a post-quantum encryption envelope (.pqc, ML-KEM/X-Wing keys), and the shared pdf-lib/pdf.js plumbing behind pdfeditor.asia. Core is DOM-free and Node-safe.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -17,6 +17,10 @@
       "import": "./dist/core.js"
     },
     "./engines": {
+      "types": "./dist/engines.d.ts",
+      "import": "./dist/engines.js"
+    },
+    "./forms": {
       "types": "./dist/engines.d.ts",
       "import": "./dist/engines.js"
     },
@@ -113,7 +117,9 @@
     "encryption",
     "pqc",
     "client-side",
-    "browser"
+    "browser",
+    "forms",
+    "acroforms"
   ],
   "repository": {
     "type": "git",

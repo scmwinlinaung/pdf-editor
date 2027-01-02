@@ -32,7 +32,6 @@ export function AdSenseScript() {
           async
           crossOrigin="anonymous"
           src={`https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${client}`}
-          data-overlay-bottom="true"
         />
       )}
     </>

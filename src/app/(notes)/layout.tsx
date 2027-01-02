@@ -5,5 +5,5 @@
 import type { ReactNode } from 'react';
 
 export default function NotesLayout({ children }: { children: ReactNode }) {
-  return <div className="min-h-[calc(100vh-4rem)] bg-white">{children}</div>;
+  return <main id="main-content" className="min-h-[calc(100vh-4rem)] bg-white">{children}</main>;
 }

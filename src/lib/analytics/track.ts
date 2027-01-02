@@ -35,3 +35,49 @@ export function trackToolRun(fields: ToolRunFields) {
     error_suggest: fields.errorSlug ?? '',
   });
 }
+
+export interface ExportFormatFields {
+  format: 'pdf' | 'word' | 'excel' | 'print';
+  mode: 'sign' | 'edit';
+  pages?: number;
+}
+
+export function trackExportFormat(fields: ExportFormatFields) {
+  pushEvent('editor_export', {
+    export_format: fields.format,
+    editor_mode: fields.mode,
+    page_count: fields.pages ?? 0,
+  });
+}
+
+export interface SummarizeRunFields {
+  mode: 'ai' | 'extractive';
+  length: string;
+  format: string;
+  lang: string;
+  pages: number;
+}
+
+export function trackSummarizeRun(fields: SummarizeRunFields) {
+  pushEvent('summarize_run', {
+    summary_mode: fields.mode,
+    summary_length: fields.length,
+    summary_format: fields.format,
+    detected_lang: fields.lang,
+    page_count: fields.pages,
+  });
+}
+
+export interface FormFillFields {
+  filledCount: number;
+  totalFields: number;
+  flattened: boolean;
+}
+
+export function trackFormFill(fields: FormFillFields) {
+  pushEvent('form_fill', {
+    filled_count: fields.filledCount,
+    total_fields: fields.totalFields,
+    flattened: fields.flattened,
+  });
+}

@@ -6,6 +6,8 @@ import { DICTIONARIES, LOCALE_KEY, fmt, readStoredLocale, type Dictionary, type 
 interface LocaleContextValue {
   locale: Locale;
   setLocale: (locale: Locale) => void;
+  /** Sync UI chrome to the active static route locale without overwriting stored preference. */
+  syncRouteLocale: (locale: Locale) => void;
   /** The active (English-fallback-merged) dictionary. */
   t: Dictionary;
   /** `{name}` interpolation for dictionary strings. */
@@ -15,6 +17,7 @@ interface LocaleContextValue {
 const LocaleContext = createContext<LocaleContextValue>({
   locale: 'en',
   setLocale: () => {},
+  syncRouteLocale: () => {},
   t: DICTIONARIES.en,
   fmt,
 });
@@ -39,9 +42,14 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const syncRouteLocale = useCallback((next: Locale) => {
+    setLocaleState(next);
+    document.documentElement.lang = next;
+  }, []);
+
   const value = useMemo<LocaleContextValue>(
-    () => ({ locale, setLocale, t: DICTIONARIES[locale], fmt }),
-    [locale, setLocale],
+    () => ({ locale, setLocale, syncRouteLocale, t: DICTIONARIES[locale], fmt }),
+    [locale, setLocale, syncRouteLocale],
   );
 
   return <LocaleContext.Provider value={value}>{children}</LocaleContext.Provider>;

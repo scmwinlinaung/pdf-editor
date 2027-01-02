@@ -2,6 +2,8 @@ import { execSync } from 'node:child_process';
 import type { MetadataRoute } from 'next';
 import { SITE } from '@/lib/site';
 import { TOOLS } from '@/lib/tools';
+import { GUIDES } from '@/lib/guides';
+import { NON_EN_LOCALES, toolHreflangPaths, toolLocalePath } from '@/i18n/tools';
 
 export const dynamic = 'force-static';
 
@@ -18,13 +20,34 @@ function siteLastmod(): string {
   }
 }
 
+function toolAlternates(slug: string): { languages: Record<string, string> } {
+  const paths = toolHreflangPaths(slug);
+  const languages: Record<string, string> = {};
+  for (const [key, path] of Object.entries(paths)) {
+    languages[key] = `${SITE.url}${path}`;
+  }
+  return { languages };
+}
+
 export default function sitemap(): MetadataRoute.Sitemap {
   const now = siteLastmod();
-  const staticPages = ['', 'about', 'contact', 'privacy', 'terms'].map((p) => ({
+  const staticPages = ['', 'about', 'changelog', 'contact', 'privacy', 'terms'].map((p) => ({
     url: `${SITE.url}/${p && p + '/'}`,
     lastModified: now,
     changeFrequency: 'monthly' as const,
-    priority: p === '' ? 1 : 0.3,
+    priority: p === '' ? 1 : 0.4,
+  }));
+  const guidesIndex = {
+    url: `${SITE.url}/guides/`,
+    lastModified: now,
+    changeFrequency: 'weekly' as const,
+    priority: 0.85,
+  };
+  const guidePages = GUIDES.map((g) => ({
+    url: `${SITE.url}/guides/${g.slug}/`,
+    lastModified: g.updatedAt,
+    changeFrequency: 'monthly' as const,
+    priority: 0.8,
   }));
   // Notes is a standalone feature (not in the tools registry)
   const notesPage = {
@@ -38,6 +61,16 @@ export default function sitemap(): MetadataRoute.Sitemap {
     lastModified: now,
     changeFrequency: 'monthly' as const,
     priority: 0.9,
+    alternates: toolAlternates(t.slug),
   }));
-  return [...staticPages, notesPage, ...toolPages];
+  const localizedToolPages = NON_EN_LOCALES.flatMap((locale) =>
+    TOOLS.map((t) => ({
+      url: `${SITE.url}${toolLocalePath(t.slug, locale)}`,
+      lastModified: now,
+      changeFrequency: 'monthly' as const,
+      priority: 0.8,
+      alternates: toolAlternates(t.slug),
+    })),
+  );
+  return [...staticPages, guidesIndex, ...guidePages, notesPage, ...toolPages, ...localizedToolPages];
 }

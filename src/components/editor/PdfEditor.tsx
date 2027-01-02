@@ -10,11 +10,11 @@ import type { ImageSpan } from '@/lib/tools/imageSpans';
 import { cropImage, flipImage, loadImage, rotateImage, sampleCoverColor } from '@/lib/tools/imageTransforms';
 import {
   canUseOriginalFont,
-  cssFontStack,
   getStampFontFor,
   hasTextStyleChange,
   isWinAnsi,
 } from '@/lib/pdf/fonts';
+import { ensurePreviewWebfont, resolvePreviewFont } from './previewFonts';
 import { SignaturePad } from './SignaturePad';
 import { StampPad } from './StampPad';
 import { inkBBox, inkSegmentPoints } from './inkGeometry';
@@ -49,6 +49,8 @@ interface PdfEditorProps {
   doneLabel?: string;
   /** direct export from the toolbar (see EditorToolbarProps.onExport) */
   onExport?: (kind: 'pdf' | 'word' | 'excel') => void;
+  /** direct print from the toolbar (see EditorToolbarProps.onPrint) */
+  onPrint?: () => void;
   exportBusy?: boolean;
 }
 
@@ -73,7 +75,7 @@ interface CropEdges {
  * rendered canvas with draggable/resizable items, click-to-edit existing
  * text (pdf.js text layer), white-out boxes, undo/redo, inline text editing.
  */
-export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = false, doneLabel = 'Done', onExport, exportBusy }: PdfEditorProps) {
+export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = false, doneLabel = 'Done', onExport, onPrint, exportBusy }: PdfEditorProps) {
   // phones render the item-options panel IN the toolbar flow (a floating
   // bottom card covered items just placed, e.g. signatures); desktop keeps
   // the bottom-right inspector. One instance at a time — duplicate panels
@@ -1120,6 +1122,35 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
 
   const selected = items.find((it) => it.id === selectedId) ?? null;
 
+  // Lazily load an OFL webfont stylesheet when editing an existing span whose
+  // embedded font isn't installed locally, so inline preview matches export.
+  const editingItem = editingId ? items.find((it) => it.id === editingId) ?? null : null;
+  const previewFontTarget =
+    editingItem?.type === 'text'
+      ? editingItem
+      : selected?.type === 'text'
+        ? selected
+        : null;
+  const previewFontSpec = previewFontTarget
+    ? resolvePreviewFont({
+        text: previewFontTarget.text,
+        fontFamily: previewFontTarget.fontFamily,
+        origFontName: previewFontTarget.origFontName,
+        useOriginal: canUseOriginalFont(previewFontTarget),
+        bold: previewFontTarget.bold,
+        italic: previewFontTarget.italic,
+        black: previewFontTarget.black,
+      })
+    : null;
+  useEffect(() => {
+    if (previewFontSpec?.webfontFamily) {
+      ensurePreviewWebfont(previewFontSpec.webfontFamily, {
+        bold: previewFontSpec.fontWeight >= 700,
+        italic: previewFontSpec.fontStyle === 'italic',
+      });
+    }
+  }, [previewFontSpec?.webfontFamily, previewFontSpec?.fontWeight, previewFontSpec?.fontStyle]);
+
   /** Voice-command dispatch — returns a feedback message, or null when the
    * action couldn't run (unknown context, out-of-range page, nothing selected).
    * Also receives the raw transcript for unknown speech: while a text field is
@@ -1405,6 +1436,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
         onToolbarPointerDown={handlePanelPointerDown}
         voice={voiceApi}
         onExport={onExport}
+        onPrint={onPrint}
         exportBusy={exportBusy}
       />
       {/* phones: item options render inside the toolbar flow (the bottom
@@ -1657,12 +1689,22 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                           // match the font the burn uses: keep the original /BaseFont
                           // while family/weight/italic match the span, otherwise
                           // switch preview to the newly chosen family/variant
-                          fontFamily: cssFontStack(
-                            item.fontFamily,
-                            canUseOriginalFont(item) ? item.origFontName : undefined,
-                          ),
-                          fontWeight: item.black ? 900 : item.bold ? 700 : undefined,
-                          fontStyle: item.italic ? 'italic' : undefined,
+                          ...(() => {
+                            const pf = resolvePreviewFont({
+                              text: item.text,
+                              fontFamily: item.fontFamily,
+                              origFontName: item.origFontName,
+                              useOriginal: canUseOriginalFont(item),
+                              bold: item.bold,
+                              italic: item.italic,
+                              black: item.black,
+                            });
+                            return {
+                              fontFamily: pf.fontFamily,
+                              fontWeight: pf.fontWeight,
+                              fontStyle: pf.fontStyle,
+                            };
+                          })(),
                           lineHeight: 1.25,
                           whiteSpace: 'pre-wrap',
                           width: item.wFrac !== undefined ? `${item.wFrac * 100}%` : undefined,
@@ -1953,12 +1995,22 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                     width: editing.wFrac !== undefined ? `${editing.wFrac * 100}%` : '40%',
                     fontSize: `${editing.fontSizeFrac * display.w}px`,
                     color: editing.color,
-                    fontFamily: cssFontStack(
-                      editing.fontFamily,
-                      canUseOriginalFont(editing) ? editing.origFontName : undefined,
-                    ),
-                    fontWeight: editing.black ? 900 : editing.bold ? 700 : undefined,
-                    fontStyle: editing.italic ? 'italic' : undefined,
+                    ...(() => {
+                      const pf = resolvePreviewFont({
+                        text: editing.text,
+                        fontFamily: editing.fontFamily,
+                        origFontName: editing.origFontName,
+                        useOriginal: canUseOriginalFont(editing),
+                        bold: editing.bold,
+                        italic: editing.italic,
+                        black: editing.black,
+                      });
+                      return {
+                        fontFamily: pf.fontFamily,
+                        fontWeight: pf.fontWeight,
+                        fontStyle: pf.fontStyle,
+                      };
+                    })(),
                     minHeight: `${editing.fontSizeFrac * display.w * 1.4}px`,
                   }}
                   aria-label="Inline text editor"

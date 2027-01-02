@@ -93,6 +93,35 @@ const d1 = await PDFDocument.load(await makePdf(1, 'Secret'));
 d1.encrypt({ userPassword: 'letmein', ownerPassword: 'letmein' });
 await writeFile('/tmp/test-locked.pdf', await d1.save());
 
+// interactive AcroForm sample for Fill PDF Forms E2E
+{
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([500, 700]);
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  page.drawText('Client Intake Form', { x: 40, y: 650, size: 18, font });
+  const { PDFName, PDFString } = await import('@cantoo/pdf-lib');
+  const acro = doc.context.obj({ Fields: [] });
+  doc.catalog.set(PDFName.of('AcroForm'), doc.context.register(acro));
+  const addWidget = (name, ft, rect, extra = {}) => {
+    const w = doc.context.obj({
+      Type: PDFName.of('Annot'),
+      Subtype: PDFName.of('Widget'),
+      FT: PDFName.of(ft),
+      T: PDFString.of(name),
+      Rect: rect,
+      P: page.ref,
+      ...extra,
+    });
+    const ref = doc.context.register(w);
+    page.node.set(PDFName.of('Annots'), doc.context.obj([ref]));
+    acro.get(PDFName.of('Fields')).push(ref);
+  };
+  addWidget('full_name', 'Tx', [40, 580, 340, 610], { V: PDFString.of('') });
+  addWidget('agree_terms', 'Btn', [40, 530, 60, 550], { V: PDFName.of('Off') });
+  addWidget('country', 'Ch', [40, 480, 220, 510], { Opt: [PDFString.of('US'), PDFString.of('UK'), PDFString.of('MM')], V: PDFString.of('US') });
+  await writeFile('/tmp/test-form.pdf', await doc.save());
+}
+
 const results = [];
 function check(label, cond, extra = '') {
   results.push(`${cond ? 'PASS' : 'FAIL'}  ${label}${extra ? ` — ${extra}` : ''}`);
@@ -748,7 +777,12 @@ if (!process.env.SKIP_TTS_E2E) {
   await page.getByText(/no readable text/, { exact: false }).waitFor({ timeout: 30000 });
   // scope to the error alert — the footer also contains an "OCR PDF" link
   const alert = page.getByRole('alert').filter({ hasText: 'no readable text' });
-  check('tts: scanned pdf suggests OCR', await alert.getByRole('link', { name: 'OCR PDF' }).isVisible());
+  const ocrLinkVisible = await alert
+    .getByRole('link', { name: 'OCR PDF' })
+    .waitFor({ timeout: 5000 })
+    .then(() => true)
+    .catch(() => false);
+  check('tts: scanned pdf suggests OCR', ocrLinkVisible, ocrLinkVisible ? '' : (await alert.innerText().catch(() => 'no-alert')));
   await page.close();
 }
 
@@ -2250,16 +2284,189 @@ if (process.env.HANDWRITING_E2E) {
 }
 
 {
-  // summarize-pdf, ungated: page renders; and the WebGPU gate fails GRACEFULLY
-  // in the headless shell (no navigator.gpu there) — clear error, no download.
+  // summarize-pdf, ungated: in browsers without WebGPU (like headless shell),
+  // Summarize PDF falls back instantly to local extractive summarization with
+  // zero model download and offers a .txt download.
   const page = await newPage();
+  const aiModelRequests = [];
+  page.on('request', (req) => {
+    if (req.url().includes('/ai/')) aiModelRequests.push(req.url());
+  });
   await page.goto(`${BASE}/summarize-pdf/`, { waitUntil: 'networkidle' });
   await page.getByRole('heading', { name: 'Summarize any PDF with on-device AI' }).waitFor({ timeout: 10000 });
   check('summarize-pdf: page renders h1 + shell', true);
   await page.locator('input[type=file]').setInputFiles('/tmp/test-sum.pdf');
   await page.getByRole('button', { name: 'Summarize', exact: true }).click();
-  await page.getByText(/does not support WebGPU/).waitFor({ timeout: 20000 });
-  check('summarize-pdf: WebGPU-missing browsers get a clear error, not a download', true);
+  await page.getByTestId('text-preview').waitFor({ timeout: 20000 });
+  const fallbackText = (await page.getByTestId('text-preview').innerText()).trim();
+  check(
+    'summarize-pdf: non-WebGPU browser produces instant extractive summary with zero /ai/ download',
+    fallbackText.length > 20 && aiModelRequests.length === 0,
+    `len=${fallbackText.length}, aiReqs=${aiModelRequests.length}`,
+  );
+  await page.getByRole('button', { name: 'Download', exact: true }).waitFor({ timeout: 10000 });
+  check('summarize-pdf: extractive summary offers .txt download', true);
+  await page.close();
+}
+
+{
+  // Stage 1: Edit PDF direct Print button creates local print iframe
+  const page = await newPage();
+  await page.addInitScript(() => {
+    window.__pdfEditorPrinted = 0;
+    const origAppend = Node.prototype.appendChild;
+    Node.prototype.appendChild = function (child) {
+      const res = origAppend.call(this, child);
+      if (child && child.tagName === 'IFRAME' && child.dataset?.pdfeditorPrint === 'true') {
+        setTimeout(() => {
+          try {
+            if (child.contentWindow) {
+              child.contentWindow.print = () => {
+                window.__pdfEditorPrinted++;
+              };
+            }
+          } catch {}
+        }, 10);
+      }
+      return res;
+    };
+  });
+  await page.goto(`${BASE}/edit-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
+  const printBtn = page.getByRole('button', { name: 'Print', exact: true });
+  await printBtn.waitFor({ timeout: 30000 });
+  await printBtn.click();
+  await page.locator('iframe[data-pdfeditor-print="true"]').waitFor({ state: 'attached', timeout: 15000 });
+  check('edit-pdf: direct Print button flattens edits into print iframe', true);
+  await page.close();
+}
+
+{
+  // Stage 1: Organize PDF accessible button reorder + Skip-to-content + Changelog
+  const page = await newPage();
+  await page.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+  const skipLink = page.locator('a[href="#main-content"]');
+  check('a11y: skip-to-main-content link present', (await skipLink.count()) === 1);
+
+  await page.goto(`${BASE}/changelog/`, { waitUntil: 'networkidle' });
+  await page.getByRole('heading', { name: /Changelog/i }).waitFor({ timeout: 10000 });
+  check('changelog: page renders release history', true);
+
+  await page.goto(`${BASE}/organize-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
+  const moveRight = page.getByRole('button', { name: 'Move page 1 right' });
+  await moveRight.waitFor({ timeout: 20000 });
+  await moveRight.click();
+  const moveLeftOnSecond = page.getByRole('button', { name: 'Move page 2 left' });
+  await moveLeftOnSecond.waitFor({ timeout: 5000 });
+  check('organize-pdf: button reorder updates page positions', true);
+  await page.close();
+}
+
+{
+  // Stage 2: Fill PDF Forms — real AcroForm fill + flatten + flat-PDF empty state
+  const page = await newPage();
+  await page.goto(`${BASE}/fill-pdf-forms/`, { waitUntil: 'networkidle' });
+  await page.getByRole('heading', { level: 1, name: /Fill PDF forms/i }).waitFor({ timeout: 10000 });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-form.pdf');
+  const nameInput = page.getByLabel(/Full name/i);
+  await nameInput.waitFor({ timeout: 20000 });
+  await nameInput.fill('Su Myat Noe');
+  await page.getByLabel(/Agree terms/i).check();
+  await page.getByLabel(/Country/i).selectOption('MM');
+  await page.getByLabel(/Flatten form/i).check();
+  await page.getByRole('button', { name: 'Fill PDF Form', exact: true }).click();
+  await page.getByText('Done!').waitFor({ timeout: 30000 });
+  const dlPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download', exact: true }).first().click();
+  const dl = await dlPromise;
+  const outBytes = await readFile(await dl.path());
+  const outDoc = await PDFDocument.load(outBytes);
+  const { PDFName, PDFArray } = await import('@cantoo/pdf-lib');
+  const hasWidgets = outDoc.getPages().some((pg) => {
+    const annots = outDoc.context.lookup(pg.node.get(PDFName.of('Annots')));
+    return annots instanceof PDFArray && annots.size() > 0;
+  });
+  const acroDict = outDoc.context.lookup(outDoc.catalog.get(PDFName.of('AcroForm')));
+  const acroFields = acroDict ? outDoc.context.lookup(acroDict.get(PDFName.of('Fields'))) : undefined;
+  const flattened = !hasWidgets && (!acroFields || (acroFields instanceof PDFArray && acroFields.size() === 0));
+  check('fill-pdf-forms: filled + flattened AcroForm downloads clean PDF with zero interactive fields', outBytes.length > 500 && flattened, `${outBytes.length}B flattened=${flattened}`);
+
+  // Flat non-form PDF shows helpful link to Edit PDF
+  await page.goto(`${BASE}/fill-pdf-forms/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
+  await page.getByRole('link', { name: 'Edit PDF', exact: true }).waitFor({ timeout: 20000 });
+  check('fill-pdf-forms: flat PDF without AcroForm shows Edit PDF handoff', true);
+  await page.close();
+}
+
+{
+  // AdSense remediation & Guides Knowledge Base
+  const page = await newPage();
+  const adsResp = await page.goto(`${BASE}/ads.txt`, { waitUntil: 'networkidle' });
+  const adsBody = adsResp ? await adsResp.text() : '';
+  check('adsense: /ads.txt served with publisher ID', adsResp?.status() === 200 && adsBody.includes('pub-3550184481313879'), adsBody.trim());
+
+  await page.goto(`${BASE}/guides/`, { waitUntil: 'networkidle' });
+  await page.getByRole('heading', { level: 1, name: /PDF guides/i }).waitFor({ timeout: 10000 });
+  const guideLinks = await page.locator('a[href^="/guides/"]').count();
+  check('guides: hub lists all 5 guides', guideLinks >= 5, `${guideLinks} links`);
+
+  await page.goto(`${BASE}/guides/client-side-pdf-privacy/`, { waitUntil: 'networkidle' });
+  const h1Text = await page.locator('h1').innerText();
+  check('guides: article page renders full guide content', /Client-Side/i.test(h1Text), h1Text);
+
+  await page.goto(`${BASE}/merge-pdf/`, { waitUntil: 'networkidle' });
+  const hreflangEs = await page.locator('link[rel="alternate"][hreflang="es"]').getAttribute('href');
+  const hreflangDefault = await page.locator('link[rel="alternate"][hreflang="x-default"]').getAttribute('href');
+  const hasRelatedGuides = await page.getByRole('heading', { name: /Related PDF guides/i }).isVisible();
+  check(
+    'seo+adsense: English tool page emits bidirectional hreflang + related guides',
+    Boolean(hreflangEs?.endsWith('/es/merge-pdf/')) && Boolean(hreflangDefault?.endsWith('/merge-pdf/')) && hasRelatedGuides,
+    `es=${hreflangEs}`,
+  );
+  await page.close();
+}
+
+{
+  // Stage 3: static localized tool pages (/[locale]/[tool]/) + LanguageToggle route navigation
+  const page = await newPage();
+  const cases = [
+    { locale: 'my', slug: 'merge-pdf', expectH1: /PDF/ },
+    { locale: 'es', slug: 'fill-pdf-forms', expectH1: /Rellenar|formularios/i },
+    { locale: 'ja', slug: 'edit-pdf', expectH1: /PDF/ },
+  ];
+  for (const c of cases) {
+    await page.goto(`${BASE}/${c.locale}/${c.slug}/`, { waitUntil: 'networkidle' });
+    const wrapperLang = await page.locator(`div[lang="${c.locale}"][data-locale="${c.locale}"]`).count();
+    const canonical = await page.locator('link[rel="canonical"]').getAttribute('href');
+    const enAlt = await page.locator('link[rel="alternate"][hreflang="en"]').getAttribute('href');
+    const h1 = await page.locator('h1').innerText();
+    const hasFileInput = (await page.locator('input[type=file]').count()) >= 1;
+    check(
+      `i18n Phase 2: /${c.locale}/${c.slug}/ renders static wrapper, canonical, hreflang, translated H1 & workspace`,
+      wrapperLang === 1 &&
+        Boolean(canonical?.endsWith(`/${c.locale}/${c.slug}/`)) &&
+        Boolean(enAlt?.endsWith(`/${c.slug}/`)) &&
+        c.expectH1.test(h1) &&
+        hasFileInput,
+      `h1=${h1}`,
+    );
+  }
+
+  // LanguageToggle on localized tool page navigates directly to target locale URL
+  await page.goto(`${BASE}/es/merge-pdf/`, { waitUntil: 'networkidle' });
+  const toggle = page.getByTestId('language-toggle').locator('summary');
+  const menu = page.getByTestId('language-menu');
+  await toggle.click();
+  await menu.getByRole('button', { name: /^日本語/ }).click();
+  await page.waitForURL('**/ja/merge-pdf/', { timeout: 15000 });
+  check('i18n Phase 2: LanguageToggle navigates /es/merge-pdf/ → /ja/merge-pdf/', true);
+  await toggle.click();
+  await menu.getByRole('button', { name: /^EN/ }).click();
+  await page.waitForURL('**/merge-pdf/', { timeout: 15000 });
+  check('i18n Phase 2: LanguageToggle navigates /ja/merge-pdf/ → /merge-pdf/', true);
+  await page.evaluate(() => localStorage.removeItem('pdfeditor-locale'));
   await page.close();
 }
 

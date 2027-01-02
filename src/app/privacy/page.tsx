@@ -8,11 +8,11 @@ export const metadata: Metadata = {
   alternates: { canonical: `${SITE.url}/privacy/` },
 };
 
-const UPDATED = 'December 2026';
+const UPDATED = 'January 2027';
 
 export default function PrivacyPage() {
   return (
-    <main className="mx-auto max-w-3xl px-4 py-12">
+    <main id="main-content" className="mx-auto max-w-3xl px-4 py-12">
       <h1 className="text-3xl font-extrabold text-slate-900">Privacy Policy</h1>
       <p className="mt-2 text-sm text-slate-400">Last updated: {UPDATED}</p>
 
@@ -32,9 +32,13 @@ export default function PrivacyPage() {
 
         <h2>2. Your files</h2>
         <p>
-          All document processing — merging, splitting, compressing, converting, signing, editing,
-          watermarking, encryption, and decryption — happens locally in your web browser using
-          client-side JavaScript. Your files are:
+          All document processing — merging, splitting, organizing, compressing, converting, OCR,
+          form filling, signing, editing, printing, AI voice/summarization, watermarking,
+          encryption, and decryption — happens locally in your web browser using client-side
+          JavaScript, WebAssembly, WebCrypto, and WebGPU. When you use on-device AI tools (PDF to
+          Speech, Speech to PDF, or Summarize PDF with WebGPU), model weights are downloaded once
+          from our static host and cached locally by your browser; your document text is never sent
+          to an AI API. Your files are:
         </p>
         <ul className="list-disc space-y-1 pl-5">
           <li>Never uploaded to any server (the optional Drive backup in section 6 saves to your own Google Drive, not to us);</li>

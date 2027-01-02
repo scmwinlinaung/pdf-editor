@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, RotateCw, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, RotateCw, Trash2 } from 'lucide-react';
 import { getPdfJs } from '@/lib/pdf/pdfjs';
 import { fileToUint8Array } from '@/lib/files';
 import type { OrganizedPage } from '@/lib/tools/organize';
@@ -136,7 +136,7 @@ export function PageThumbnails({ file, pages, onChange }: PageThumbnailsProps) {
     <div>
       <div className="mb-3 flex items-center justify-between text-sm">
         <p className="font-medium text-slate-600">
-          {pages.length} page{pages.length === 1 ? '' : 's'} · drag to reorder
+          {pages.length} page{pages.length === 1 ? '' : 's'} · drag, use arrows, or press Alt+←/→ to reorder
         </p>
         <button
           type="button"
@@ -147,13 +147,23 @@ export function PageThumbnails({ file, pages, onChange }: PageThumbnailsProps) {
           Undo
         </button>
       </div>
-      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5" aria-label="Pages">
+      <ul
+        className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5"
+        aria-label="Pages"
+        onKeyDown={(e) => {
+          if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+            e.preventDefault();
+            undo();
+          }
+        }}
+      >
         {pages.map((p, i) => {
           const key = `${p.srcIndex}:${p.rotate}`;
           const url = thumbs[key];
           return (
             <li
               key={`${p.srcIndex}-${i}`}
+              tabIndex={0}
               draggable
               onDragStart={() => setDragIndex(i)}
               onDragOver={(e) => {
@@ -170,7 +180,16 @@ export function PageThumbnails({ file, pages, onChange }: PageThumbnailsProps) {
                 setDragIndex(null);
                 setOverIndex(null);
               }}
-              className={`group relative rounded-xl border-2 bg-white p-1.5 ${
+              onKeyDown={(e) => {
+                if (e.altKey && e.key === 'ArrowLeft') {
+                  e.preventDefault();
+                  move(i, i - 1);
+                } else if (e.altKey && e.key === 'ArrowRight') {
+                  e.preventDefault();
+                  move(i, i + 1);
+                }
+              }}
+              className={`group relative rounded-xl border-2 bg-white p-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 ${
                 overIndex === i && dragIndex !== null && dragIndex !== i
                   ? 'border-brand-500'
                   : 'border-slate-200'
@@ -189,7 +208,27 @@ export function PageThumbnails({ file, pages, onChange }: PageThumbnailsProps) {
               </div>
               <div className="mt-1.5 flex items-center justify-between px-0.5">
                 <span className="text-xs font-semibold text-slate-400">{i + 1}</span>
-                <span className="flex gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                <span className="flex gap-0.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
+                  <button
+                    type="button"
+                    onClick={() => move(i, i - 1)}
+                    disabled={i === 0}
+                    aria-label={`Move page ${i + 1} left`}
+                    title="Move left (Alt+←)"
+                    className="rounded-md p-1.5 text-slate-500 hover:bg-brand-50 hover:text-brand-600 disabled:text-slate-200"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => move(i, i + 1)}
+                    disabled={i === pages.length - 1}
+                    aria-label={`Move page ${i + 1} right`}
+                    title="Move right (Alt+→)"
+                    className="rounded-md p-1.5 text-slate-500 hover:bg-brand-50 hover:text-brand-600 disabled:text-slate-200"
+                  >
+                    <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
                   <button
                     type="button"
                     onClick={() => rotate(i)}
@@ -221,7 +260,7 @@ export function PageThumbnails({ file, pages, onChange }: PageThumbnailsProps) {
       <p className="mt-3 flex items-center gap-1 text-xs text-slate-400">
         <ArrowUp className="h-3 w-3" aria-hidden="true" />
         <ArrowDown className="h-3 w-3" aria-hidden="true" />
-        Drag pages to reorder · hover for rotate and delete
+        Drag pages, tap arrows, or focus a page and press Alt+←/→ to reorder · hover for rotate and delete
       </p>
     </div>
   );

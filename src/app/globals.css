@@ -16,16 +16,61 @@
 
 /* Non-Latin locales — the matching Noto font covers the script; Inter stays
  * as the Latin fallback. es/de/ru need no rule: Inter's latin/cyrillic
- * subsets cover them at the default font stack. */
-html[lang='my'] body {
+ * subsets cover them at the default font stack. Match both html[lang] and
+ * static route wrappers ([data-locale]) so non-Latin pages render with the
+ * right script font on first paint before client hydration. */
+html[lang='my'] body,
+[data-locale='my'] {
   font-family: var(--font-noto-myanmar), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 }
-html[lang='zh'] body {
+html[lang='zh'] body,
+[data-locale='zh'] {
   font-family: var(--font-noto-sc), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 }
-html[lang='ja'] body {
+html[lang='ja'] body,
+[data-locale='ja'] {
   font-family: var(--font-noto-jp), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 }
-html[lang='hi'] body {
+html[lang='hi'] body,
+[data-locale='hi'] {
   font-family: var(--font-noto-devanagari), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Self-hosted Noto Sans variants for WYSIWYG Edit Text preview (same files
+ * packages/pdf-toolkit embeds for non-WinAnsi / black-weight text). Browsers
+ * fetch these lazily only when an element uses 'PDFEditor Noto Sans'. */
+@font-face {
+  font-family: 'PDFEditor Noto Sans';
+  src: url('/fonts/NotoSans-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'PDFEditor Noto Sans';
+  src: url('/fonts/NotoSans-Italic.ttf') format('truetype');
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'PDFEditor Noto Sans';
+  src: url('/fonts/NotoSans-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'PDFEditor Noto Sans';
+  src: url('/fonts/NotoSans-BoldItalic.ttf') format('truetype');
+  font-weight: 700;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'PDFEditor Noto Sans';
+  src: url('/fonts/NotoSans-Black.ttf') format('truetype');
+  font-weight: 900;
+  font-style: normal;
+  font-display: swap;
 }

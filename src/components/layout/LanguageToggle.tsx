@@ -1,7 +1,8 @@
 'use client';
 
+import { usePathname, useRouter } from 'next/navigation';
 import { Languages } from 'lucide-react';
-import { LOCALES, type Locale } from '@/i18n';
+import { LOCALES, LOCALE_KEY, type Locale } from '@/i18n';
 import { useLocale } from '@/i18n/LocaleProvider';
 
 const LABELS: Record<Locale, string> = {
@@ -15,12 +16,61 @@ const LABELS: Record<Locale, string> = {
   ja: '日本語',
 };
 
+// Keep tool-route detection tiny without pulling server-only SEO dictionaries
+// (src/i18n/tools.ts) into the client bundle.
+const NON_EN_SET = new Set<string>(['my', 'es', 'de', 'ru', 'hi', 'zh', 'ja']);
+const NON_TOOL_SLUGS = new Set<string>([
+  'notes',
+  'about',
+  'contact',
+  'privacy',
+  'terms',
+  'changelog',
+  'guides',
+]);
+
+function localizedToolHref(slug: string, locale: Locale): string {
+  return locale === 'en' ? `/${slug}/` : `/${locale}/${slug}/`;
+}
+
+function detectToolSlug(pathname: string): string | null {
+  const parts = pathname.split('/').filter(Boolean);
+  if (parts.length === 1 && !NON_TOOL_SLUGS.has(parts[0])) {
+    return parts[0];
+  }
+  if (parts.length === 2 && NON_EN_SET.has(parts[0])) {
+    return parts[1];
+  }
+  return null;
+}
+
 /** Language switcher — a compact dropdown (8 locales don't fit as a pill
  * row) that works in both the desktop header and the mobile drawer. Native
  * <details> keeps it framework-free and export-safe; selecting an option
- * closes it. Native-name labels stay readable regardless of active locale. */
+ * closes it. On tool pages (/<slug>/ or /<locale>/<slug>/), switching
+ * navigates directly to that language's static localized tool page; on other
+ * pages it switches UI copy in place. */
 export function LanguageToggle() {
   const { locale, setLocale, t } = useLocale();
+  const pathname = usePathname() ?? '/';
+  const router = useRouter();
+
+  function handleSelect(next: Locale, detailsEl: HTMLDetailsElement | null) {
+    detailsEl?.removeAttribute('open');
+    const toolSlug = detectToolSlug(pathname);
+    if (toolSlug) {
+      try {
+        localStorage.setItem(LOCALE_KEY, next);
+      } catch {
+        // ignore storage errors
+      }
+      setLocale(next);
+      router.push(localizedToolHref(toolSlug, next));
+      return;
+    }
+    setLocale(next);
+  }
+
   return (
     <details className="relative" data-testid="language-toggle">
       <summary
@@ -46,8 +96,7 @@ export function LanguageToggle() {
             type="button"
             aria-pressed={locale === l}
             onClick={(e) => {
-              setLocale(l);
-              e.currentTarget.closest('details')?.removeAttribute('open');
+              handleSelect(l, e.currentTarget.closest('details'));
             }}
             className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition-colors ${
               locale === l ? 'bg-brand-50 text-brand-700' : 'text-slate-600 hover:bg-slate-50'

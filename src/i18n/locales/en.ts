@@ -22,6 +22,7 @@ export const en = {
     resultMeta: '{count} file(s) · {size} total',
     processedOnDevice: 'Processed on your device — nothing was uploaded.',
     notes: 'Notes',
+    guides: 'Guides',
     about: 'About',
   },
   header: {
@@ -45,8 +46,10 @@ export const en = {
   footer: {
     browserPromise: 'Every tool works 100% in your browser — your files are never uploaded.',
     handwrittenNotes: 'Handwritten Notes',
-    company: 'Company',
+    company: 'Resources',
+    guides: 'PDF Guides',
     contact: 'Contact',
+    changelog: 'Changelog',
     privacyPolicy: 'Privacy Policy',
     termsOfService: 'Terms of Service',
     freeForever: 'Free forever. No signup. No uploads.',
@@ -70,6 +73,9 @@ export const en = {
       'Record your voice or drop in an audio file and get a tidy transcript PDF — speech recognition runs entirely on your device.',
     howHeading: 'How it works',
     whyHeading: 'Why choose PDF Editor Asia',
+    guidesHeading: 'In-depth PDF guides',
+    guidesSub: 'Original technical walkthroughs on browser-local privacy, typography preservation, encryption, OCR, and PDF forms.',
+    guidesAllLink: 'Browse all guides →',
     faqTitle: 'Frequently asked questions',
     steps: [
       {

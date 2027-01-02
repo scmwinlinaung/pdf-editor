@@ -1,8 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { Download, FileEdit, Mic, MousePointerClick, Ban, Gauge, WifiOff, ShieldCheck, Volume2, Wallet } from 'lucide-react';
+import { ArrowRight, BookOpen, Clock, Download, FileEdit, Mic, MousePointerClick, Ban, Gauge, WifiOff, ShieldCheck, Volume2, Wallet } from 'lucide-react';
 import { TOOLS } from '@/lib/tools';
+import { GUIDES } from '@/lib/guides';
 import { ToolCard } from '@/components/tools/ToolCard';
 import { AdSlot } from '@/components/ads/AdSlot';
 import { HomeDropzone } from './HomeDropzone';
@@ -22,7 +23,7 @@ export function HomePage() {
   }));
 
   return (
-    <main>
+    <main id="main-content">
       {/* Hero */}
       <section className="relative overflow-hidden bg-gradient-to-b from-brand-50/70 via-white to-white">
         <div className="mx-auto max-w-6xl px-4 pb-16 pt-14 text-center sm:pt-20">
@@ -127,6 +128,54 @@ export function HomePage() {
                 <p className="mt-1 text-sm leading-relaxed text-slate-500">{w.text}</p>
               </div>
             </div>
+          ))}
+        </div>
+      </section>
+
+      {/* In-depth PDF Guides — original technical articles */}
+      <section className="mx-auto max-w-6xl px-4 pt-20" aria-labelledby="guides-heading">
+        <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-end">
+          <div>
+            <h2 id="guides-heading" className="text-2xl font-bold text-slate-900 sm:text-3xl">
+              {t.home.guidesHeading}
+            </h2>
+            <p className="mt-2 max-w-2xl text-sm text-slate-500">{t.home.guidesSub}</p>
+          </div>
+          <Link
+            href="/guides/"
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-600 hover:text-brand-700"
+          >
+            {t.home.guidesAllLink}
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Link>
+        </div>
+        <div className="mt-8 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+          {GUIDES.slice(0, 3).map((guide) => (
+            <Link
+              key={guide.slug}
+              href={`/guides/${guide.slug}/`}
+              className="group flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition-all hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-md"
+            >
+              <div>
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2.5 py-0.5 font-semibold text-brand-700">
+                    <BookOpen className="h-3 w-3" aria-hidden="true" />
+                    {guide.category}
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-slate-400">
+                    <Clock className="h-3 w-3" aria-hidden="true" />
+                    {guide.readingTime}
+                  </span>
+                </div>
+                <h3 className="mt-3 text-base font-bold text-slate-900 group-hover:text-brand-600">
+                  {guide.title}
+                </h3>
+                <p className="mt-2 text-sm leading-relaxed text-slate-500">{guide.summary}</p>
+              </div>
+              <span className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-brand-600">
+                Read guide <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </span>
+            </Link>
           ))}
         </div>
       </section>

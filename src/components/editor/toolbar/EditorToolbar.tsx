@@ -22,6 +22,7 @@ import {
   MousePointerClick,
   Pencil,
   PenLine,
+  Printer,
   Redo2,
   Search,
   ShieldCheck,
@@ -94,6 +95,9 @@ interface EditorToolbarProps {
   /** present → the Convert menu becomes a direct Export menu that flattens
    * the CURRENT edits into the download (no handoff, no download-first) */
   onExport?: (kind: 'pdf' | 'word' | 'excel') => void;
+  /** present → renders a direct Print button that flattens current edits and
+   * opens the browser's native print dialog */
+  onPrint?: () => void;
   exportBusy?: boolean;
 }
 
@@ -139,6 +143,7 @@ export function EditorToolbar({
   onToolbarPointerDown,
   voice,
   onExport,
+  onPrint,
   exportBusy = false,
 }: EditorToolbarProps) {
   return (
@@ -314,6 +319,18 @@ export function EditorToolbar({
             { label: 'To Excel…', icon: <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />, onSelect: () => handOff('/pdf-to-excel/') },
           ]}
         />
+      )}
+      {onPrint && (
+        <button
+          type="button"
+          onClick={onPrint}
+          disabled={exportBusy}
+          className={`${toolBtn(false)} disabled:text-slate-300`}
+          title="Print this PDF with your edits"
+        >
+          <Printer className="h-5 w-5" aria-hidden="true" />
+          Print
+        </button>
       )}
       <ToolbarMenu
         label="Secure"

@@ -28,3 +28,4 @@ export * from './pdfToSpeech';
 export * from './speechToPdf';
 export * from './redactScan';
 export * from './imageSpans';
+export * from './forms';

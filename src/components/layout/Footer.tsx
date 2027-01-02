@@ -65,8 +65,18 @@ export function Footer() {
                 </Link>
               </li>
               <li>
+                <Link href="/guides/" className="text-sm text-slate-600 hover:text-brand-600">
+                  {t.footer.guides}
+                </Link>
+              </li>
+              <li>
                 <Link href="/contact/" className="text-sm text-slate-600 hover:text-brand-600">
                   {t.footer.contact}
+                </Link>
+              </li>
+              <li>
+                <Link href="/changelog/" className="text-sm text-slate-600 hover:text-brand-600">
+                  {t.footer.changelog}
                 </Link>
               </li>
               <li>

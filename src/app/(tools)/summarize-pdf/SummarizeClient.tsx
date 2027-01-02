@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { getTool } from '@/lib/tools';
-import { summarizePdf } from '@/lib/ai/summarizePdfTool';
+import { summarizePdfWithMeta, type SummaryMode } from '@/lib/ai/summarizePdfTool';
+import { webgpuSupported } from '@/lib/ai/qwen';
 import { ToolWorkflow } from '@/components/tools/ToolWorkflow';
 import { Label, Select } from '@/components/ui';
 
@@ -21,6 +22,14 @@ const FORMATS = [
 export function SummarizeClient() {
   const [length, setLength] = useState<string>('medium');
   const [format, setFormat] = useState<string>('paragraph');
+  const [lastMode, setLastMode] = useState<SummaryMode | null>(null);
+  const [webgpuAvailable, setWebgpuAvailable] = useState<boolean | null>(null);
+
+  async function handleRun(ctx: Parameters<typeof summarizePdfWithMeta>[0]) {
+    const res = await summarizePdfWithMeta(ctx);
+    setLastMode(res.mode);
+    return res.files;
+  }
 
   const optionsForm = (
     <div className="space-y-4">
@@ -46,21 +55,56 @@ export function SummarizeClient() {
           </Select>
         </div>
       </div>
+      {webgpuAvailable === false && (
+        <p
+          role="status"
+          className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800"
+        >
+          WebGPU is not available in this browser — using instant extractive mode locally with no AI model download.
+          For abstractive AI summaries, open this page in the latest Chrome, Edge, or Safari with WebGPU enabled.
+        </p>
+      )}
       <p className="text-xs text-slate-500">
-        The AI model runs on your device with WebGPU. First use downloads it once (~570 MB); afterwards it is
-        cached in your browser. The summary is written in the document&apos;s own language.
+        Runs on-device AI with WebGPU when available (~570 MB one-time download, cached in your browser), or falls back
+        automatically to instant local extractive summarization with zero download.
       </p>
     </div>
   );
 
   return (
-    <ToolWorkflow
-      config={tool}
-      run={summarizePdf}
-      options={{ length, format }}
-      optionsForm={optionsForm}
-      actionLabel="Summarize"
-      zipName="summarize-pdf.zip"
-    />
+    <div>
+      {lastMode === 'extractive' && (
+        <div
+          role="status"
+          data-summary-mode="extractive"
+          className="mb-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs text-slate-600"
+        >
+          Generated with <strong>fast extractive mode</strong> (WebGPU unavailable — zero model download, 100% local).
+        </div>
+      )}
+      <ToolWorkflow
+        config={tool}
+        run={handleRun}
+        options={{ length, format }}
+        optionsForm={optionsForm}
+        actionLabel="Summarize"
+        zipName="summarize-pdf.zip"
+      />
+      {/* Silent background probe on mount is avoided until a file is chosen — checked lazily via optionsForm? */}
+      <WebGpuHint onResult={setWebgpuAvailable} />
+    </div>
   );
+}
+
+function WebGpuHint({ onResult }: { onResult: (ok: boolean) => void }) {
+  useEffect(() => {
+    let active = true;
+    void webgpuSupported().then((ok) => {
+      if (active) onResult(ok);
+    });
+    return () => {
+      active = false;
+    };
+  }, [onResult]);
+  return null;
 }

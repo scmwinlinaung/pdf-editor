@@ -1029,8 +1029,14 @@ const voice = await import('../src/lib/voice/commands.ts');
   const badFaqs = TOOLS.filter((t) => t.faqs.length < 4 || t.faqs.length > 6 || t.howTo.length !== 3).map((t) => t.slug);
   check(
     `registry integrity (${TOOLS.length} tools, unique slugs, related+icons+faq/howTo shapes)`,
-    slugs.length === 19 && uniq.size === slugs.length && brokenRelated.length === 0 && badIcons.length === 0 && badFaqs.length === 0,
+    slugs.length === 20 && uniq.size === slugs.length && brokenRelated.length === 0 && badIcons.length === 0 && badFaqs.length === 0,
     JSON.stringify({ brokenRelated, badIcons, badFaqs }),
+  );
+  const fillTool = getTool('fill-pdf-forms');
+  check(
+    'fill-pdf-forms registered in edit category',
+    fillTool?.category === 'edit' && fillTool?.accept === 'application/pdf' && fillTool?.icon === 'clipboard-list',
+    JSON.stringify({ slug: fillTool?.slug, category: fillTool?.category, icon: fillTool?.icon }),
   );
   const word = getTool('pdf-to-word');
   const excel = getTool('pdf-to-excel');
@@ -2928,6 +2934,215 @@ globalThis.fetch = realFetch;
   } finally {
     globalThis.fetch = prevFetch;
   }
+}
+
+// 66. Stage 1–3 + AdSense compliance checks (summarizer extractive fallback,
+// previewFonts, AcroForm fill/flatten engine, i18n Phase 2 dictionaries + hreflang,
+// guides + toolGuides + ads.txt + no anchor overlay ads).
+{
+  const fs = await import('node:fs');
+  const {
+    PDFDocument: PL,
+    PDFName: PN,
+    PDFString: PS,
+    StandardFonts: SF,
+  } = await import('@cantoo/pdf-lib');
+
+  // 66a. Summarizer extractive fallback formatting
+  const aiSum = await import('../src/lib/ai/summarize.ts');
+  const sampleText =
+    'Client-side PDF tools keep confidential files inside browser memory. ' +
+    'Zero upload architecture eliminates third-party data retention risk completely. ' +
+    'Modern WebAssembly engines process merges, OCR, and forms at native speed. ' +
+    'When WebGPU is unavailable, extractive summarization provides instant offline results.';
+  const bullets = aiSum.formatExtractiveSummary(sampleText, 'short', 'bullets');
+  const para = aiSum.formatExtractiveSummary(sampleText, 'short', 'paragraph');
+  check('summarize extractive: bullets format starts with "- "', bullets.startsWith('- ') && bullets.includes('\n- '), bullets.slice(0, 60));
+  check('summarize extractive: paragraph format omits bullet prefixes', para.length > 20 && !para.startsWith('- '), para.slice(0, 60));
+  check('summarize extractive: empty input returns empty string', aiSum.formatExtractiveSummary('   ', 'medium', 'bullets') === '');
+
+  // 66b. Edit Text WYSIWYG preview font resolution
+  const prevFonts = await import('../src/components/editor/previewFonts.ts');
+  const origSpec = prevFonts.resolvePreviewFont({
+    text: 'Hello',
+    fontFamily: 'sans-serif',
+    origFontName: 'ABCDEF+LiberationSerif-Bold',
+    useOriginal: true,
+    bold: true,
+    italic: false,
+  });
+  check('previewFonts: preserves original serif family + explicit weight', origSpec.fontFamily.includes('Liberation Serif') && origSpec.fontWeight === 700 && origSpec.webfontFamily === 'Liberation Serif', JSON.stringify(origSpec));
+  const mySpec = prevFonts.resolvePreviewFont({
+    text: 'မင်္ဂလာပါ',
+    fontFamily: 'sans-serif',
+    useOriginal: false,
+    bold: false,
+    italic: false,
+  });
+  check('previewFonts: non-Latin text selects PDFEditor Noto Sans', mySpec.fontFamily.includes('PDFEditor Noto Sans'), JSON.stringify(mySpec));
+  const monoSpec = prevFonts.resolvePreviewFont({
+    text: 'const x = 1;',
+    fontFamily: 'monospace',
+    useOriginal: false,
+    bold: true,
+    italic: true,
+  });
+  check('previewFonts: monospace bold italic resolves Courier stack', monoSpec.fontFamily.includes('Courier') && monoSpec.fontWeight === 700 && monoSpec.fontStyle === 'italic', JSON.stringify(monoSpec));
+
+  // 66c. Fill PDF Forms AcroForm engine
+  const forms = await import('../packages/pdf-toolkit/src/engines/forms.ts');
+  check('forms: humanizeFieldName formats brackets/underscores/camelCase', forms.humanizeFieldName('topmostSubform[0].Page1[0].full_name[0]') === 'Full Name', forms.humanizeFieldName('topmostSubform[0].Page1[0].full_name[0]'));
+
+  const formDoc = await PL.create();
+  const page0 = formDoc.addPage([500, 700]);
+  const hFont = await formDoc.embedFont(SF.Helvetica);
+  page0.drawText('Application Form', { x: 40, y: 650, size: 18, font: hFont });
+  const acro = formDoc.context.obj({ Fields: [] });
+  formDoc.catalog.set(PN.of('AcroForm'), formDoc.context.register(acro));
+
+  const addField = (name, ft, rect, extra = {}) => {
+    const widget = formDoc.context.obj({
+      Type: PN.of('Annot'),
+      Subtype: PN.of('Widget'),
+      FT: PN.of(ft),
+      T: PS.of(name),
+      Rect: rect,
+      P: page0.ref,
+      ...extra,
+    });
+    const ref = formDoc.context.register(widget);
+    page0.node.set(PN.of('Annots'), formDoc.context.obj([ref]));
+    acro.get(PN.of('Fields')).push(ref);
+    return ref;
+  };
+  addField('applicant_name', 'Tx', [40, 580, 320, 610], { V: PS.of('') });
+  addField('notes_box', 'Tx', [40, 500, 420, 560], { Ff: 4096 }); // multiline bit 13
+  addField('locked_ref', 'Tx', [40, 450, 260, 480], { V: PS.of('REF-2027'), Ff: 1 }); // read-only bit 1
+  addField('agree_terms', 'Btn', [40, 410, 60, 430], { V: PN.of('Off') });
+  addField('country', 'Ch', [40, 360, 220, 390], { Opt: [PS.of('US'), PS.of('UK'), PS.of('MM')], V: PS.of('US') });
+  const formBytes = await formDoc.save();
+
+  const inspected = await forms.inspectFormFields(formBytes);
+  check('forms: inspectFormFields detects all 5 AcroForm fields', inspected.length === 5, `found=${inspected.length}`);
+  const lockedField = inspected.find((f) => f.name === 'locked_ref');
+  const multiField = inspected.find((f) => f.name === 'notes_box');
+  const selectField = inspected.find((f) => f.name === 'country');
+  check('forms: detects readOnly, multiline, dropdown options & default values',
+    lockedField?.readOnly === true && lockedField?.value === 'REF-2027' &&
+    multiField?.multiline === true && selectField?.options?.length === 3 && selectField?.value === 'US');
+
+  const filledValues = {
+    applicant_name: 'Aung Kyaw',
+    notes_box: 'Line 1\nLine 2',
+    locked_ref: 'HACKED',
+    agree_terms: true,
+    country: 'MM',
+  };
+  check('forms: countFilledFormValues ignores read-only fields', forms.countFilledFormValues(inspected, filledValues) === 4, String(forms.countFilledFormValues(inspected, filledValues)));
+
+  const filledRes = await forms.fillPdfForm(formBytes, { values: filledValues, flatten: false });
+  check('forms: fillPdfForm updates editable fields and preserves read-only', filledRes.filledCount === 4 && filledRes.skippedReadOnly === 1 && !filledRes.flattened, `filled=${filledRes.filledCount} ro=${filledRes.skippedReadOnly} flat=${filledRes.flattened}`);
+  const reFields = await forms.inspectFormFields(filledRes.bytes);
+  const reName = reFields.find((f) => f.name === 'applicant_name');
+  const reLocked = reFields.find((f) => f.name === 'locked_ref');
+  check('forms: filled non-flattened PDF retains AcroForm values + read-only guard', reName?.value === 'Aung Kyaw' && reLocked?.value === 'REF-2027', JSON.stringify({ reName, reLocked }));
+
+  const flatRes = await forms.fillPdfForm(formBytes, { values: filledValues, flatten: true });
+  const flatDoc = await PL.load(flatRes.bytes);
+  const flatFieldsAfter = await forms.inspectFormFields(flatRes.bytes);
+  const { PDFArray: PA, decodePDFRawStream } = await import('@cantoo/pdf-lib');
+  const hasWidgets = flatDoc.getPages().some((pg) => {
+    const annots = flatDoc.context.lookup(pg.node.get(PN.of('Annots')));
+    return annots instanceof PA && annots.size() > 0;
+  });
+  const xobjTexts = [];
+  for (const [, obj] of flatDoc.context.enumerateIndirectObjects()) {
+    if (obj && typeof obj === 'object' && 'contents' in obj) {
+      try {
+        xobjTexts.push(Buffer.from(decodePDFRawStream(obj).decode()).toString('latin1'));
+      } catch {}
+    }
+  }
+  const flatHex = Buffer.from('Aung Kyaw', 'utf8').toString('hex').toUpperCase();
+  const hasDrawnName = xobjTexts.some((t) => t.includes(flatHex) || t.includes('Aung Kyaw'));
+  const hasFlatWidgetDo = xobjTexts.some((t) => t.includes('/FlatWidget-'));
+  check(
+    'forms: flattened PDF removes interactive widgets and bakes field values into page XObjects',
+    flatRes.flattened && flatFieldsAfter.length === 0 && !hasWidgets && hasFlatWidgetDo && hasDrawnName,
+    `flat=${flatRes.flattened} fieldsAfter=${flatFieldsAfter.length} widgets=${hasWidgets} drawn=${hasDrawnName}`,
+  );
+
+  // Flat non-form PDF returns empty field list
+  const plainDoc = await PL.create();
+  plainDoc.addPage([400, 400]);
+  const plainFields = await forms.inspectFormFields(await plainDoc.save());
+  check('forms: flat PDF without AcroForm returns empty array', plainFields.length === 0);
+
+  // Encrypted PDF suggests unlock-pdf
+  const encDoc = await PL.load(await plainDoc.save());
+  encDoc.encrypt({ userPassword: 'secret', ownerPassword: 'secret' });
+  const encBytes = await encDoc.save();
+  let suggestedSlug = null;
+  try {
+    await forms.inspectFormFields(encBytes);
+  } catch (err) {
+    suggestedSlug = err?.suggestSlug ?? null;
+  }
+  check('forms: encrypted PDF surfaces unlock-pdf suggestion', suggestedSlug === 'unlock-pdf', String(suggestedSlug));
+
+  // 66d. Stage 3 i18n Phase 2 completeness + zero FAQ duplication + bidirectional hreflang
+  const { TOOLS } = await import('../src/lib/tools.ts');
+  const i18nTools = await import('../src/i18n/tools.ts');
+  check('tools registry: 20 tools registered including fill-pdf-forms', TOOLS.length === 20 && TOOLS.some((t) => t.slug === 'fill-pdf-forms'), String(TOOLS.length));
+  check('i18n Phase 2: 7 non-English locales configured', i18nTools.NON_EN_LOCALES.length === 7);
+
+  let totalLocalizedEntries = 0;
+  let allValid = true;
+  let totalUniqueFaqs = 0;
+  for (const loc of i18nTools.NON_EN_LOCALES) {
+    const seenAnswers = new Set();
+    for (const t of TOOLS) {
+      const entry = i18nTools.getLocalizedTool(t.slug, loc);
+      if (
+        !entry ||
+        !entry.h1 ||
+        !entry.tagline ||
+        !entry.metaDescription ||
+        entry.howTo.length < 3 ||
+        !entry.howToTitle ||
+        entry.faqs.length < 3
+      ) {
+        allValid = false;
+      }
+      for (const f of entry.faqs) seenAnswers.add(f.a);
+      totalLocalizedEntries++;
+    }
+    totalUniqueFaqs += seenAnswers.size;
+    if (seenAnswers.size !== TOOLS.length * 4) {
+      // Allow >= 60 unique answers even if a tool has 3 FAQs; pin no widespread duplication
+      if (seenAnswers.size < 70) allValid = false;
+    }
+  }
+  check('i18n Phase 2: all 140 localized tool entries complete with unique FAQs', allValid && totalLocalizedEntries === 140 && totalUniqueFaqs >= 490, `entries=${totalLocalizedEntries} uniqueAnswers=${totalUniqueFaqs}`);
+
+  const hrefMap = i18nTools.toolHreflangPaths('fill-pdf-forms');
+  check('i18n Phase 2: hreflang covers 8 locales + x-default', Object.keys(hrefMap).length === 9 && hrefMap.en === '/fill-pdf-forms/' && hrefMap.es === '/es/fill-pdf-forms/' && hrefMap['x-default'] === '/fill-pdf-forms/');
+
+  // 66e. Guides knowledge base + tool editorial tips + AdSense compliance files
+  const { GUIDES, guidesForTool } = await import('../src/lib/guides.ts');
+  const { TOOL_EDITORIAL_NOTES } = await import('../src/lib/toolGuides.ts');
+  const toolSlugs = new Set(TOOLS.map((t) => t.slug));
+  check('guides: 5 original long-form guides with >= 3 sections and valid related tool slugs',
+    GUIDES.length === 5 &&
+    GUIDES.every((g) => g.sections.length >= 3 && g.takeaway.length > 20 && g.relatedTools.every((s) => toolSlugs.has(s))));
+  check('guides: guidesForTool matches relevant tools', guidesForTool('edit-pdf').length >= 1 && guidesForTool('fill-pdf-forms').length >= 1);
+  check('toolGuides: editorial practical tips cover all 20 tools',
+    TOOLS.every((t) => Boolean(TOOL_EDITORIAL_NOTES[t.slug]?.tips?.length && TOOL_EDITORIAL_NOTES[t.slug]?.compatibility)));
+
+  const adsTxt = fs.readFileSync('public/ads.txt', 'utf8').trim();
+  check('adsense: public/ads.txt declares publisher ID', adsTxt.includes('google.com, pub-3550184481313879, DIRECT, f08c47fec0942fa0'), adsTxt);
+  const adScript = fs.readFileSync('src/components/ads/AdSenseScript.tsx', 'utf8');
+  check('adsense: intrusive sticky bottom anchor overlay removed', !adScript.includes('data-overlay-bottom'));
 }
 
 console.log(out.join('\n'));

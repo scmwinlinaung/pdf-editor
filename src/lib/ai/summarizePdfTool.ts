@@ -1,15 +1,18 @@
 // Summarize PDF — on-device AI summary via the shared Qwen3-0.6B loader
-// (src/lib/ai/qwen.ts). Site-side engine: text extraction reuses the
-// toolkit's readSpeechSource, but the generation step lives here because the
-// model is site-hosted (public/ai/) rather than part of the npm package.
+// (src/lib/ai/qwen.ts), with an instant extractive fallback when WebGPU is
+// unavailable (zero model download). Site-side engine: text extraction reuses
+// the toolkit's readSpeechSource, while the generation step lives here because
+// the model is site-hosted (public/ai/) rather than part of the npm package.
 
 import { readSpeechSource } from '../tools/pdfToSpeech';
 import { ToolSuggestError } from '../tools/errors';
 import type { OutputFile, Progress, ToolContext } from '../tools/types';
+import { trackSummarizeRun } from '../analytics/track';
 import {
   buildReduceMessages,
   buildSummaryMessages,
   detectLanguage,
+  formatExtractiveSummary,
   splitForAiSummary,
   tidyAiSummary,
   type SummaryFormat,
@@ -21,14 +24,29 @@ import { generate, getQwen, webgpuSupported, type ModelLoadProgress } from '@/li
 // coherence anyway; suggest splitting the PDF instead
 const MAX_SUMMARY_CHARS = 150_000;
 
+export type SummaryMode = 'ai' | 'extractive';
+
 export interface SummarizeOptions {
   length: SummaryLength;
   format: SummaryFormat;
 }
 
+export interface SummarizeResult {
+  files: OutputFile[];
+  mode: SummaryMode;
+  lang: string;
+  pages: number;
+  summary: string;
+}
+
 const DEFAULTS: SummarizeOptions = { length: 'medium', format: 'paragraph' };
 
-export async function summarizePdf({ files, options, report, signal }: ToolContext): Promise<OutputFile[]> {
+export async function summarizePdfWithMeta({
+  files,
+  options,
+  report,
+  signal,
+}: ToolContext): Promise<SummarizeResult> {
   const opts: SummarizeOptions = {
     length: (options?.length as SummaryLength) ?? DEFAULTS.length,
     format: (options?.format as SummaryFormat) ?? DEFAULTS.format,
@@ -36,16 +54,16 @@ export async function summarizePdf({ files, options, report, signal }: ToolConte
   const file = files[0];
   const base = file.name.replace(/\.(pdf|txt)$/i, '');
 
-  // 1) WebGPU gate — before any work, so unsupported browsers fail fast
-  //    with a clear message instead of a 570 MB download
-  if (!(await webgpuSupported())) {
-    throw new Error(
-      'This browser does not support WebGPU, which the on-device AI needs. Try the latest Chrome, Edge, or Safari.',
-    );
-  }
+  // 1) Check WebGPU first so unsupported browsers never trigger the ~570 MB
+  //    Qwen3 download — they fall back to instant in-browser extractive mode.
+  const hasWebGpu = await webgpuSupported();
+  const mode: SummaryMode = hasWebGpu ? 'ai' : 'extractive';
 
   // 2) extract text (pdf-lib path — no pdf.js worker needed)
-  report({ percent: 2, label: 'Reading the document…' });
+  report({
+    percent: 2,
+    label: hasWebGpu ? 'Reading the document…' : 'Reading the document (fast extractive mode)…',
+  });
   const { pageTexts } = await readSpeechSource(file, (p: Progress) => {
     report({ percent: 2 + p.percent * 0.08 });
   }, signal);
@@ -63,6 +81,37 @@ export async function summarizePdf({ files, options, report, signal }: ToolConte
     );
   }
 
+  const lang = detectLanguage(text);
+
+  if (!hasWebGpu) {
+    report({ percent: 40, label: 'Extracting key points on your device…' });
+    const summary = formatExtractiveSummary(text, opts.length, opts.format);
+    if (!summary) {
+      throw new Error('Could not extract a summary from this document. Try a longer or text-rich PDF.');
+    }
+    signal.throwIfAborted();
+    trackSummarizeRun({
+      mode: 'extractive',
+      length: opts.length,
+      format: opts.format,
+      lang: lang.code,
+      pages: pageTexts.length,
+    });
+    report({ percent: 100 });
+    return {
+      files: [
+        {
+          name: `${base}-summary.txt`,
+          blob: new Blob([summary], { type: 'text/plain;charset=utf-8' }),
+        },
+      ],
+      mode: 'extractive',
+      lang: lang.code,
+      pages: pageTexts.length,
+      summary,
+    };
+  }
+
   // 3) model (download on first use, then cached) — 10…60% of the bar
   report({ percent: 10, label: 'Loading the AI model…' });
   const pipe = await getQwen((p: ModelLoadProgress) => {
@@ -70,7 +119,6 @@ export async function summarizePdf({ files, options, report, signal }: ToolConte
   });
 
   // 4) summarize — 60…96%, per-chunk with a live token count
-  const lang = detectLanguage(text);
   const chunks = splitForAiSummary(text);
   const parts: string[] = [];
   for (let i = 0; i < chunks.length; i++) {
@@ -108,12 +156,30 @@ export async function summarizePdf({ files, options, report, signal }: ToolConte
     throw new Error('The model returned an empty summary. Try again, or pick a different length.');
   }
   signal.throwIfAborted();
+  trackSummarizeRun({
+    mode: 'ai',
+    length: opts.length,
+    format: opts.format,
+    lang: lang.code,
+    pages: pageTexts.length,
+  });
 
   report({ percent: 100 });
-  return [
-    {
-      name: `${base}-summary.txt`,
-      blob: new Blob([summary], { type: 'text/plain;charset=utf-8' }),
-    },
-  ];
+  return {
+    files: [
+      {
+        name: `${base}-summary.txt`,
+        blob: new Blob([summary], { type: 'text/plain;charset=utf-8' }),
+      },
+    ],
+    mode: 'ai',
+    lang: lang.code,
+    pages: pageTexts.length,
+    summary,
+  };
+}
+
+export async function summarizePdf(ctx: ToolContext): Promise<OutputFile[]> {
+  const res = await summarizePdfWithMeta(ctx);
+  return res.files;
 }

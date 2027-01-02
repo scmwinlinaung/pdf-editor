@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.14 — AcroForm filling (`./forms`) & Edit Text style overrides
+
+- **New `@winlinaung/pdf-toolkit/forms` entry point (also re-exported from `./engines`):**
+  `inspectPdfForm`, `fillPdfForm`, `humanizeFieldName`, `isSignatureField`, and
+  `FormInspectionError` — inspect and fill AcroForm text fields, checkboxes,
+  radio groups, and dropdowns with optional form flattening and clean
+  flat-PDF fallback detection (`FormInspectionError` with `suggestSlug`).
+- **Edit Text font overrides (`annotatePdf`):** allow changing font family,
+  weight, style, size, and color while keeping the PDF's original embedded
+  font by default when untouched.
+
 ## 0.1.13 — Edit Text burns the PDF's own fonts
 
 - **Original-font preservation for the Edit PDF editor.** `annotatePdf` text

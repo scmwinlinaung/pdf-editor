@@ -1047,7 +1047,7 @@ export const TOOLS: ToolConfig[] = [
       },
       {
         q: 'Which browsers can run it?',
-        a: 'Any browser with WebGPU: recent versions of Chrome, Edge, Opera, and Safari. Firefox support depends on your platform. Without WebGPU the tool explains what is missing instead of failing silently.',
+        a: 'Any browser with WebGPU (recent Chrome, Edge, Opera, and Safari) runs the full on-device AI model. Browsers without WebGPU automatically fall back to instant local extractive summarization with zero model download.',
       },
       {
         q: 'Does it work with scanned PDFs?',
@@ -1064,6 +1064,65 @@ export const TOOLS: ToolConfig[] = [
       'Click Summarize, then read, copy, or download the summary as a text file.',
     ],
     related: ['ocr-pdf', 'pdf-to-speech', 'pdf-to-word'],
+  },
+  {
+    slug: 'fill-pdf-forms',
+    name: 'Fill PDF Forms',
+    h1: 'Fill PDF forms online — free & private',
+    tagline: 'Fill interactive PDF text fields, checkboxes, radio buttons, and dropdowns right in your browser.',
+    metaDescription:
+      'Fill PDF forms online for free without uploading your files. Complete AcroForm text fields, checkboxes, radio buttons, and dropdowns locally, with optional flattening.',
+    seoTitle: 'Fill PDF Forms Online Free — Private Browser PDF Form Filler',
+    keywords: [
+      'fill pdf forms',
+      'pdf form filler',
+      'fill out pdf online',
+      'acroform filler',
+      'fill pdf forms free',
+    ],
+    intro: {
+      heading: 'Fill out PDF forms safely — without uploading sensitive details',
+      paragraphs: [
+        'Tax forms, visa applications, HR onboarding packets, and medical intake sheets ask for your most personal information. Uploading them to a random server just to type into a few boxes is an unnecessary risk.',
+        'This form filler reads standard interactive PDF forms (AcroForms) directly inside your browser. Type into text fields, tick checkboxes, pick radio options and dropdowns, optionally flatten the form so your answers cannot be altered later, and download the finished PDF instantly.',
+      ],
+    },
+    icon: 'clipboard-list',
+    category: 'edit',
+    accept: 'application/pdf',
+    extensions: ['.pdf'],
+    minFiles: 1,
+    maxFiles: 1,
+    maxFileMb: 100,
+    reorderable: false,
+    faqs: [
+      {
+        q: 'Are my form answers or PDF uploaded to a server?',
+        a: 'Never. Inspecting fields, filling values, flattening, and generating the finished PDF all happen locally inside your browser.',
+      },
+      {
+        q: 'What does “Flatten form” do?',
+        a: 'Flattening merges your typed answers and ticked boxes into the permanent PDF page content so recipients can view or print them cleanly and cannot accidentally edit the fields afterwards.',
+      },
+      {
+        q: 'Why does my PDF say it has no fillable fields?',
+        a: 'Some PDFs are flat scans or printed documents saved as images rather than interactive AcroForm PDFs. For those, open the file in our Edit PDF tool to place text boxes and signatures anywhere on the page.',
+      },
+      {
+        q: 'Can I fill password-protected PDF forms?',
+        a: 'Unlock the PDF first with our Unlock PDF tool (using the password you already know), then open the unlocked copy here to fill and save it.',
+      },
+      {
+        q: 'Which form field types are supported?',
+        a: 'Single-line and multi-line text boxes, checkboxes, radio button groups, dropdown menus, and option lists — across single-page and multi-page PDF forms.',
+      },
+    ],
+    howTo: [
+      'Drop or select an interactive PDF form — its fields are detected locally in your browser.',
+      'Type into text boxes, toggle checkboxes, and choose radio or dropdown options (optionally tick Flatten form).',
+      'Click Fill PDF Form and download your completed document immediately.',
+    ],
+    related: ['sign-pdf', 'edit-pdf', 'protect-pdf'],
   },
 ];
 

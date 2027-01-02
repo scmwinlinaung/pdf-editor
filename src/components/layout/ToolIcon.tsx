@@ -1,4 +1,5 @@
 import {
+  ClipboardList,
   Combine,
   FileImage,
   FilePen,
@@ -36,6 +37,7 @@ export const ICONS: Record<string, LucideIcon> = {
   'lock-open': LockOpen,
   'pen-tool': PenTool,
   'file-pen': FilePen,
+  'clipboard-list': ClipboardList,
   stamp: Stamp,
   hash: Hash,
   'volume-2': Volume2,

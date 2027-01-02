@@ -34,6 +34,7 @@ const tools = {
   'post-quantum-encryption': ['Post-Quantum Encrypt', 'Quantum-safe PDF encryption and decryption'],
   'sign-pdf': ['Sign PDF', 'Draw or type your signature'],
   'edit-pdf': ['Edit PDF', 'Secure PDF editing — no upload needed'],
+  'fill-pdf-forms': ['Fill PDF Forms', 'Fill text fields, checkboxes and dropdowns — free, private'],
   'watermark-pdf': ['Watermark PDF', 'Stamp text across your pages'],
   'page-numbers': ['Page Numbers', 'Custom format, position and range'],
   'pdf-to-speech': ['PDF to Voice', 'Turn any PDF into natural MP3 speech'],

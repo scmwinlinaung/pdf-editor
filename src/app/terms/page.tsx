@@ -8,11 +8,11 @@ export const metadata: Metadata = {
   alternates: { canonical: `${SITE.url}/terms/` },
 };
 
-const UPDATED = 'December 2026';
+const UPDATED = 'January 2027';
 
 export default function TermsPage() {
   return (
-    <main className="mx-auto max-w-3xl px-4 py-12">
+    <main id="main-content" className="mx-auto max-w-3xl px-4 py-12">
       <h1 className="text-3xl font-extrabold text-slate-900">Terms of Service</h1>
       <p className="mt-2 text-sm text-slate-400">Last updated: {UPDATED}</p>
 
@@ -61,7 +61,15 @@ export default function TermsPage() {
           sites.
         </p>
 
-        <h2>8. Changes</h2>
+        <h2>8. Guides &amp; educational content</h2>
+        <p>
+          Technical guides and documentation published in our <a href="/guides/">PDF Guides</a>{' '}
+          section are provided for general informational and educational purposes. Always keep
+          backup copies of important documents and verify compatibility with the recipient&apos;s
+          system before submitting official filings.
+        </p>
+
+        <h2>9. Changes</h2>
         <p>
           We may modify these terms or the service at any time. Continued use after changes
           constitutes acceptance. Contact: <a href={`mailto:${SITE.email}`}>{SITE.email}</a>.

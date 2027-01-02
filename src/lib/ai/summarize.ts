@@ -4,7 +4,7 @@
 // Chunking + summary tidying are reused from the notes summarizer's pure
 // module (src/lib/notes/summarizeText.ts).
 
-import { splitForSummary, tidySummary } from '../notes/summarizeText';
+import { extractiveSummary, splitForSummary, tidySummary } from '../notes/summarizeText';
 
 // Qwen3-0.6B has a 32k-token context, but CJK/Devanagari text costs ~1
 // token per CHARACTER (not per word) — an 8k-char cap keeps any script far
@@ -155,4 +155,31 @@ export function splitForAiSummary(text: string): string[] {
 /** Shape one model output for display: strip thinking, tidy whitespace/dups. */
 export function tidyAiSummary(text: string): string {
   return tidySummary(stripThinking(text));
+}
+
+/** Sentence budget for the non-WebGPU instant extractive fallback. */
+export const EXTRACTIVE_SENTENCE_COUNTS: Record<SummaryLength, number> = {
+  short: 3,
+  medium: 5,
+  detailed: 9,
+};
+
+/** Instant, language-independent extractive summary used when WebGPU is not
+ * available (zero model download). Respects both length and paragraph/bullet
+ * format so the output shape matches the AI path. */
+export function formatExtractiveSummary(
+  text: string,
+  length: SummaryLength,
+  format: SummaryFormat,
+): string {
+  const raw = extractiveSummary(text, EXTRACTIVE_SENTENCE_COUNTS[length]);
+  const sentences = raw
+    .split(/\n{2,}/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (sentences.length === 0) return '';
+  if (format === 'bullets') {
+    return sentences.map((s) => `- ${s}`).join('\n');
+  }
+  return sentences.join(' ');
 }
