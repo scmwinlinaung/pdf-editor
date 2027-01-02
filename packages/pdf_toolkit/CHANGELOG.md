@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.0
+
+- **AcroForm inspection, filling & flattening (`forms.dart`)** — pure-Dart
+  parity with `@winlinaung/pdf-toolkit/forms`: `inspectFormFields`,
+  `fillPdfForm`, `countFilledFormValues`, `humanizeFieldName`,
+  `isSignatureField`, `PdfFormField`, `FillFormResult`, and
+  `FormInspectionException`. Supports text fields (single-line & multiline,
+  `/MaxLen` clipping), checkboxes, radio groups, dropdowns, and option lists;
+  generates `/AP /N` appearance streams; protects read-only fields; and
+  optionally flattens filled fields into static page content with all widget
+  annotations removed.
+- **Edit Text font-override support (`annotations.dart`)** — `TextEditItem`,
+  `TextFontFamily`, `standardFontNameFor`, `shouldSkipTextEdit`, and
+  `burnTextEdits` supporting family/weight/italic overrides, opaque backdrop
+  rects, word wrapping, and untouched-span skipping.
+- `PdfEncryptedException` now exposes `suggestSlug` (`'unlock-pdf'`).
+
 ## 0.5.0
 
 - **Ink annotation burn** — draw freehand strokes and JPEG images onto the

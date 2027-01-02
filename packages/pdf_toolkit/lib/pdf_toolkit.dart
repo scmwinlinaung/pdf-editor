@@ -22,17 +22,39 @@
 /// isolate). Everything else stays sync.
 library;
 
-export 'src/annotations.dart' show AnnotationHistory;
+export 'src/annotations.dart'
+    show
+        AnnotationHistory,
+        TextEditItem,
+        TextFontFamily,
+        burnTextEdits,
+        shouldSkipTextEdit,
+        standardFontNameFor;
 export 'src/colors.dart' show hexToRgb01;
 export 'src/document.dart' show PdfDocument;
 export 'src/errors.dart'
     show
+        FormInspectionException,
         PdfEncryptedException,
         PdfStructureException,
         PdfToolkitException,
         PqcDataException,
         PqcEnvelopeException,
         UnsupportedFeatureException;
+export 'src/forms.dart'
+    show
+        FillFormResult,
+        FormFieldType,
+        PdfFormField,
+        PdfRect,
+        countFilledFormValues,
+        decodePdfText,
+        encodePdfText,
+        escapePdfName,
+        fillPdfForm,
+        humanizeFieldName,
+        inspectFormFields,
+        isSignatureField;
 export 'src/envelope.dart'
     show
         CEK_LEN,

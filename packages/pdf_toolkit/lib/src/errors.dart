@@ -12,10 +12,20 @@ class PdfToolkitException implements Exception {
 /// password first (e.g. with the unlock tool on pdfeditor.asia, which runs
 /// the same engines as the npm package).
 class PdfEncryptedException extends PdfToolkitException {
+  final String? suggestSlug;
   const PdfEncryptedException([
     super.message =
         'Encrypted PDFs are not supported yet — remove the password first.',
+    this.suggestSlug = 'unlock-pdf',
   ]);
+}
+
+/// An inspection or tool precondition failure that carries an optional
+/// recommended follow-up tool slug (e.g. `edit-pdf` for a flat PDF without
+/// AcroForm fields, or `unlock-pdf` for encrypted input).
+class FormInspectionException extends PdfToolkitException {
+  final String? suggestSlug;
+  const FormInspectionException(super.message, {this.suggestSlug});
 }
 
 /// The file's cross-reference table or object structure is unreadable.

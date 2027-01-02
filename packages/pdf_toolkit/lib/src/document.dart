@@ -39,6 +39,9 @@ final class PdfDocument {
   final List<_PageSlot> _pages = [];
   final List<PdfReader> _readers = [];
   final Map<PdfReader, List<PageInfo>> _pageCache = {};
+  final Map<String, PdfValue> _catalogExtras = {};
+  final Map<int, List<void Function(PdfDict pageDict, PdfRef pageRef)>>
+      _pageDictHooks = {};
 
   /// A new empty document.
   PdfDocument() : _writer = PdfWriter();
@@ -110,8 +113,26 @@ final class PdfDocument {
   PdfRef addContentStream(String ops) =>
       _writer.addStream(const PdfDict({}), Uint8List.fromList(ops.codeUnits));
 
+  /// Add a raw stream object with custom dictionary entries (e.g. Form XObjects
+  /// or appearance streams). `/Length` is stamped at write time.
+  PdfRef addRawStream(PdfDict dict, List<int> bytes) =>
+      _writer.addStream(dict, Uint8List.fromList(bytes));
+
   /// Add any value as a new object (font dicts, ExtGStates, …).
   PdfRef newObject(PdfValue v) => _writer.add(v);
+
+  /// Attach an extra entry to the saved document's `/Catalog` dictionary
+  /// (for example `/AcroForm` when preserving or rewriting interactive forms).
+  void setCatalogEntry(String key, PdfValue value) {
+    _catalogExtras[key] = value;
+  }
+
+  /// Update a page's dictionary after [save] or during page mutation by
+  /// attaching a callback that runs right after all pages are materialized.
+  void updatePageDict(
+      int index, void Function(PdfDict pageDict, PdfRef pageRef) fn) {
+    _pageDictHooks.putIfAbsent(index, () => []).add(fn);
+  }
 
   /// Number of pages currently in the document.
   int get pageCount => _pages.length;
@@ -125,6 +146,12 @@ final class PdfDocument {
       final _RawPage r => _rawBox(r.dict),
     };
   }
+
+  /// Resolve a direct or indirect [PdfValue] owned by this document's writer
+  /// (for use inside [updatePageDict] callbacks where references have already
+  /// been renumbered into writer space).
+  PdfValue? resolveWriterValue(PdfValue? value) =>
+      value is PdfRef ? _writer.own(value) : value;
 
   /// Effective rotation of page [index]: `((original + delta) % 360 + 360) % 360`.
   int pageRotation(int index) {
@@ -164,6 +191,17 @@ final class PdfDocument {
       }
     }
 
+    _pageDictHooks.forEach((idx, hooks) {
+      if (idx < 0 || idx >= _pages.length) return;
+      final ref = pageRefs[idx];
+      final dict = _writer.own(ref);
+      if (dict is PdfDict) {
+        for (final h in hooks) {
+          h(dict, ref);
+        }
+      }
+    });
+
     final pagesRoot = _writer.add(PdfDict({
       '/Type': const PdfName('Pages'),
       '/Kids': PdfArray(pageRefs),
@@ -172,6 +210,7 @@ final class PdfDocument {
     final catalog = _writer.add(PdfDict({
       '/Type': const PdfName('Catalog'),
       '/Pages': pagesRoot,
+      ..._catalogExtras,
     }));
     return (name: name, bytes: _writer.build(root: catalog));
   }
