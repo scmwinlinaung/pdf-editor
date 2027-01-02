@@ -7,11 +7,17 @@ import { ToolWorkflow } from '@/components/tools/ToolWorkflow';
 import { PdfEditor } from '@/components/editor/PdfEditor';
 import { Button } from '@/components/ui';
 import { clearSession, loadSession, saveSession } from '@/lib/sessionStore';
+import { useLocale } from '@/i18n/LocaleProvider';
+import { SHARED_TOOL_UI } from '@/i18n/toolUi/shared';
+import { EDITOR_TOOLS_UI } from '@/i18n/toolUi/editor';
 
 const tool = getTool('sign-pdf')!;
 const MAX_SESSION_MB = 80;
 
 export function SignClient() {
+  const { locale, fmt } = useLocale();
+  const shared = SHARED_TOOL_UI[locale];
+  const ui = EDITOR_TOOLS_UI[locale];
   const [items, setItems] = useState<EditorItem[]>([]);
   // refreshed drafts: remount ToolWorkflow with initialFiles on Resume
   const [workflowKey, setWorkflowKey] = useState(0);
@@ -67,14 +73,14 @@ export function SignClient() {
       {restore && !stagedFile && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4">
           <p className="text-sm text-amber-900">
-            You have an unsaved session — <strong>{restore.file.name}</strong> (saved {minAgo} min ago).
+            {shared.unsavedSessionPrefix} <strong>{restore.file.name}</strong> ({fmt(shared.savedMinAgo, { min: minAgo })}).
           </p>
           <div className="flex gap-2">
             <Button size="md" onClick={resumeSession}>
-              Resume session
+              {shared.resumeSession}
             </Button>
             <Button size="md" variant="secondary" onClick={discardSession}>
-              Discard
+              {shared.discard}
             </Button>
           </div>
         </div>
@@ -89,7 +95,7 @@ export function SignClient() {
         }}
         options={{ items, outputSuffix: 'signed' }}
         initialFiles={restore && stagedFile === restore.file ? [restore.file] : undefined}
-        actionLabel="Sign PDF"
+        actionLabel={ui.signAction}
         hideAction
         workspace={({ files, process, reset }) => {
           const f = files[0] ?? null;
@@ -106,7 +112,7 @@ export function SignClient() {
                   onClick={reset}
                   className="shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium text-slate-300 hover:bg-slate-700 hover:text-white"
                 >
-                  ✕ Exit
+                  {shared.exit}
                 </button>
               </div>
               <div className="min-h-0 flex-1">
@@ -117,7 +123,7 @@ export function SignClient() {
                   onChange={setItems}
                   onDone={process}
                   doneDisabled={items.length === 0}
-                  doneLabel="Done"
+                  doneLabel={shared.done}
                 />
               </div>
             </div>

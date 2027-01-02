@@ -7,6 +7,7 @@ import { saveBlob, zipAndSave } from '@/lib/download';
 import { formatBytes } from '@/lib/files';
 import { Button } from '@/components/ui';
 import { useLocale } from '@/i18n/LocaleProvider';
+import { SHARED_TOOL_UI } from '@/i18n/toolUi/shared';
 import { PagePreview } from './PagePreview';
 
 interface ResultPanelProps {
@@ -29,13 +30,14 @@ function AudioPreview({ blob }: { blob: Blob }) {
 
 /** Inline pdf.js preview (page navigation built in); pdf.js lazy-loads. */
 function PdfPreview({ blob, name }: { blob: Blob; name: string }) {
+  const { locale } = useLocale();
   const file = useMemo(
     () => new File([blob], name, { type: blob.type || 'application/pdf' }),
     [blob, name],
   );
   return (
     <div className="mt-3" data-testid="pdf-preview">
-      <PagePreview file={file} label="Document preview" />
+      <PagePreview file={file} label={SHARED_TOOL_UI[locale].documentPreview} />
     </div>
   );
 }

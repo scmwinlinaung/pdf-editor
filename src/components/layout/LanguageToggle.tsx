@@ -29,16 +29,21 @@ const NON_TOOL_SLUGS = new Set<string>([
   'guides',
 ]);
 
-function localizedToolHref(slug: string, locale: Locale): string {
+const LOCALIZED_INFO_SLUGS = new Set<string>(['about', 'contact', 'privacy', 'terms']);
+
+function localizedRouteHref(slug: string, locale: Locale): string {
   return locale === 'en' ? `/${slug}/` : `/${locale}/${slug}/`;
 }
 
-function detectToolSlug(pathname: string): string | null {
+function detectRoutableSlug(pathname: string): string | null {
   const parts = pathname.split('/').filter(Boolean);
   if (parts.length === 1 && !NON_TOOL_SLUGS.has(parts[0])) {
     return parts[0];
   }
-  if (parts.length === 2 && NON_EN_SET.has(parts[0])) {
+  if (parts.length === 1 && LOCALIZED_INFO_SLUGS.has(parts[0])) {
+    return parts[0];
+  }
+  if (parts.length === 2 && NON_EN_SET.has(parts[0]) && parts[1] !== 'changelog' && parts[1] !== 'guides' && parts[1] !== 'notes') {
     return parts[1];
   }
   return null;
@@ -47,9 +52,9 @@ function detectToolSlug(pathname: string): string | null {
 /** Language switcher — a compact dropdown (8 locales don't fit as a pill
  * row) that works in both the desktop header and the mobile drawer. Native
  * <details> keeps it framework-free and export-safe; selecting an option
- * closes it. On tool pages (/<slug>/ or /<locale>/<slug>/), switching
- * navigates directly to that language's static localized tool page; on other
- * pages it switches UI copy in place. */
+ * closes it. On tool & localized info pages (/<slug>/ or /<locale>/<slug>/),
+ * switching navigates directly to that language's static localized page; on
+ * other pages it switches UI copy in place. */
 export function LanguageToggle() {
   const { locale, setLocale, t } = useLocale();
   const pathname = usePathname() ?? '/';
@@ -57,15 +62,15 @@ export function LanguageToggle() {
 
   function handleSelect(next: Locale, detailsEl: HTMLDetailsElement | null) {
     detailsEl?.removeAttribute('open');
-    const toolSlug = detectToolSlug(pathname);
-    if (toolSlug) {
+    const slug = detectRoutableSlug(pathname);
+    if (slug) {
       try {
         localStorage.setItem(LOCALE_KEY, next);
       } catch {
         // ignore storage errors
       }
       setLocale(next);
-      router.push(localizedToolHref(toolSlug, next));
+      router.push(localizedRouteHref(slug, next));
       return;
     }
     setLocale(next);

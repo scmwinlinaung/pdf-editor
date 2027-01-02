@@ -6,27 +6,31 @@ import { getTool } from '@/lib/tools';
 import { unlockPdf } from '@/lib/tools/unlock';
 import { ToolWorkflow } from '@/components/tools/ToolWorkflow';
 import { Label, TextInput } from '@/components/ui';
+import { useLocale } from '@/i18n/LocaleProvider';
+import { SECURITY_TOOLS_UI } from '@/i18n/toolUi/security';
 
 const tool = getTool('unlock-pdf')!;
 
 export function UnlockClient() {
+  const { locale } = useLocale();
+  const ui = SECURITY_TOOLS_UI[locale];
   const [password, setPassword] = useState('');
 
   const optionsForm = (
     <div>
-      <Label htmlFor="pw">Current password</Label>
+      <Label htmlFor="pw">{ui.unlockPwLabel}</Label>
       <TextInput
         id="pw"
         type="password"
         value={password}
         onChange={(e) => setPassword(e.target.value)}
-        placeholder="The password you use to open this PDF"
+        placeholder={ui.unlockPwPlaceholder}
         autoComplete="off"
         className="mt-1"
       />
       <p className="mt-2 flex items-center gap-1.5 text-xs text-slate-400">
         <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-        Used only inside your browser to decrypt the file — never sent anywhere.
+        {ui.unlockPrivacyNote}
       </p>
     </div>
   );
@@ -37,7 +41,7 @@ export function UnlockClient() {
       run={unlockPdf}
       options={{ password }}
       optionsForm={optionsForm}
-      actionLabel="Unlock PDF"
+      actionLabel={ui.unlockAction}
       actionDisabled={password.length === 0}
     />
   );

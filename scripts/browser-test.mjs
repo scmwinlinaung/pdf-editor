@@ -2471,6 +2471,92 @@ if (process.env.HANDWRITING_E2E) {
 }
 
 {
+  // Stage 3 i18n Phase 3: localized info pages (28 pages), sitemap hreflang, localized home cards & interactive tool UI
+  const page = await newPage();
+
+  // Localized info pages render native-language H1, canonical, hreflang, localized links & no raw template tokens
+  const infoCases = [
+    { locale: 'my', slug: 'about', h1Re: /PDF Editor Asia အကြောင်း/, linkHref: '/my/merge-pdf/' },
+    { locale: 'my', slug: 'contact', h1Re: /ဆက်သွယ်ရန်/ },
+    { locale: 'es', slug: 'privacy', h1Re: /Política de privacidad/ },
+    { locale: 'ja', slug: 'terms', h1Re: /利用規約/, linkHref: '/guides/' },
+  ];
+  for (const c of infoCases) {
+    await page.goto(`${BASE}/${c.locale}/${c.slug}/`, { waitUntil: 'networkidle' });
+    const wrapperLang = await page.locator(`div[lang="${c.locale}"][data-locale="${c.locale}"]`).count();
+    const canonical = await page.locator('link[rel="canonical"]').getAttribute('href');
+    const enAlt = await page.locator('link[rel="alternate"][hreflang="en"]').getAttribute('href');
+    const h1 = (await page.locator('h1').innerText()).trim();
+    const bodyText = await page.locator('main').innerText();
+    const hasRawToken = /\{[a-z0-9-]+\}/.test(bodyText);
+    const hasExpectedLink = c.linkHref ? (await page.locator(`a[href="${c.linkHref}"]`).count()) >= 1 : true;
+    check(
+      `i18n Phase 3: /${c.locale}/${c.slug}/ renders localized info page with canonical + hreflang`,
+      wrapperLang === 1 &&
+        Boolean(canonical?.endsWith(`/${c.locale}/${c.slug}/`)) &&
+        Boolean(enAlt?.endsWith(`/${c.slug}/`)) &&
+        c.h1Re.test(h1) &&
+        !hasRawToken &&
+        hasExpectedLink,
+      `h1=${h1} rawToken=${hasRawToken}`,
+    );
+  }
+
+  // Sitemap includes localized homepages & info pages
+  const sitemapXml = await (await fetch(`${BASE}/sitemap.xml`)).text();
+  check(
+    'i18n Phase 3: sitemap.xml lists localized homepages & info pages (/my/, /es/, /my/about/, /es/privacy/, /ja/terms/)',
+    sitemapXml.includes('/my/') && sitemapXml.includes('/es/') && sitemapXml.includes('/my/about/') && sitemapXml.includes('/es/privacy/') && sitemapXml.includes('/ja/terms/'),
+  );
+
+  // Localized homepages render canonical, hreflang, translated tool cards & localized footer info links
+  for (const h of [
+    { locale: 'my', cardText: 'PDF ပေါင်းရန်', footerHref: '/my/privacy/' },
+    { locale: 'es', cardText: 'Combinar PDF', footerHref: '/es/about/' },
+    { locale: 'ja', cardText: 'PDF 結合', footerHref: '/ja/terms/' },
+  ]) {
+    await page.goto(`${BASE}/${h.locale}/`, { waitUntil: 'networkidle' });
+    const canonical = await page.locator('link[rel="canonical"]').getAttribute('href');
+    const enAlt = await page.locator('link[rel="alternate"][hreflang="en"]').getAttribute('href');
+    const hasCard = (await page.getByText(h.cardText).count()) >= 1;
+    const hasFooter = (await page.locator(`footer a[href="${h.footerHref}"]`).count()) >= 1;
+    check(
+      `i18n Phase 3: /${h.locale}/ homepage renders canonical, hreflang, localized tool card & footer link`,
+      Boolean(canonical?.endsWith(`/${h.locale}/`)) &&
+        Boolean(enAlt?.endsWith('/')) &&
+        hasCard &&
+        hasFooter,
+      `canonical=${canonical} card=${hasCard} footer=${hasFooter}`,
+    );
+  }
+
+  // Interactive tool workspaces render localized controls across Burmese, Spanish & Japanese
+  await page.goto(`${BASE}/my/fill-pdf-forms/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-form.pdf');
+  await page.getByLabel(/ဖောင်ကို ပုံသေချုပ်မည်/).waitFor({ timeout: 20000 });
+  const mySubmitVisible = await page.getByRole('button', { name: 'PDF ဖောင်ဖြည့်မည်', exact: true }).isVisible();
+  check('i18n Phase 3: /my/fill-pdf-forms/ renders Burmese form controls & submit button', mySubmitVisible);
+
+  await page.goto(`${BASE}/es/merge-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles(['/tmp/test-a.pdf', '/tmp/test-b.pdf']);
+  const esMergeBtn = page.getByRole('button', { name: 'Combinar PDF', exact: true });
+  await esMergeBtn.waitFor({ timeout: 15000 });
+  await esMergeBtn.click();
+  await page.getByText('¡Listo!').waitFor({ timeout: 30000 });
+  check('i18n Phase 3: /es/merge-pdf/ executes merge with Spanish button & completion state', true);
+
+  await page.goto(`${BASE}/ja/edit-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
+  await page.getByRole('button', { name: '印刷', exact: true }).waitFor({ timeout: 30000 });
+  const jaSecureVisible = await page.getByRole('button', { name: '保護', exact: true }).isVisible();
+  const jaEditTextVisible = await page.getByRole('button', { name: 'テキスト編集', exact: true }).isVisible();
+  check('i18n Phase 3: /ja/edit-pdf/ renders Japanese editor toolbar controls', jaSecureVisible && jaEditTextVisible);
+
+  await page.evaluate(() => localStorage.removeItem('pdfeditor-locale'));
+  await page.close();
+}
+
+{
   // i18n: the switcher dropdown swaps <html lang> + homepage copy; runs last
   // and restores 'en' so its localStorage write can't affect anything after.
   const page = await newPage();
@@ -2481,7 +2567,7 @@ if (process.env.HANDWRITING_E2E) {
     await toggle.click();
     await menu.getByRole('button', { name: new RegExp(`^${label}`) }).click();
     await page.waitForFunction((l) => document.documentElement.lang === l, locale);
-    await page.getByText(heading).waitFor({ timeout: 10000 });
+    await page.getByRole('heading', { name: heading }).waitFor({ timeout: 10000 });
     check(`i18n: ${locale} toggle sets lang + translated homepage copy`, true);
   }
   await switchTo('my', 'မြန်မာ', 'PDF ကိရိယာ အားလုံး');

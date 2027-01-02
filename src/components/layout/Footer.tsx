@@ -10,14 +10,14 @@ import { useLocale } from '@/i18n/LocaleProvider';
 const categories = toolsByCategory();
 
 export function Footer() {
-  const { t } = useLocale();
+  const { t, toolText, localePath } = useLocale();
   return (
     <footer className="mt-20 border-t border-slate-200 bg-slate-50">
       <div className="mx-auto max-w-6xl px-4 py-12">
         <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-7">
           <div className="lg:col-span-2">
             <Logo />
-            <p className="mt-3 max-w-xs text-sm text-slate-500">{SITE.tagline}</p>
+            <p className="mt-3 max-w-xs text-sm text-slate-500">{t.footer.tagline}</p>
             <p className="mt-3 text-sm font-medium text-emerald-700">
               {t.footer.browserPromise}
             </p>
@@ -28,16 +28,19 @@ export function Footer() {
                 {t.categories[category] as string}
               </div>
               <ul className="mt-3 space-y-2">
-                {tools.map((tool) => (
-                  <li key={tool.slug}>
-                    <Link
-                      href={`/${tool.slug}/`}
-                      className="text-sm text-slate-600 hover:text-brand-600"
-                    >
-                      {tool.name}
-                    </Link>
-                  </li>
-                ))}
+                {tools.map((tool) => {
+                  const loc = toolText(tool.slug, tool);
+                  return (
+                    <li key={tool.slug}>
+                      <Link
+                        href={localePath(`/${tool.slug}/`)}
+                        className="text-sm text-slate-600 hover:text-brand-600"
+                      >
+                        {loc.name}
+                      </Link>
+                    </li>
+                  );
+                })}
               </ul>
             </nav>
           ))}
@@ -60,7 +63,7 @@ export function Footer() {
             </div>
             <ul className="mt-3 space-y-2">
               <li>
-                <Link href="/about/" className="text-sm text-slate-600 hover:text-brand-600">
+                <Link href={localePath('/about/')} className="text-sm text-slate-600 hover:text-brand-600">
                   {t.common.about}
                 </Link>
               </li>
@@ -70,7 +73,7 @@ export function Footer() {
                 </Link>
               </li>
               <li>
-                <Link href="/contact/" className="text-sm text-slate-600 hover:text-brand-600">
+                <Link href={localePath('/contact/')} className="text-sm text-slate-600 hover:text-brand-600">
                   {t.footer.contact}
                 </Link>
               </li>
@@ -80,12 +83,12 @@ export function Footer() {
                 </Link>
               </li>
               <li>
-                <Link href="/privacy/" className="text-sm text-slate-600 hover:text-brand-600">
+                <Link href={localePath('/privacy/')} className="text-sm text-slate-600 hover:text-brand-600">
                   {t.footer.privacyPolicy}
                 </Link>
               </li>
               <li>
-                <Link href="/terms/" className="text-sm text-slate-600 hover:text-brand-600">
+                <Link href={localePath('/terms/')} className="text-sm text-slate-600 hover:text-brand-600">
                   {t.footer.termsOfService}
                 </Link>
               </li>

@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { DICTIONARIES, LOCALE_KEY, fmt, readStoredLocale, type Dictionary, type Locale } from './index';
+import { clientLocalePath, getToolCardText, type ToolCardText } from './toolCards';
 
 interface LocaleContextValue {
   locale: Locale;
@@ -12,6 +13,10 @@ interface LocaleContextValue {
   t: Dictionary;
   /** `{name}` interpolation for dictionary strings. */
   fmt: typeof fmt;
+  /** Localized tool name + tagline for client grids/menus (keeps SEO toolLocales server-only). */
+  toolText: (slug: string, fallback: ToolCardText) => ToolCardText;
+  /** Prefix tool/info routes with `/${locale}` when viewing a non-English locale. */
+  localePath: (path: string) => string;
 }
 
 const LocaleContext = createContext<LocaleContextValue>({
@@ -20,6 +25,8 @@ const LocaleContext = createContext<LocaleContextValue>({
   syncRouteLocale: () => {},
   t: DICTIONARIES.en,
   fmt,
+  toolText: (_slug, fallback) => fallback,
+  localePath: (path) => path,
 });
 
 export function LocaleProvider({ children }: { children: ReactNode }) {
@@ -47,9 +54,27 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
     document.documentElement.lang = next;
   }, []);
 
+  const toolText = useCallback(
+    (slug: string, fallback: ToolCardText) => getToolCardText(slug, locale, fallback),
+    [locale],
+  );
+
+  const localePath = useCallback(
+    (path: string) => clientLocalePath(path, locale),
+    [locale],
+  );
+
   const value = useMemo<LocaleContextValue>(
-    () => ({ locale, setLocale, syncRouteLocale, t: DICTIONARIES[locale], fmt }),
-    [locale, setLocale, syncRouteLocale],
+    () => ({
+      locale,
+      setLocale,
+      syncRouteLocale,
+      t: DICTIONARIES[locale],
+      fmt,
+      toolText,
+      localePath,
+    }),
+    [locale, setLocale, syncRouteLocale, toolText, localePath],
   );
 
   return <LocaleContext.Provider value={value}>{children}</LocaleContext.Provider>;

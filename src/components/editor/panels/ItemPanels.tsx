@@ -21,14 +21,16 @@ import { canUseOriginalFont, fontFamilyFromName } from '@/lib/pdf/fonts';
 import type { EditorTool } from '../toolbar/EditorToolbar';
 import { loadSavedStamps } from '../StampPad';
 import { Button, Range, TextInput } from '@/components/ui';
+import { useLocale } from '@/i18n/LocaleProvider';
+import { EDITOR_TOOLS_UI } from '@/i18n/toolUi/editor';
 
 const TEXT_COLORS = ['#111827', '#dc2626', '#1d4ed8', '#059669'];
 /** Weight presets — `black` (900) burns Noto Sans Black; the standard-14
  * have no heavier face than bold. */
 const TEXT_WEIGHTS = [
-  { label: 'Regular', bold: false, black: false, css: 400 },
-  { label: 'Bold', bold: true, black: false, css: 700 },
-  { label: 'Black', bold: true, black: true, css: 900 },
+  { bold: false, black: false, css: 400 },
+  { bold: true, black: false, css: 700 },
+  { bold: true, black: true, css: 900 },
 ];
 const COVER_COLORS = ['#ffffff', '#fff7ed', '#fef9c3'];
 const RECT_COLORS = ['#ffffff', '#fef9c3', '#fecaca'];
@@ -91,6 +93,18 @@ export function ItemPanels({
   replaceSpan,
   coverSpan,
 }: ItemPanelsProps) {
+  const { locale, fmt } = useLocale();
+  const ui = EDITOR_TOOLS_UI[locale];
+  const textWeights = [
+    { label: ui.weightRegular, bold: false, black: false, css: 400 },
+    { label: ui.weightBold, bold: true, black: false, css: 700 },
+    { label: ui.weightBlack, bold: true, black: true, css: 900 },
+  ];
+  const stampBorders = [
+    { value: 'none' as const, label: ui.borderNone },
+    { value: 'single' as const, label: ui.borderSingle },
+    { value: 'double' as const, label: ui.borderDouble },
+  ];
   const selectedWeightIdx =
     selected?.type === 'text' ? (selected.black ? 2 : selected.bold ? 1 : 0) : 0;
   // saved stamps persist in localStorage — refreshed when the selection changes
@@ -130,22 +144,22 @@ export function ItemPanels({
       {selected?.type === 'text' && (
         <div className="rounded-2xl border border-brand-200 bg-brand-50/50 p-4">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <p className="text-sm font-bold text-slate-700">Text options</p>
+            <p className="text-sm font-bold text-slate-700">{ui.textOptionsTitle}</p>
             <div className="flex gap-1.5">
               {editingId === selected.id && onCloseEditing ? (
                 <Button size="md" variant="secondary" onClick={onCloseEditing}>
-                  Finish editing
+                  {ui.finishEditingBtn}
                 </Button>
               ) : (
                 <Button size="md" variant="ghost" onClick={() => setEditingId(selected.id)}>
-                  Edit inline
+                  {ui.editInlineBtn}
                 </Button>
               )}
               <Button size="md" variant="ghost" onClick={() => removeItem(selected.id)}>
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
-                Remove
+                {ui.removeBtn}
               </Button>
-              <Button size="md" variant="ghost" onClick={() => setSelectedId(null)} aria-label="Close panel" title="Close panel">
+              <Button size="md" variant="ghost" onClick={() => setSelectedId(null)} aria-label={ui.closePanelAria} title={ui.closePanelAria}>
                 <XIcon className="h-4 w-4" aria-hidden="true" />
               </Button>
             </div>
@@ -153,10 +167,10 @@ export function ItemPanels({
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="sm:col-span-2">
               <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-medium text-slate-500">Font</p>
+                <p className="text-xs font-medium text-slate-500">{ui.fontLabel}</p>
                 {origActive && origLabel && (
-                  <span className="truncate text-[11px] font-medium text-brand-700" title={`Preserving original font: ${origLabel}`}>
-                    Original: {origLabel}
+                  <span className="truncate text-[11px] font-medium text-brand-700" title={`${ui.preservingOrigPrefix} ${origLabel}`}>
+                    {ui.origPrefix} {origLabel}
                   </span>
                 )}
               </div>
@@ -179,14 +193,14 @@ export function ItemPanels({
                         : 'bg-white text-slate-600 ring-slate-300 hover:bg-slate-50'
                     }`}
                   >
-                    Original
+                    {ui.fontOriginal}
                   </button>
                 )}
                 {(
                   [
-                    { id: 'sans-serif', label: 'Sans', sample: 'font-sans' },
-                    { id: 'serif', label: 'Serif', sample: 'font-serif' },
-                    { id: 'monospace', label: 'Mono', sample: 'font-mono' },
+                    { id: 'sans-serif', label: ui.fontSans, sample: 'font-sans' },
+                    { id: 'serif', label: ui.fontSerif, sample: 'font-serif' },
+                    { id: 'monospace', label: ui.fontMono, sample: 'font-mono' },
                   ] as const
                 ).map((f) => {
                   const active = !origActive && activeFamily === f.id;
@@ -209,24 +223,24 @@ export function ItemPanels({
               </div>
             </div>
             <div>
-              <p className="text-xs font-medium text-slate-500">Size ({Math.round(selected.fontSizeFrac * 1000) / 10}% of width)</p>
+              <p className="text-xs font-medium text-slate-500">{fmt(ui.sizeOfWidthLabel, { pct: Math.round(selected.fontSizeFrac * 1000) / 10 })}</p>
               <Range
                 min={0.008}
                 max={0.12}
                 step={0.001}
                 value={selected.fontSizeFrac}
                 onChange={(e) => updateItem(selected.id, { fontSizeFrac: Number(e.target.value) })}
-                aria-label="Text size"
+                aria-label={ui.textSizeAria}
               />
             </div>
             <div>
-              <p className="text-xs font-medium text-slate-500">Color</p>
+              <p className="text-xs font-medium text-slate-500">{ui.colorLabel}</p>
               <div className="mt-1.5 flex items-center gap-2">
                 {TEXT_COLORS.map((c) => (
                   <button
                     key={c}
                     type="button"
-                    aria-label={`Text color ${c}`}
+                    aria-label={`${ui.textColorAriaPrefix} ${c}`}
                     aria-pressed={selected.color.toLowerCase() === c.toLowerCase()}
                     onClick={() => updateItem(selected.id, { color: c })}
                     className={`h-7 w-7 rounded-full ring-2 ring-offset-2 transition-all ${
@@ -236,8 +250,8 @@ export function ItemPanels({
                   />
                 ))}
                 <label
-                  title="Custom text color"
-                  aria-label="Custom text color"
+                  title={ui.customTextColor}
+                  aria-label={ui.customTextColor}
                   className={`relative flex h-7 w-7 cursor-pointer items-center justify-center rounded-full ring-2 ring-offset-2 transition-all ${
                     isCustomColor ? 'ring-brand-600' : 'ring-slate-300'
                   }`}
@@ -249,7 +263,7 @@ export function ItemPanels({
                 >
                   <input
                     type="color"
-                    aria-label="Custom text color"
+                    aria-label={ui.customTextColor}
                     value={selected.color}
                     onChange={(e) => updateItem(selected.id, { color: e.target.value })}
                     className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
@@ -260,7 +274,7 @@ export function ItemPanels({
             <div className="sm:col-span-2">
               <div className="flex items-center justify-between">
                 <p className="text-xs font-medium text-slate-500">
-                  Weight ({TEXT_WEIGHTS[selectedWeightIdx].label})
+                  {ui.weightLabel} ({textWeights[selectedWeightIdx].label})
                 </p>
                 <button
                   type="button"
@@ -273,30 +287,30 @@ export function ItemPanels({
                   }`}
                 >
                   <Italic className="h-3.5 w-3.5" aria-hidden="true" />
-                  Italic
+                  {ui.italicBtn}
                 </button>
               </div>
               <Range
                 min={1}
-                max={TEXT_WEIGHTS.length}
+                max={textWeights.length}
                 step={1}
                 value={selectedWeightIdx + 1}
                 onChange={(e) => {
-                  const w = TEXT_WEIGHTS[Number(e.target.value) - 1];
+                  const w = textWeights[Number(e.target.value) - 1];
                   updateItem(selected.id, { bold: w.bold, black: w.black });
                 }}
-                aria-label="Text weight"
+                aria-label={ui.textWeightAria}
                 className="mt-1.5"
               />
               <div className="flex justify-between text-[10px] font-medium text-slate-400">
-                {TEXT_WEIGHTS.map((w) => (
-                  <span key={w.label} style={{ fontWeight: w.css }}>{w.label}</span>
+                {textWeights.map((w, idx) => (
+                  <span key={idx} style={{ fontWeight: w.css }}>{w.label}</span>
                 ))}
               </div>
             </div>
           </div>
           <div className="mt-3">
-            <p className="text-xs font-medium text-slate-500">Cover behind text (white-out old text, then retype)</p>
+            <p className="text-xs font-medium text-slate-500">{ui.coverBehindLabel}</p>
             <div className="mt-1.5 flex gap-2">
               <button
                 type="button"
@@ -304,13 +318,13 @@ export function ItemPanels({
                 onClick={() => updateItem(selected.id, { backgroundColor: undefined })}
                 className={`rounded-lg px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${!selected.backgroundColor ? 'bg-brand-600 text-white ring-brand-600' : 'bg-white text-slate-600 ring-slate-300'}`}
               >
-                None
+                {ui.borderNone}
               </button>
               {COVER_COLORS.map((c) => (
                 <button
                   key={c}
                   type="button"
-                  aria-label={`Cover color ${c}`}
+                  aria-label={`${ui.coverColorAriaPrefix} ${c}`}
                   aria-pressed={selected.backgroundColor === c}
                   onClick={() => updateItem(selected.id, { backgroundColor: c })}
                   className={`h-7 w-7 rounded-full border border-slate-300 ring-2 ring-offset-2 transition-all ${selected.backgroundColor === c ? 'ring-brand-600' : 'ring-transparent'}`}
@@ -326,7 +340,7 @@ export function ItemPanels({
       {selected?.type === 'rect' && (
         <div className="rounded-2xl border border-brand-200 bg-brand-50/50 p-4">
           <div className="mb-2 flex items-center justify-between">
-            <p className="text-sm font-bold text-slate-700">White-out box</p>
+            <p className="text-sm font-bold text-slate-700">{ui.whiteoutTitle}</p>
             <div className="flex gap-2">
               <Button
                 size="md"
@@ -334,27 +348,27 @@ export function ItemPanels({
                 onClick={() =>
                   reorderSelected(items.indexOf(selected) === items.length - 1 ? 'back' : 'front')
                 }
-                title="Change stacking order"
+                title={ui.stackTitle}
               >
                 {items.indexOf(selected) === items.length - 1 ? <ArrowUpToLine className="h-4 w-4" aria-hidden="true" /> : <ArrowDownToLine className="h-4 w-4" aria-hidden="true" />}
-                Stack
+                {ui.stackBtn}
               </Button>
               <Button size="md" variant="ghost" onClick={() => removeItem(selected.id)}>
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
-                Remove
+                {ui.removeBtn}
               </Button>
-              <Button size="md" variant="ghost" onClick={() => setSelectedId(null)} aria-label="Close panel" title="Close panel">
+              <Button size="md" variant="ghost" onClick={() => setSelectedId(null)} aria-label={ui.closePanelAria} title={ui.closePanelAria}>
                 <XIcon className="h-4 w-4" aria-hidden="true" />
               </Button>
             </div>
           </div>
-          <p className="text-xs font-medium text-slate-500">Fill</p>
+          <p className="text-xs font-medium text-slate-500">{ui.fillLabel}</p>
           <div className="mt-1.5 flex gap-2">
             {RECT_COLORS.map((c) => (
               <button
                 key={c}
                 type="button"
-                aria-label={`Box color ${c}`}
+                aria-label={`${ui.boxColorAriaPrefix} ${c}`}
                 aria-pressed={selected.color === c}
                 onClick={() => updateItem(selected.id, { color: c })}
                 className={`h-7 w-7 rounded-full border border-slate-300 ring-2 ring-offset-2 transition-all ${selected.color === c ? 'ring-brand-600' : 'ring-transparent'}`}
@@ -362,7 +376,7 @@ export function ItemPanels({
               />
             ))}
           </div>
-          <p className="mt-2 text-xs text-slate-400">Drag the box to position · drag the blue handle to resize.</p>
+          <p className="mt-2 text-xs text-slate-400">{ui.whiteoutHint}</p>
         </div>
       )}
 
@@ -370,7 +384,7 @@ export function ItemPanels({
       {selected?.type === 'image' && croppingId !== selected.id && (
         <div className="rounded-2xl border border-brand-200 bg-brand-50/50 p-4">
           <div className="mb-2 flex items-center justify-between">
-            <p className="text-sm font-bold text-slate-700">Image options</p>
+            <p className="text-sm font-bold text-slate-700">{ui.imageOptionsTitle}</p>
             <div className="flex gap-2">
               <Button
                 size="md"
@@ -378,48 +392,48 @@ export function ItemPanels({
                 onClick={() =>
                   reorderSelected(items.indexOf(selected) === items.length - 1 ? 'back' : 'front')
                 }
-                title="Change stacking order"
+                title={ui.stackTitle}
               >
                 {items.indexOf(selected) === items.length - 1 ? (
                   <ArrowUpToLine className="h-4 w-4" aria-hidden="true" />
                 ) : (
                   <ArrowDownToLine className="h-4 w-4" aria-hidden="true" />
                 )}
-                Stack
+                {ui.stackBtn}
               </Button>
               <Button size="md" variant="ghost" onClick={() => removeItem(selected.id)}>
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
-                Remove
+                {ui.removeBtn}
               </Button>
-              <Button size="md" variant="ghost" onClick={() => setSelectedId(null)} aria-label="Close panel" title="Close panel">
+              <Button size="md" variant="ghost" onClick={() => setSelectedId(null)} aria-label={ui.closePanelAria} title={ui.closePanelAria}>
                 <XIcon className="h-4 w-4" aria-hidden="true" />
               </Button>
             </div>
           </div>
-          <p className="text-xs font-medium text-slate-500">Transform</p>
+          <p className="text-xs font-medium text-slate-500">{ui.transformLabel}</p>
           <div className="mt-1.5 flex flex-wrap gap-2">
             <Button size="md" variant="secondary" disabled={transformBusy} onClick={() => transformSelectedImage('rotate-l')}>
               <RotateCcw className="h-4 w-4" aria-hidden="true" />
-              Rotate left
+              {ui.rotateLeftBtn}
             </Button>
             <Button size="md" variant="secondary" disabled={transformBusy} onClick={() => transformSelectedImage('rotate-r')}>
               <RotateCw className="h-4 w-4" aria-hidden="true" />
-              Rotate right
+              {ui.rotateRightBtn}
             </Button>
             <Button size="md" variant="secondary" disabled={transformBusy} onClick={() => transformSelectedImage('flip-h')}>
               <FlipHorizontal className="h-4 w-4" aria-hidden="true" />
-              Flip
+              {ui.flipBtn}
             </Button>
             <Button size="md" variant="secondary" disabled={transformBusy} onClick={() => transformSelectedImage('flip-v')}>
               <FlipVertical className="h-4 w-4" aria-hidden="true" />
-              Flip vertical
+              {ui.flipVerticalBtn}
             </Button>
             <Button size="md" variant="secondary" disabled={transformBusy} onClick={startCrop}>
               <Crop className="h-4 w-4" aria-hidden="true" />
-              Crop
+              {ui.cropBtn}
             </Button>
           </div>
-          <p className="mt-2 text-xs text-slate-400">Drag to move · corner handle keeps the shape · side handles stretch width/height.</p>
+          <p className="mt-2 text-xs text-slate-400">{ui.imageHint}</p>
         </div>
       )}
 
@@ -427,26 +441,26 @@ export function ItemPanels({
       {selected?.type === 'ink' && (
         <div className="rounded-2xl border border-brand-200 bg-brand-50/50 p-4">
           <div className="mb-2 flex items-center justify-between">
-            <p className="text-sm font-bold text-slate-700">Drawing</p>
+            <p className="text-sm font-bold text-slate-700">{ui.drawingTitle}</p>
             <div className="flex gap-2">
               <Button size="md" variant="ghost" onClick={() => removeItem(selected.id)}>
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
-                Remove
+                {ui.removeBtn}
               </Button>
-              <Button size="md" variant="ghost" onClick={() => setSelectedId(null)} aria-label="Close panel" title="Close panel">
+              <Button size="md" variant="ghost" onClick={() => setSelectedId(null)} aria-label={ui.closePanelAria} title={ui.closePanelAria}>
                 <XIcon className="h-4 w-4" aria-hidden="true" />
               </Button>
             </div>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <p className="text-xs font-medium text-slate-500">Color</p>
+              <p className="text-xs font-medium text-slate-500">{ui.colorLabel}</p>
               <div className="mt-1.5 flex gap-2">
                 {INK_COLORS.map((c) => (
                   <button
                     key={c}
                     type="button"
-                    aria-label={`Drawing color ${c}`}
+                    aria-label={`${ui.drawingColorAriaPrefix} ${c}`}
                     aria-pressed={selected.color === c}
                     onClick={() => updateItem(selected.id, { color: c })}
                     className={`h-7 w-7 rounded-full ring-2 ring-offset-2 transition-all ${selected.color === c ? 'ring-brand-600' : 'ring-transparent'}`}
@@ -456,7 +470,7 @@ export function ItemPanels({
               </div>
             </div>
             <div>
-              <p className="text-xs font-medium text-slate-500">Stroke width</p>
+              <p className="text-xs font-medium text-slate-500">{ui.strokeWidthLabel}</p>
               <Range
                 min={0.002}
                 max={0.02}
@@ -464,11 +478,11 @@ export function ItemPanels({
                 value={selected.widthFrac}
                 onChange={(e) => updateItem(selected.id, { widthFrac: Number(e.target.value) })}
                 className="mt-2"
-                aria-label="Stroke width"
+                aria-label={ui.strokeWidthAria}
               />
             </div>
           </div>
-          <p className="mt-2 text-xs text-slate-400">Drag to move the whole drawing.</p>
+          <p className="mt-2 text-xs text-slate-400">{ui.drawingHint}</p>
         </div>
       )}
 
@@ -476,47 +490,47 @@ export function ItemPanels({
       {selected?.type === 'stamp' && (
         <div className="rounded-2xl border border-brand-200 bg-brand-50/50 p-4">
           <div className="mb-2 flex items-center justify-between">
-            <p className="text-sm font-bold text-slate-700">Stamp options</p>
+            <p className="text-sm font-bold text-slate-700">{ui.stampOptionsTitle}</p>
             <div className="flex gap-2">
               <Button size="md" variant="ghost" onClick={() => removeItem(selected.id)}>
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
-                Remove
+                {ui.removeBtn}
               </Button>
-              <Button size="md" variant="ghost" onClick={() => setSelectedId(null)} aria-label="Close panel" title="Close panel">
+              <Button size="md" variant="ghost" onClick={() => setSelectedId(null)} aria-label={ui.closePanelAria} title={ui.closePanelAria}>
                 <XIcon className="h-4 w-4" aria-hidden="true" />
               </Button>
             </div>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <p className="text-xs font-medium text-slate-500">Text</p>
+              <p className="text-xs font-medium text-slate-500">{ui.stampTextLabel}</p>
               <TextInput
                 value={selected.text}
                 onChange={(e) => updateItem(selected.id, { text: e.target.value.toUpperCase().slice(0, 24) })}
-                aria-label="Stamp text"
+                aria-label={ui.stampTextAria}
                 maxLength={24}
                 className="mt-1 uppercase"
               />
             </div>
             <div>
-              <p className="text-xs font-medium text-slate-500">Size ({Math.round(selected.fontSizeFrac * 1000) / 10}% of width)</p>
+              <p className="text-xs font-medium text-slate-500">{fmt(ui.sizeOfWidthLabel, { pct: Math.round(selected.fontSizeFrac * 1000) / 10 })}</p>
               <Range
                 min={0.02}
                 max={0.15}
                 step={0.005}
                 value={selected.fontSizeFrac}
                 onChange={(e) => updateItem(selected.id, { fontSizeFrac: Number(e.target.value) })}
-                aria-label="Stamp size"
+                aria-label={ui.stampSizeAria}
               />
             </div>
             <div>
-              <p className="text-xs font-medium text-slate-500">Color</p>
+              <p className="text-xs font-medium text-slate-500">{ui.colorLabel}</p>
               <div className="mt-1.5 flex gap-2">
                 {STAMP_COLORS.map((c) => (
                   <button
                     key={c}
                     type="button"
-                    aria-label={`Stamp color ${c}`}
+                    aria-label={`${ui.stampColorAriaPrefix} ${c}`}
                     aria-pressed={selected.color === c}
                     onClick={() => updateItem(selected.id, { color: c })}
                     className={`h-7 w-7 rounded-full ring-2 ring-offset-2 transition-all ${selected.color === c ? 'ring-brand-600' : 'ring-transparent'}`}
@@ -526,33 +540,33 @@ export function ItemPanels({
               </div>
             </div>
             <div>
-              <p className="text-xs font-medium text-slate-500">Width</p>
+              <p className="text-xs font-medium text-slate-500">{ui.stampWidthLabel}</p>
               <Range
                 min={0.2}
                 max={0.85}
                 step={0.01}
                 value={selected.wFrac}
                 onChange={(e) => updateItem(selected.id, { wFrac: Number(e.target.value) })}
-                aria-label="Stamp width"
+                aria-label={ui.stampWidthAria}
                 className="mt-2"
               />
             </div>
             <div className="sm:col-span-2">
-              <p className="text-xs font-medium text-slate-500">Rotation ({selected.rotDeg}°)</p>
+              <p className="text-xs font-medium text-slate-500">{fmt(ui.stampRotationLabel, { deg: selected.rotDeg })}</p>
               <Range
                 min={-45}
                 max={45}
                 step={5}
                 value={selected.rotDeg}
                 onChange={(e) => updateItem(selected.id, { rotDeg: Number(e.target.value) })}
-                aria-label="Stamp rotation"
+                aria-label={ui.stampRotationAria}
               />
               <div className="mt-1 flex gap-1.5">
                 {STAMP_ANGLES.map((a) => (
                   <button
                     key={a}
                     type="button"
-                    aria-label={`Rotate ${a} degrees`}
+                    aria-label={`${ui.rotateDegAriaPrefix} ${a} ${ui.rotateDegAriaSuffix}`}
                     aria-pressed={selected.rotDeg === a}
                     onClick={() => updateItem(selected.id, { rotDeg: a })}
                     className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset transition-colors ${
@@ -565,24 +579,20 @@ export function ItemPanels({
               </div>
             </div>
             <div className="sm:col-span-2">
-              <p className="text-xs font-medium text-slate-500">Opacity ({Math.round(selected.opacity * 100)}%)</p>
+              <p className="text-xs font-medium text-slate-500">{fmt(ui.stampOpacityLabel, { pct: Math.round(selected.opacity * 100) })}</p>
               <Range
                 min={0.3}
                 max={1}
                 step={0.05}
                 value={selected.opacity}
                 onChange={(e) => updateItem(selected.id, { opacity: Number(e.target.value) })}
-                aria-label="Stamp opacity"
+                aria-label={ui.stampOpacityAria}
               />
             </div>
             <div className="sm:col-span-2">
-              <p className="text-xs font-medium text-slate-500">Border</p>
+              <p className="text-xs font-medium text-slate-500">{ui.stampBorderLabel}</p>
               <div className="mt-1.5 flex gap-2">
-                {([
-                  { value: 'none', label: 'None' },
-                  { value: 'single', label: 'Single' },
-                  { value: 'double', label: 'Double' },
-                ] as const).map((b) => (
+                {stampBorders.map((b) => (
                   <button
                     key={b.value}
                     type="button"
@@ -599,13 +609,13 @@ export function ItemPanels({
             </div>
             {savedStamps.length > 0 && (
               <div className="sm:col-span-2">
-                <p className="text-xs font-medium text-slate-500">Saved stamps</p>
+                <p className="text-xs font-medium text-slate-500">{ui.savedStampsLabel}</p>
                 <div className="mt-1.5 flex flex-wrap gap-2">
                   {savedStamps.map((s) => (
                     <button
                       key={s.text}
                       type="button"
-                      aria-label={`Use saved stamp ${s.text}`}
+                      aria-label={`${ui.useSavedStampAriaPrefix} ${s.text}`}
                       onClick={() => updateItem(selected.id, { ...s })}
                       className="rounded-lg px-2 py-1 text-xs font-bold ring-1 ring-inset ring-slate-300 hover:bg-slate-50"
                       style={{ color: s.color, transform: `rotate(${s.rotDeg}deg)` }}
@@ -617,7 +627,7 @@ export function ItemPanels({
               </div>
             )}
           </div>
-          <p className="mt-2 text-xs text-slate-400">Drag to move · corner handle grows the whole mark · rotation keeps the border and text together.</p>
+          <p className="mt-2 text-xs text-slate-400">{ui.stampHint}</p>
         </div>
       )}
 
@@ -626,7 +636,7 @@ export function ItemPanels({
         <div className="rounded-2xl border border-brand-200 bg-brand-50/50 p-4">
           {spanError ? (
             <p className="text-sm text-slate-500">
-              Couldn&apos;t detect images on this page — use White-out to cover them manually.
+              {ui.spanDetectError}
             </p>
           ) : selectedSpanIdx !== null && imageSpans?.[selectedSpanIdx] ? (
             (() => {
@@ -634,8 +644,8 @@ export function ItemPanels({
               return (
                 <>
                   <div className="mb-2 flex items-center justify-between">
-                    <p className="text-sm font-bold text-slate-700">Existing image</p>
-                    <Button size="md" variant="ghost" onClick={() => setSelectedSpanIdx(null)} aria-label="Close panel" title="Close panel">
+                    <p className="text-sm font-bold text-slate-700">{ui.existingImageTitle}</p>
+                    <Button size="md" variant="ghost" onClick={() => setSelectedSpanIdx(null)} aria-label={ui.closePanelAria} title={ui.closePanelAria}>
                       <XIcon className="h-4 w-4" aria-hidden="true" />
                     </Button>
                   </div>
@@ -644,24 +654,24 @@ export function ItemPanels({
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={span.previewUrl}
-                        alt="Existing image preview"
+                        alt={ui.existingImageAlt}
                         className="max-h-16 max-w-32 rounded border border-slate-200"
                       />
                     )}
                     <Button
                       size="md"
                       disabled={!span.previewUrl}
-                      title={span.previewUrl ? 'Lift this image out as a movable, resizable object' : "This image format can't be edited here — use Replace"}
+                      title={span.previewUrl ? ui.existingImageEditTitle : ui.existingImageCantEditTitle}
                       onClick={() => editExistingImage(span)}
                     >
                       <Pencil className="h-4 w-4" aria-hidden="true" />
-                      Edit
+                      {ui.editBtn}
                     </Button>
                     <label
                       className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-brand-700"
-                      title="Swap this image with one of yours"
+                      title={ui.replaceTitle}
                     >
-                      Replace…
+                      {ui.replaceBtn}
                       <input
                         type="file"
                         accept="image/png,image/jpeg"
@@ -675,20 +685,18 @@ export function ItemPanels({
                     </label>
                     <Button size="md" variant="secondary" onClick={() => coverSpan(span)}>
                       <Eraser className="h-4 w-4" aria-hidden="true" />
-                      Cover
+                      {ui.coverBtn}
                     </Button>
                   </div>
                   <p className="mt-2 text-xs text-slate-400">
-                    Edit lifts the image out as a movable, resizable object · Replace swaps in your
-                    picture · Cover paints a background-colored box over it. The original pixels stay
-                    underneath, just like white-out.
+                    {ui.existingImageNote}
                   </p>
                 </>
               );
             })()
           ) : (
             <p className="text-sm text-slate-500">
-              Hover an image on the page and click it to replace or cover it. (Image {imageSpans?.length ?? 0} found on this page.)
+              {fmt(ui.hoverImageHint, { count: imageSpans?.length ?? 0 })}
             </p>
           )}
         </div>

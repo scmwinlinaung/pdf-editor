@@ -14,7 +14,7 @@ const STEP_ICONS = [MousePointerClick, FileEdit, Download];
 const WHY_ICONS = [ShieldCheck, Wallet, Ban, Gauge, WifiOff];
 
 export function HomePage() {
-  const { t, fmt } = useLocale();
+  const { t, fmt, toolText, localePath } = useLocale();
   const steps = t.home.steps.map((s, i) => ({ ...s, icon: STEP_ICONS[i] }));
   const why = t.home.why.map((w, i) => ({
     ...w,
@@ -51,9 +51,16 @@ export function HomePage() {
           {t.home.toolsSub}
         </p>
         <div className="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-          {TOOLS.map((t) => (
-            <ToolCard key={t.slug} tool={t} />
-          ))}
+          {TOOLS.map((item) => {
+            const loc = toolText(item.slug, item);
+            return (
+              <ToolCard
+                key={item.slug}
+                tool={{ ...item, name: loc.name, tagline: loc.tagline }}
+                href={localePath(`/${item.slug}/`)}
+              />
+            );
+          })}
         </div>
       </section>
 
@@ -67,7 +74,7 @@ export function HomePage() {
         </p>
         <div className="mt-8 grid gap-4 sm:grid-cols-2">
           <Link
-            href="/pdf-to-speech/"
+            href={localePath('/pdf-to-speech/')}
             className="group rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition-all hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-md"
           >
             <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-50 text-brand-600 transition-colors group-hover:bg-brand-600 group-hover:text-white">
@@ -79,7 +86,7 @@ export function HomePage() {
             </p>
           </Link>
           <Link
-            href="/speech-to-pdf/"
+            href={localePath('/speech-to-pdf/')}
             className="group rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition-all hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-md"
           >
             <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-50 text-brand-600 transition-colors group-hover:bg-brand-600 group-hover:text-white">

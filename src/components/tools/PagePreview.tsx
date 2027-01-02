@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { getPdfJs } from '@/lib/pdf/pdfjs';
 import { fileToUint8Array } from '@/lib/files';
+import { useLocale } from '@/i18n/LocaleProvider';
+import { SHARED_TOOL_UI } from '@/i18n/toolUi/shared';
 
 const MAX_PREVIEW_WIDTH = 700;
 
@@ -34,7 +36,10 @@ interface PagePreviewProps {
  * Single-page pdf.js preview with a live overlay slot and page navigation —
  * a lightweight cousin of the editor's full workspace, for tool option forms.
  */
-export function PagePreview({ file, renderOverlay, label = 'Page preview' }: PagePreviewProps) {
+export function PagePreview({ file, renderOverlay, label }: PagePreviewProps) {
+  const { locale } = useLocale();
+  const shared = SHARED_TOOL_UI[locale];
+  const effectiveLabel = label ?? shared.pagePreview;
   const [doc, setDoc] = useState<import('pdfjs-dist').PDFDocumentProxy | null>(null);
   const [numPages, setNumPages] = useState(0);
   const [pageIdx, setPageIdx] = useState(0);
@@ -73,7 +78,7 @@ export function PagePreview({ file, renderOverlay, label = 'Page preview' }: Pag
         setNumPages(loaded.numPages);
         setPageIdx(0);
       } catch (err) {
-        if (!cancelled) setLoadError(err instanceof Error ? err.message : 'Preview unavailable');
+        if (!cancelled) setLoadError(err instanceof Error ? err.message : shared.previewUnavailable);
       }
     })();
     return () => {
@@ -112,10 +117,10 @@ export function PagePreview({ file, renderOverlay, label = 'Page preview' }: Pag
     } catch (err) {
       const name = (err as { name?: string } | undefined)?.name;
       if (name !== 'RenderingCancelledException' && name !== 'AbortException') {
-        setLoadError(err instanceof Error ? err.message : 'Preview failed');
+        setLoadError(err instanceof Error ? err.message : shared.previewFailed);
       }
     }
-  }, [doc, pageIdx, wrapperW]);
+  }, [doc, pageIdx, wrapperW, shared.previewFailed]);
 
   useEffect(() => {
     void renderPage();
@@ -129,7 +134,7 @@ export function PagePreview({ file, renderOverlay, label = 'Page preview' }: Pag
     <div className="flex min-w-0 flex-col gap-3">
       <div
         ref={wrapperRef}
-        aria-label={label}
+        aria-label={effectiveLabel}
         className="flex min-h-64 items-start justify-center overflow-auto rounded-xl bg-slate-700/40 p-3"
       >
         <div className="relative w-fit">
@@ -154,7 +159,7 @@ export function PagePreview({ file, renderOverlay, label = 'Page preview' }: Pag
             type="button"
             onClick={() => setPageIdx((p) => Math.max(0, p - 1))}
             disabled={pageIdx === 0}
-            aria-label="Previous page"
+            aria-label={shared.prevPage}
             className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 disabled:text-slate-300"
           >
             <ChevronLeft className="h-4 w-4" aria-hidden="true" />
@@ -166,7 +171,7 @@ export function PagePreview({ file, renderOverlay, label = 'Page preview' }: Pag
             type="button"
             onClick={() => setPageIdx((p) => Math.min(numPages - 1, p + 1))}
             disabled={pageIdx >= numPages - 1}
-            aria-label="Next page"
+            aria-label={shared.nextPage}
             className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 disabled:text-slate-300"
           >
             <ChevronRight className="h-4 w-4" aria-hidden="true" />

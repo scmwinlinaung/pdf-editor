@@ -4,12 +4,16 @@ import { SITE } from '@/lib/site';
 import { ButtonLink } from '@/components/ui';
 import { TOOLS } from '@/lib/tools';
 import { JsonLd } from '@/components/seo/JsonLd';
+import { infoHreflangPaths } from '@/i18n/infoLocales';
 
 export const metadata: Metadata = {
   title: 'About',
   description:
     'About PDF Editor Asia — our zero-upload browser architecture, open-source PDF and post-quantum packages, editorial guides, and commitment to free private tools.',
-  alternates: { canonical: `${SITE.url}/about/` },
+  alternates: {
+    canonical: `${SITE.url}/about/`,
+    languages: infoHreflangPaths('about'),
+  },
 };
 
 export default function AboutPage() {

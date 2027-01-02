@@ -12,6 +12,7 @@ import { useLocale } from '@/i18n/LocaleProvider';
 // Tools a dropped PDF can be sent to from the homepage (single-PDF tools).
 const HANDOFF_SLUGS = [
   'edit-pdf',
+  'fill-pdf-forms',
   'ocr-pdf',
   'sign-pdf',
   'organize-pdf',
@@ -30,7 +31,7 @@ export function HomeDropzone() {
   const [dragging, setDragging] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { t } = useLocale();
+  const { t, toolText, localePath } = useLocale();
 
   const acceptFile = useCallback((f: File) => {
     setError(null);
@@ -53,7 +54,7 @@ export function HomeDropzone() {
 
   function chooseTool(slug: string) {
     if (file) setPendingFiles([file]);
-    router.push(`/${slug}/`);
+    router.push(localePath(`/${slug}/`));
   }
 
   function closeModal() {
@@ -141,8 +142,9 @@ export function HomeDropzone() {
             </div>
             <div className="mt-5 grid max-h-72 grid-cols-2 gap-2 overflow-y-auto">
               {HANDOFF_SLUGS.map((slug) => {
-                const t = getTool(slug);
-                if (!t) return null;
+                const tool = getTool(slug);
+                if (!tool) return null;
+                const loc = toolText(slug, tool);
                 return (
                   <button
                     key={slug}
@@ -151,21 +153,21 @@ export function HomeDropzone() {
                     className="flex items-center gap-2.5 rounded-xl border border-slate-200 p-3 text-left hover:border-brand-400 hover:bg-brand-50"
                   >
                     <span className="text-brand-600">
-                      <ToolIcon icon={t.icon} className="h-4.5 w-4.5" />
+                      <ToolIcon icon={tool.icon} className="h-4.5 w-4.5" />
                     </span>
-                    <span className="text-sm font-semibold text-slate-800">{t.name}</span>
+                    <span className="text-sm font-semibold text-slate-800">{loc.name}</span>
                   </button>
                 );
               })}
             </div>
             <p className="mt-4 flex items-center gap-1.5 text-xs text-emerald-700">
               <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-              Your file stays on this device — nothing is uploaded.
+              {t.homeDropzone.staysOnDevice}
             </p>
             <p className="mt-2 text-xs text-slate-400">
-              Want to combine files instead?{' '}
-              <Link href="/merge-pdf/" className="font-medium text-brand-600 hover:underline">
-                Go to Merge PDF
+              {t.homeDropzone.combinePrompt}{' '}
+              <Link href={localePath('/merge-pdf/')} className="font-medium text-brand-600 hover:underline">
+                {t.homeDropzone.goToMerge}
               </Link>
             </p>
           </div>

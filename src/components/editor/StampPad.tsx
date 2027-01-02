@@ -6,6 +6,8 @@ import { Button, Range, TextInput } from '@/components/ui';
 import { stampLayout, STAMP_BORDER_W, STAMP_DOUBLE_INSET, STAMP_LINE_HEIGHT, STAMP_PAD_X } from '@/lib/tools/annotate';
 import type { StampBorder } from '@/lib/tools/annotate';
 import { getStampFontFor } from '@/lib/pdf/fonts';
+import { useLocale } from '@/i18n/LocaleProvider';
+import { EDITOR_TOOLS_UI } from '@/i18n/toolUi/editor';
 
 /** Everything needed to rebuild a stamp — geometry (where/size) is chosen at
  * placement time, appearance is what gets saved. */
@@ -43,11 +45,6 @@ export function rememberStamp(draft: StampDraft): void {
 const STAMP_PRESETS = ['APPROVED', 'DRAFT', 'PAID', 'URGENT', 'REVIEWED', 'COPY', 'VOID', 'CONFIDENTIAL'];
 const STAMP_COLORS = ['#dc2626', '#b91c1c', '#1d4ed8', '#059669', '#111827', '#475569'];
 const ANGLES = [-45, -15, 0, 15, 45];
-const BORDERS: Array<{ value: StampBorder; label: string }> = [
-  { value: 'none', label: 'None' },
-  { value: 'single', label: 'Single' },
-  { value: 'double', label: 'Double' },
-];
 const PREVIEW_W = 320;
 const DEFAULT_FS = 0.07; // fraction of page width, same as placement
 const PREFIT_MIN = 0.2;
@@ -58,6 +55,13 @@ const PREFIT_MAX = 0.85;
  * exports. Returns a StampDraft; PdfEditor prefits the box and starts the
  * tap-to-place flow. */
 export function StampPad({ onInsert, onClose }: { onInsert: (draft: StampDraft) => void; onClose: () => void }) {
+  const { locale, fmt } = useLocale();
+  const ui = EDITOR_TOOLS_UI[locale];
+  const borders: Array<{ value: StampBorder; label: string }> = [
+    { value: 'none', label: ui.borderNone },
+    { value: 'single', label: ui.borderSingle },
+    { value: 'double', label: ui.borderDouble },
+  ];
   const [text, setText] = useState('');
   const [color, setColor] = useState(STAMP_COLORS[0]);
   const [rotDeg, setRotDeg] = useState(0);
@@ -121,8 +125,8 @@ export function StampPad({ onInsert, onClose }: { onInsert: (draft: StampDraft) 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-slate-900/50" onClick={onClose} aria-hidden="true" />
-      <div role="dialog" aria-modal="true" aria-label="Create stamp" className="relative max-h-[92vh] w-full max-w-lg overflow-auto rounded-2xl bg-white p-6 shadow-2xl">
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Stamp presets">
+      <div role="dialog" aria-modal="true" aria-label={ui.stampDialogAria} className="relative max-h-[92vh] w-full max-w-lg overflow-auto rounded-2xl bg-white p-6 shadow-2xl">
+        <div className="flex flex-wrap gap-2" role="group" aria-label={ui.stampPresetsAria}>
           {STAMP_PRESETS.map((p) => (
             <button
               key={p}
@@ -139,8 +143,8 @@ export function StampPad({ onInsert, onClose }: { onInsert: (draft: StampDraft) 
         <TextInput
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="Or type your own stamp text"
-          aria-label="Stamp text"
+          placeholder={ui.stampCustomPlaceholder}
+          aria-label={ui.stampTextAria}
           maxLength={24}
           autoFocus
           className="mt-3 uppercase"
@@ -148,12 +152,12 @@ export function StampPad({ onInsert, onClose }: { onInsert: (draft: StampDraft) 
 
         {saved.length > 0 && (
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <span className="text-xs font-medium text-slate-500">Saved:</span>
+            <span className="text-xs font-medium text-slate-500">{ui.stampSavedLabel}</span>
             {saved.map((s) => (
               <button
                 key={s.text}
                 type="button"
-                aria-label={`Use saved stamp ${s.text}`}
+                aria-label={`${ui.useSavedStampAriaPrefix} ${s.text}`}
                 onClick={() => applySaved(s)}
                 className="rounded-lg px-2 py-1 text-xs font-bold ring-1 ring-inset ring-slate-300 hover:bg-slate-50"
                 style={{ color: s.color, transform: `rotate(${s.rotDeg}deg)` }}
@@ -166,13 +170,13 @@ export function StampPad({ onInsert, onClose }: { onInsert: (draft: StampDraft) 
 
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           <div>
-            <p className="text-xs font-medium text-slate-500">Color</p>
+            <p className="text-xs font-medium text-slate-500">{ui.colorLabel}</p>
             <div className="mt-1.5 flex gap-2">
               {STAMP_COLORS.map((c) => (
                 <button
                   key={c}
                   type="button"
-                  aria-label={`Stamp color ${c}`}
+                  aria-label={`${ui.stampColorAriaPrefix} ${c}`}
                   aria-pressed={color === c}
                   onClick={() => setColor(c)}
                   className={`h-7 w-7 rounded-full ring-2 ring-offset-2 transition-all ${color === c ? 'ring-brand-600' : 'ring-transparent'}`}
@@ -182,9 +186,9 @@ export function StampPad({ onInsert, onClose }: { onInsert: (draft: StampDraft) 
             </div>
           </div>
           <div>
-            <p className="text-xs font-medium text-slate-500">Border</p>
+            <p className="text-xs font-medium text-slate-500">{ui.stampBorderLabel}</p>
             <div className="mt-1.5 flex gap-2">
-              {BORDERS.map((b) => (
+              {borders.map((b) => (
                 <button
                   key={b.value}
                   type="button"
@@ -200,14 +204,14 @@ export function StampPad({ onInsert, onClose }: { onInsert: (draft: StampDraft) 
             </div>
           </div>
           <div className="sm:col-span-2">
-            <p className="text-xs font-medium text-slate-500">Rotation ({rotDeg}°)</p>
-            <Range min={-45} max={45} step={5} value={rotDeg} onChange={(e) => setRotDeg(Number(e.target.value))} aria-label="Stamp rotation" className="mt-1.5" />
+            <p className="text-xs font-medium text-slate-500">{fmt(ui.stampRotationLabel, { deg: rotDeg })}</p>
+            <Range min={-45} max={45} step={5} value={rotDeg} onChange={(e) => setRotDeg(Number(e.target.value))} aria-label={ui.stampRotationAria} className="mt-1.5" />
             <div className="mt-1 flex gap-1.5">
               {ANGLES.map((a) => (
                 <button
                   key={a}
                   type="button"
-                  aria-label={`Rotate ${a} degrees`}
+                  aria-label={`${ui.rotateDegAriaPrefix} ${a} ${ui.rotateDegAriaSuffix}`}
                   aria-pressed={rotDeg === a}
                   onClick={() => setRotDeg(a)}
                   className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset transition-colors ${
@@ -220,8 +224,8 @@ export function StampPad({ onInsert, onClose }: { onInsert: (draft: StampDraft) 
             </div>
           </div>
           <div className="sm:col-span-2">
-            <p className="text-xs font-medium text-slate-500">Opacity ({Math.round(opacity * 100)}%)</p>
-            <Range min={0.3} max={1} step={0.05} value={opacity} onChange={(e) => setOpacity(Number(e.target.value))} aria-label="Stamp opacity" className="mt-1.5" />
+            <p className="text-xs font-medium text-slate-500">{fmt(ui.stampOpacityLabel, { pct: Math.round(opacity * 100) })}</p>
+            <Range min={0.3} max={1} step={0.05} value={opacity} onChange={(e) => setOpacity(Number(e.target.value))} aria-label={ui.stampOpacityAria} className="mt-1.5" />
           </div>
         </div>
 
@@ -264,16 +268,16 @@ export function StampPad({ onInsert, onClose }: { onInsert: (draft: StampDraft) 
               )}
             </div>
           ) : (
-            <span className="text-sm text-slate-300">Preview</span>
+            <span className="text-sm text-slate-300">{ui.previewPlaceholder}</span>
           )}
         </div>
 
         <div className="mt-4 flex items-center justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>
-            Cancel
+            {ui.cancelBtn}
           </Button>
           <Button onClick={insert} disabled={!clean}>
-            Insert stamp
+            {ui.stampInsertBtn}
           </Button>
         </div>
       </div>

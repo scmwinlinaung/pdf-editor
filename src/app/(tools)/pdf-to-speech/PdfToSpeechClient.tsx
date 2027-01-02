@@ -5,12 +5,16 @@ import { getTool } from '@/lib/tools';
 import { pdfToSpeech, VOICES } from '@/lib/tools/pdfToSpeech';
 import { ToolWorkflow } from '@/components/tools/ToolWorkflow';
 import { Label, Select } from '@/components/ui';
+import { useLocale } from '@/i18n/LocaleProvider';
+import { AI_TOOLS_UI } from '@/i18n/toolUi/ai';
 
 const tool = getTool('pdf-to-speech')!;
 
 const SPEEDS = [0.8, 1, 1.2, 1.5];
 
 export function PdfToSpeechClient() {
+  const { locale } = useLocale();
+  const ui = AI_TOOLS_UI[locale];
   const [voice, setVoice] = useState<string>('af_heart');
   const [speed, setSpeed] = useState(1);
 
@@ -18,7 +22,7 @@ export function PdfToSpeechClient() {
     <div className="space-y-4">
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
-          <Label htmlFor="tts-voice">Voice</Label>
+          <Label htmlFor="tts-voice">{ui.ttsVoiceLabel}</Label>
           <Select id="tts-voice" value={voice} onChange={(e) => setVoice(e.target.value)} className="mt-1">
             {VOICES.map((v) => (
               <option key={v.id} value={v.id}>
@@ -28,7 +32,7 @@ export function PdfToSpeechClient() {
           </Select>
         </div>
         <div>
-          <Label htmlFor="tts-speed">Speaking speed</Label>
+          <Label htmlFor="tts-speed">{ui.ttsSpeedLabel}</Label>
           <Select id="tts-speed" value={speed} onChange={(e) => setSpeed(Number(e.target.value))} className="mt-1">
             {SPEEDS.map((s) => (
               <option key={s} value={s}>
@@ -38,10 +42,7 @@ export function PdfToSpeechClient() {
           </Select>
         </div>
       </div>
-      <p className="text-xs text-slate-500">
-        First conversion downloads the voice model once (~90 MB) — your browser caches it afterwards, and
-        everything stays on your device.
-      </p>
+      <p className="text-xs text-slate-500">{ui.ttsNote}</p>
     </div>
   );
 
@@ -51,7 +52,7 @@ export function PdfToSpeechClient() {
       run={pdfToSpeech}
       options={{ voice, speed }}
       optionsForm={optionsForm}
-      actionLabel="Convert to Speech"
+      actionLabel={ui.ttsAction}
       zipName="pdf-to-speech.zip"
     />
   );

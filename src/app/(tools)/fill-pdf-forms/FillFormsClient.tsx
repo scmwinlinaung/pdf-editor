@@ -12,6 +12,9 @@ import {
 import { trackFormFill } from '@/lib/analytics/track';
 import { ToolWorkflow } from '@/components/tools/ToolWorkflow';
 import { ButtonLink, Label, Select, TextInput } from '@/components/ui';
+import { useLocale } from '@/i18n/LocaleProvider';
+import { clientLocalePath } from '@/i18n/toolCards';
+import { SECURITY_TOOLS_UI } from '@/i18n/toolUi/security';
 
 const tool = getTool('fill-pdf-forms')!;
 
@@ -45,6 +48,8 @@ function FormFieldsPanel({
   onFilterChange,
   onClear,
 }: FormFieldsPanelProps) {
+  const { locale, fmt } = useLocale();
+  const ui = SECURITY_TOOLS_UI[locale];
   useEffect(() => {
     if (!file) {
       onInspectChange(null, {});
@@ -70,7 +75,7 @@ function FormFieldsPanel({
         } else {
           onInspectChange({
             status: 'error',
-            message: err instanceof Error ? err.message : 'Could not read form fields from this PDF.',
+            message: err instanceof Error ? err.message : ui.formsReadError,
           });
         }
       }
@@ -121,7 +126,7 @@ function FormFieldsPanel({
   if (!inspect || inspect.status === 'loading') {
     return (
       <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 text-sm text-slate-600">
-        Detecting interactive form fields…
+        {ui.formsDetecting}
       </div>
     );
   }
@@ -135,8 +140,8 @@ function FormFieldsPanel({
             <p className="font-semibold">{inspect.message}</p>
             {inspect.suggestSlug === 'unlock-pdf' && (
               <div className="mt-3">
-                <ButtonLink href="/unlock-pdf/" size="md" variant="secondary">
-                  Open Unlock PDF
+                <ButtonLink href={clientLocalePath('/unlock-pdf/', locale)} size="md" variant="secondary">
+                  {ui.formsOpenUnlock}
                 </ButtonLink>
               </div>
             )}
@@ -152,16 +157,11 @@ function FormFieldsPanel({
         data-form-empty="true"
         className="rounded-2xl border border-slate-200 bg-slate-50 p-5 text-sm text-slate-700"
       >
-        <p className="font-semibold text-slate-900">
-          No interactive AcroForm fields were found in this PDF.
-        </p>
-        <p className="mt-1.5 text-slate-600">
-          This file looks like a flat PDF or scan. You can still add text, checkmarks, and
-          signatures anywhere on it using our PDF Editor.
-        </p>
+        <p className="font-semibold text-slate-900">{ui.formsEmptyTitle}</p>
+        <p className="mt-1.5 text-slate-600">{ui.formsEmptyBody}</p>
         <div className="mt-4">
-          <ButtonLink href="/edit-pdf/" size="md" variant="secondary">
-            Open in Edit PDF
+          <ButtonLink href={clientLocalePath('/edit-pdf/', locale)} size="md" variant="secondary">
+            {ui.formsOpenEdit}
           </ButtonLink>
         </div>
       </div>
@@ -174,11 +174,14 @@ function FormFieldsPanel({
         <div className="flex flex-wrap items-center gap-2 text-slate-700">
           <CheckSquare className="h-4 w-4 text-brand-600" aria-hidden="true" />
           <span className="font-semibold" data-form-progress="true">
-            {filledCount} of {editableCount} field{editableCount === 1 ? '' : 's'} filled
+            {fmt(editableCount === 1 ? ui.formsProgressOne : ui.formsProgressMany, {
+              filled: filledCount,
+              total: editableCount,
+            })}
           </span>
           {pageCount > 1 && (
             <span className="rounded-full bg-white px-2 py-0.5 text-xs font-medium text-slate-500 ring-1 ring-slate-200">
-              {pageCount} pages
+              {fmt(ui.formsPagesPillMany, { count: pageCount })}
             </span>
           )}
         </div>
@@ -188,7 +191,7 @@ function FormFieldsPanel({
           className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-white hover:text-slate-900"
         >
           <Eraser className="h-3.5 w-3.5" aria-hidden="true" />
-          Clear form
+          {ui.formsClearBtn}
         </button>
       </div>
 
@@ -202,8 +205,8 @@ function FormFieldsPanel({
             type="search"
             value={filter}
             onChange={(e) => onFilterChange(e.target.value)}
-            placeholder="Filter fields by name…"
-            aria-label="Filter form fields"
+            placeholder={ui.formsFilterPlaceholder}
+            aria-label={ui.formsFilterAria}
             className="pl-9"
           />
         </div>
@@ -214,7 +217,7 @@ function FormFieldsPanel({
           <div key={group.pageIndex} className="space-y-3">
             {pageCount > 1 && (
               <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                Page {group.pageIndex + 1}
+                {fmt(ui.formsPageHeading, { page: group.pageIndex + 1 })}
               </h2>
             )}
             <div className="grid gap-4 sm:grid-cols-2">
@@ -246,7 +249,7 @@ function FormFieldsPanel({
                         {field.required && <span className="ml-1 text-brand-600">*</span>}
                         {field.readOnly && (
                           <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-500">
-                            Read-only
+                            {ui.formsReadOnlyBadge}
                           </span>
                         )}
                       </span>
@@ -301,7 +304,7 @@ function FormFieldsPanel({
                         {field.required && <span className="ml-1 text-brand-600">*</span>}
                         {field.readOnly && (
                           <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-500">
-                            Read-only
+                            {ui.formsReadOnlyBadge}
                           </span>
                         )}
                       </Label>
@@ -312,7 +315,7 @@ function FormFieldsPanel({
                         onChange={(e) => onValueChange(field.name, e.target.value)}
                         className="mt-1"
                       >
-                        <option value="">— Select —</option>
+                        <option value="">{ui.formsSelectPlaceholder}</option>
                         {opts.map((opt) => (
                           <option key={opt} value={opt}>
                             {opt}
@@ -369,7 +372,7 @@ function FormFieldsPanel({
 
       {visibleFields.length === 0 && (
         <p className="py-4 text-center text-sm text-slate-500">
-          No fields match &ldquo;{filter}&rdquo;.
+          {ui.formsNoMatchPrefix} &ldquo;{filter}&rdquo;.
         </p>
       )}
 
@@ -381,13 +384,8 @@ function FormFieldsPanel({
           className="mt-0.5 h-4 w-4 accent-brand-600"
         />
         <span>
-          <span className="font-medium text-slate-900">
-            Flatten form (make fields non-editable)
-          </span>
-          <span className="mt-0.5 block text-xs text-slate-500">
-            Locks your answers into the page content so they display identically everywhere and
-            cannot be modified later.
-          </span>
+          <span className="font-medium text-slate-900">{ui.formsFlattenLabel}</span>
+          <span className="mt-0.5 block text-xs text-slate-500">{ui.formsFlattenDesc}</span>
         </span>
       </label>
     </div>
@@ -395,6 +393,8 @@ function FormFieldsPanel({
 }
 
 export function FillFormsClient() {
+  const { locale } = useLocale();
+  const ui = SECURITY_TOOLS_UI[locale];
   const [values, setValues] = useState<Record<string, string | boolean>>({});
   const [flatten, setFlatten] = useState(false);
   const [filter, setFilter] = useState('');
@@ -447,7 +447,7 @@ export function FillFormsClient() {
           onClear={() => setValues({})}
         />
       )}
-      actionLabel="Fill PDF Form"
+      actionLabel={ui.formsAction}
       actionDisabled={inspect?.status !== 'ready' || editableCount === 0}
       previewPdf
     />

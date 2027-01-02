@@ -1,11 +1,15 @@
 import type { Metadata } from 'next';
 import { SITE } from '@/lib/site';
+import { infoHreflangPaths } from '@/i18n/infoLocales';
 
 export const metadata: Metadata = {
   title: 'Terms of Service',
   description:
     'Terms of service for PDF Editor Asia — free, browser-based PDF tools provided as-is.',
-  alternates: { canonical: `${SITE.url}/terms/` },
+  alternates: {
+    canonical: `${SITE.url}/terms/`,
+    languages: infoHreflangPaths('terms'),
+  },
 };
 
 const UPDATED = 'January 2027';

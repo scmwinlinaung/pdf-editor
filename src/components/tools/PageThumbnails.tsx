@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, RotateCw, Trash2 } from 
 import { getPdfJs } from '@/lib/pdf/pdfjs';
 import { fileToUint8Array } from '@/lib/files';
 import type { OrganizedPage } from '@/lib/tools/organize';
+import { useLocale } from '@/i18n/LocaleProvider';
 
 interface PageThumbnailsProps {
   file: File;
@@ -19,6 +20,7 @@ const THUMB_WIDTH = 150;
  * with drag-to-reorder, rotate, and delete per page.
  */
 export function PageThumbnails({ file, pages, onChange }: PageThumbnailsProps) {
+  const { t, fmt } = useLocale();
   const docRef = useRef<import('pdfjs-dist').PDFDocumentProxy | null>(null);
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -50,7 +52,7 @@ export function PageThumbnails({ file, pages, onChange }: PageThumbnailsProps) {
         onChange(Array.from({ length: doc.numPages }, (_, i) => ({ srcIndex: i, rotate: 0 as const })));
       } catch (err) {
         if (!cancelled) {
-          setLoadError(err instanceof Error ? err.message : 'Could not open this PDF');
+          setLoadError(err instanceof Error ? err.message : t.pageThumbs.openError);
         }
       }
     })();
@@ -136,7 +138,9 @@ export function PageThumbnails({ file, pages, onChange }: PageThumbnailsProps) {
     <div>
       <div className="mb-3 flex items-center justify-between text-sm">
         <p className="font-medium text-slate-600">
-          {pages.length} page{pages.length === 1 ? '' : 's'} · drag, use arrows, or press Alt+←/→ to reorder
+          {fmt(pages.length === 1 ? t.pageThumbs.pageCountOne : t.pageThumbs.pageCountMany, {
+            count: pages.length,
+          })}
         </p>
         <button
           type="button"
@@ -144,12 +148,12 @@ export function PageThumbnails({ file, pages, onChange }: PageThumbnailsProps) {
           disabled={historyRef.current.length === 0}
           className="font-medium text-brand-600 hover:underline disabled:text-slate-300 disabled:no-underline"
         >
-          Undo
+          {t.pageThumbs.undo}
         </button>
       </div>
       <ul
         className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5"
-        aria-label="Pages"
+        aria-label={t.pageThumbs.pagesAria}
         onKeyDown={(e) => {
           if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
             e.preventDefault();
@@ -201,7 +205,7 @@ export function PageThumbnails({ file, pages, onChange }: PageThumbnailsProps) {
               >
                 {url ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={url} alt={`Page ${p.srcIndex + 1}`} className="max-h-56 max-w-full" draggable={false} />
+                  <img src={url} alt={fmt(t.pageThumbs.pageAlt, { n: p.srcIndex + 1 })} className="max-h-56 max-w-full" draggable={false} />
                 ) : (
                   <div className="flex h-48 w-full animate-pulse items-center justify-center rounded-lg bg-slate-200" />
                 )}
@@ -213,8 +217,8 @@ export function PageThumbnails({ file, pages, onChange }: PageThumbnailsProps) {
                     type="button"
                     onClick={() => move(i, i - 1)}
                     disabled={i === 0}
-                    aria-label={`Move page ${i + 1} left`}
-                    title="Move left (Alt+←)"
+                    aria-label={fmt(t.pageThumbs.moveLeftAria, { n: i + 1 })}
+                    title={t.pageThumbs.moveLeftTitle}
                     className="rounded-md p-1.5 text-slate-500 hover:bg-brand-50 hover:text-brand-600 disabled:text-slate-200"
                   >
                     <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
@@ -223,8 +227,8 @@ export function PageThumbnails({ file, pages, onChange }: PageThumbnailsProps) {
                     type="button"
                     onClick={() => move(i, i + 1)}
                     disabled={i === pages.length - 1}
-                    aria-label={`Move page ${i + 1} right`}
-                    title="Move right (Alt+→)"
+                    aria-label={fmt(t.pageThumbs.moveRightAria, { n: i + 1 })}
+                    title={t.pageThumbs.moveRightTitle}
                     className="rounded-md p-1.5 text-slate-500 hover:bg-brand-50 hover:text-brand-600 disabled:text-slate-200"
                   >
                     <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -232,7 +236,7 @@ export function PageThumbnails({ file, pages, onChange }: PageThumbnailsProps) {
                   <button
                     type="button"
                     onClick={() => rotate(i)}
-                    aria-label={`Rotate page ${i + 1}`}
+                    aria-label={fmt(t.pageThumbs.rotateAria, { n: i + 1 })}
                     className="rounded-md p-1.5 text-slate-500 hover:bg-brand-50 hover:text-brand-600"
                   >
                     <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -241,7 +245,7 @@ export function PageThumbnails({ file, pages, onChange }: PageThumbnailsProps) {
                     type="button"
                     onClick={() => remove(i)}
                     disabled={pages.length <= 1}
-                    aria-label={`Delete page ${i + 1}`}
+                    aria-label={fmt(t.pageThumbs.deleteAria, { n: i + 1 })}
                     className="rounded-md p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600 disabled:text-slate-200"
                   >
                     <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -260,7 +264,7 @@ export function PageThumbnails({ file, pages, onChange }: PageThumbnailsProps) {
       <p className="mt-3 flex items-center gap-1 text-xs text-slate-400">
         <ArrowUp className="h-3 w-3" aria-hidden="true" />
         <ArrowDown className="h-3 w-3" aria-hidden="true" />
-        Drag pages, tap arrows, or focus a page and press Alt+←/→ to reorder · hover for rotate and delete
+        {t.pageThumbs.hint}
       </p>
     </div>
   );

@@ -9,27 +9,33 @@ import { getPdfLib } from '@/lib/pdf/pdfLib';
 import { getFontFor } from '@/lib/pdf/fonts';
 import { parsePageRanges } from '@/lib/pdf/ranges';
 import { Label, Range, Select, TextInput } from '@/components/ui';
+import { useLocale } from '@/i18n/LocaleProvider';
+import { ORGANIZE_TOOLS_UI, type OrganizeToolsUi } from '@/i18n/toolUi/organize';
 
 const tool = getTool('watermark-pdf')!;
 
-const POSITIONS: { value: WatermarkPosition; label: string }[] = [
-  { value: 'center', label: 'Center (classic diagonal stamp)' },
-  { value: 'top-left', label: 'Top left' },
-  { value: 'top-center', label: 'Top center' },
-  { value: 'top-right', label: 'Top right' },
-  { value: 'middle-left', label: 'Middle left' },
-  { value: 'middle-right', label: 'Middle right' },
-  { value: 'bottom-left', label: 'Bottom left' },
-  { value: 'bottom-center', label: 'Bottom center' },
-  { value: 'bottom-right', label: 'Bottom right' },
-];
+function getPositions(ui: OrganizeToolsUi): { value: WatermarkPosition; label: string }[] {
+  return [
+    { value: 'center', label: ui.wmPosCenter },
+    { value: 'top-left', label: ui.wmPosTopLeft },
+    { value: 'top-center', label: ui.wmPosTopCenter },
+    { value: 'top-right', label: ui.wmPosTopRight },
+    { value: 'middle-left', label: ui.wmPosMidLeft },
+    { value: 'middle-right', label: ui.wmPosMidRight },
+    { value: 'bottom-left', label: ui.wmPosBotLeft },
+    { value: 'bottom-center', label: ui.wmPosBotCenter },
+    { value: 'bottom-right', label: ui.wmPosBotRight },
+  ];
+}
 
-const COLORS = [
-  { value: '#dc2626', label: 'Red', css: '#dc2626' },
-  { value: '#64748b', label: 'Grey', css: '#64748b' },
-  { value: '#1d4ed8', label: 'Blue', css: '#1d4ed8' },
-  { value: '#111827', label: 'Black', css: '#111827' },
-];
+function getColors(ui: OrganizeToolsUi) {
+  return [
+    { value: '#dc2626', label: ui.wmColorRed, css: '#dc2626' },
+    { value: '#64748b', label: ui.wmColorGrey, css: '#64748b' },
+    { value: '#1d4ed8', label: ui.wmColorBlue, css: '#1d4ed8' },
+    { value: '#111827', label: ui.wmColorBlack, css: '#111827' },
+  ];
+}
 
 interface OverlayOptions {
   text: string;
@@ -47,6 +53,8 @@ interface OverlayOptions {
  * what you see is exactly what gets burned in.
  */
 function WatermarkOverlay({ info, opts }: { info: PagePreviewOverlayInfo; opts: OverlayOptions }) {
+  const { locale } = useLocale();
+  const ui = ORGANIZE_TOOLS_UI[locale];
   const trimmed = opts.text.trim();
   const [metrics, setMetrics] = useState<{ w: number; h: number } | null>(null);
 
@@ -109,13 +117,17 @@ function WatermarkOverlay({ info, opts }: { info: PagePreviewOverlayInfo; opts: 
         }`}
         role="status"
       >
-        {inRange ? 'This page will be watermarked' : 'Outside selected pages'}
+        {inRange ? ui.wmInRange : ui.wmOutRange}
       </span>
     </>
   );
 }
 
 export function WatermarkClient() {
+  const { locale, fmt } = useLocale();
+  const ui = ORGANIZE_TOOLS_UI[locale];
+  const positions = getPositions(ui);
+  const colors = getColors(ui);
   const [text, setText] = useState('CONFIDENTIAL');
   const [position, setPosition] = useState<WatermarkPosition>('center');
   const [angle, setAngle] = useState(45);
@@ -133,46 +145,46 @@ export function WatermarkClient() {
           {file && (
             <PagePreview
               file={file}
-              label="Watermark preview"
+              label={ui.wmPreviewLabel}
               renderOverlay={(info) => <WatermarkOverlay info={info} opts={overlayOpts} />}
             />
           )}
         </div>
         <div className="space-y-4">
           <div>
-            <Label htmlFor="wm-text">Watermark text</Label>
-            <TextInput id="wm-text" value={text} onChange={(e) => setText(e.target.value)} placeholder="DRAFT, CONFIDENTIAL, your company…" className="mt-1" />
+            <Label htmlFor="wm-text">{ui.wmTextLabel}</Label>
+            <TextInput id="wm-text" value={text} onChange={(e) => setText(e.target.value)} placeholder={ui.wmTextPlaceholder} className="mt-1" />
           </div>
           <div>
-            <Label htmlFor="wm-pos">Position</Label>
+            <Label htmlFor="wm-pos">{ui.wmPositionLabel}</Label>
             <Select id="wm-pos" value={position} onChange={(e) => setPosition(e.target.value as WatermarkPosition)} className="mt-1">
-              {POSITIONS.map((p) => (
+              {positions.map((p) => (
                 <option key={p.value} value={p.value}>{p.label}</option>
               ))}
             </Select>
           </div>
           <div>
-            <Label htmlFor="wm-angle">Rotation</Label>
+            <Label htmlFor="wm-angle">{ui.wmRotationLabel}</Label>
             <Select id="wm-angle" value={angle} onChange={(e) => setAngle(Number(e.target.value))} className="mt-1">
-              <option value={0}>Horizontal</option>
-              <option value={45}>Diagonal (45°)</option>
-              <option value={90}>Vertical (90°)</option>
+              <option value={0}>{ui.wmRotHorizontal}</option>
+              <option value={45}>{ui.wmRotDiagonal}</option>
+              <option value={90}>{ui.wmRotVertical}</option>
               <option value={30}>30°</option>
               <option value={60}>60°</option>
             </Select>
           </div>
           <div>
-            <Label htmlFor="wm-size">Text size ({fontSize} pt)</Label>
+            <Label htmlFor="wm-size">{fmt(ui.wmSizeLabel, { size: fontSize })}</Label>
             <Range id="wm-size" min={12} max={144} step={4} value={fontSize} onChange={(e) => setFontSize(Number(e.target.value))} className="mt-2" />
           </div>
           <div>
-            <Label htmlFor="wm-opacity">Opacity ({Math.round(opacity * 100)}%)</Label>
+            <Label htmlFor="wm-opacity">{fmt(ui.wmOpacityLabel, { pct: Math.round(opacity * 100) })}</Label>
             <Range id="wm-opacity" min={0.05} max={1} step={0.05} value={opacity} onChange={(e) => setOpacity(Number(e.target.value))} className="mt-2" />
           </div>
           <div>
-            <Label>Color</Label>
-            <div className="mt-1.5 flex gap-2" role="radiogroup" aria-label="Watermark color">
-              {COLORS.map((c) => (
+            <Label>{ui.wmColorLabel}</Label>
+            <div className="mt-1.5 flex gap-2" role="radiogroup" aria-label={ui.wmColorAria}>
+              {colors.map((c) => (
                 <button
                   key={c.value}
                   type="button"
@@ -186,8 +198,8 @@ export function WatermarkClient() {
             </div>
           </div>
           <div>
-            <Label htmlFor="wm-pages">Pages (empty = all)</Label>
-            <TextInput id="wm-pages" value={pages} onChange={(e) => setPages(e.target.value)} placeholder="all pages, or e.g. 2-8" inputMode="numeric" className="mt-1" />
+            <Label htmlFor="wm-pages">{ui.wmPagesLabel}</Label>
+            <TextInput id="wm-pages" value={pages} onChange={(e) => setPages(e.target.value)} placeholder={ui.wmPagesPlaceholder} inputMode="numeric" className="mt-1" />
           </div>
         </div>
       </div>
@@ -200,7 +212,7 @@ export function WatermarkClient() {
       run={watermarkPdf}
       options={{ text, position, angle, fontSize, opacity, color, pages }}
       optionsForm={optionsForm}
-      actionLabel="Add Watermark"
+      actionLabel={ui.wmAction}
     />
   );
 }

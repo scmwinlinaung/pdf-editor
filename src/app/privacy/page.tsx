@@ -1,11 +1,15 @@
 import type { Metadata } from 'next';
 import { SITE } from '@/lib/site';
+import { infoHreflangPaths } from '@/i18n/infoLocales';
 
 export const metadata: Metadata = {
   title: 'Privacy Policy',
   description:
     'Privacy policy for PDF Editor Asia — how we handle (and do not handle) your files, the optional Google Drive notes backup, cookies, and Google AdSense advertising data.',
-  alternates: { canonical: `${SITE.url}/privacy/` },
+  alternates: {
+    canonical: `${SITE.url}/privacy/`,
+    languages: infoHreflangPaths('privacy'),
+  },
 };
 
 const UPDATED = 'January 2027';

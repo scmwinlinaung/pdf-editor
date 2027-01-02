@@ -38,6 +38,9 @@ import { ToolbarMenu } from './ToolbarMenu';
 import { toolBtn } from './styles';
 import type { EditorItem } from '@/lib/tools/annotate';
 import { Button } from '@/components/ui';
+import { useLocale } from '@/i18n/LocaleProvider';
+import { SHARED_TOOL_UI } from '@/i18n/toolUi/shared';
+import { EDITOR_TOOLS_UI } from '@/i18n/toolUi/editor';
 
 export type EditorTool = 'move' | 'edittext' | 'editimages' | 'draw';
 
@@ -146,6 +149,8 @@ export function EditorToolbar({
   onPrint,
   exportBusy = false,
 }: EditorToolbarProps) {
+  const { locale } = useLocale();
+  const ui = EDITOR_TOOLS_UI[locale];
   return (
     // relative + z keeps the dropdowns above the scrollable page area — iOS
     // Safari paints composited overflow-auto siblings over positioned menus
@@ -157,9 +162,9 @@ export function EditorToolbar({
       onPointerDown={() => onToolbarPointerDown?.()}
       className="relative z-30 flex flex-nowrap items-center gap-1 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-2 shadow-sm [scrollbar-width:none] md:flex-wrap md:overflow-visible [&::-webkit-scrollbar]:hidden"
     >
-      <button type="button" onClick={() => { setTool('move'); setStroke(null); }} className={toolBtn(tool === 'move' && !placingId)} title="Select and move items">
+      <button type="button" onClick={() => { setTool('move'); setStroke(null); }} className={toolBtn(tool === 'move' && !placingId)} title={ui.tbMoveTitle}>
         <Move className="h-5 w-5" aria-hidden="true" />
-        Move
+        {ui.tbMove}
       </button>
       {mode === 'edit' && (
         <>
@@ -168,28 +173,28 @@ export function EditorToolbar({
             onClick={() => { setSelectedId(null); setPlacingId(null); setStroke(null); setTool((t) => (t === 'edittext' ? 'move' : 'edittext')); }}
             aria-pressed={tool === 'edittext'}
             className={toolBtn(tool === 'edittext')}
-            title="Edit the PDF's existing text"
+            title={ui.tbEditTextTitle}
           >
             <MousePointerClick className="h-5 w-5" aria-hidden="true" />
-            Edit Text
+            {ui.tbEditText}
           </button>
-          <button type="button" onClick={addText} className={toolBtn(false)} title="Add a new text box">
+          <button type="button" onClick={addText} className={toolBtn(false)} title={ui.tbAddTextTitle}>
             <Type className="h-5 w-5" aria-hidden="true" />
-            Add Text
+            {ui.tbAddText}
           </button>
-          <button type="button" onClick={addWhiteOut} className={toolBtn(false)} title="Erase content with an opaque box">
+          <button type="button" onClick={addWhiteOut} className={toolBtn(false)} title={ui.tbEraserTitle}>
             <Eraser className="h-5 w-5" aria-hidden="true" />
-            Eraser
+            {ui.tbEraser}
           </button>
           <button
             type="button"
             onClick={() => { setSelectedId(null); setPlacingId(null); setStroke(null); setTool((t) => (t === 'draw' ? 'move' : 'draw')); }}
             aria-pressed={tool === 'draw'}
             className={toolBtn(tool === 'draw')}
-            title="Draw freely on the page"
+            title={ui.tbPencilTitle}
           >
             <Pencil className="h-5 w-5" aria-hidden="true" />
-            Pencil
+            {ui.tbPencil}
           </button>
           <button
             type="button"
@@ -202,16 +207,16 @@ export function EditorToolbar({
             }}
             aria-pressed={tool === 'editimages'}
             className={toolBtn(tool === 'editimages')}
-            title="Replace, cover, or delete images already on the page"
+            title={ui.tbEditObjectTitle}
           >
             <Images className="h-5 w-5" aria-hidden="true" />
-            Edit Object
+            {ui.tbEditObject}
           </button>
         </>
       )}
-      <label className={`${toolBtn(false)} cursor-pointer`} title="Insert an image">
+      <label className={`${toolBtn(false)} cursor-pointer`} title={ui.tbAddImageTitle}>
         <ImageIcon className="h-5 w-5" aria-hidden="true" />
-        Add Image
+        {ui.tbAddImage}
         <input
           type="file"
           accept="image/png,image/jpeg"
@@ -223,20 +228,20 @@ export function EditorToolbar({
           }}
         />
       </label>
-      <button type="button" onClick={() => setSignPadOpen(true)} className={toolBtn(false)} title="Add a signature">
+      <button type="button" onClick={() => setSignPadOpen(true)} className={toolBtn(false)} title={ui.tbSignTitle}>
         <PenLine className="h-5 w-5" aria-hidden="true" />
-        Sign
+        {ui.tbSign}
       </button>
       {mode === 'edit' && (
-        <button type="button" onClick={addCross} className={toolBtn(false)} title="Mark an X over content">
+        <button type="button" onClick={addCross} className={toolBtn(false)} title={ui.tbCrossTitle}>
           <XIcon className="h-5 w-5" aria-hidden="true" />
-          Cross
+          {ui.tbCross}
         </button>
       )}
       {mode === 'edit' && (
-        <button type="button" onClick={() => setStampPadOpen(true)} className={toolBtn(false)} title="Create and place a rubber stamp">
+        <button type="button" onClick={() => setStampPadOpen(true)} className={toolBtn(false)} title={ui.tbStampTitle}>
           <Stamp className="h-5 w-5" aria-hidden="true" />
-          Stamp
+          {ui.tbStamp}
         </button>
       )}
       {mode === 'edit' && (
@@ -245,29 +250,29 @@ export function EditorToolbar({
           onClick={() => setRedactOpen((o) => !o)}
           aria-pressed={redactOpen}
           className={toolBtn(redactOpen)}
-          title="Find and permanently redact sensitive info"
+          title={ui.tbRedactTitle}
         >
           <EyeOff className="h-5 w-5" aria-hidden="true" />
-          Redact
+          {ui.tbRedact}
         </button>
       )}
       <ToolbarMenu
-        label="More"
+        label={ui.tbMore}
         icon={<MoreHorizontal className="h-5 w-5" aria-hidden="true" />}
-        title="More actions"
+        title={ui.tbMoreTitle}
         items={[
-          { label: 'Duplicate selected', icon: <Copy className="h-4 w-4" aria-hidden="true" />, disabled: !selected, onSelect: duplicateSelected, title: 'Duplicate the selected item' },
+          { label: ui.tbDuplicate, icon: <Copy className="h-4 w-4" aria-hidden="true" />, disabled: !selected, onSelect: duplicateSelected, title: ui.tbDuplicateTitle },
           {
-            label: 'Stack front/back',
+            label: ui.tbStack,
             icon: <ArrowUpToLine className="h-4 w-4" aria-hidden="true" />,
             disabled: !selected,
             onSelect: () => {
               if (!selected) return;
               reorderSelected(items.indexOf(selected) === items.length - 1 ? 'back' : 'front');
             },
-            title: 'Change stacking order of the selected item',
+            title: ui.tbStackTitle,
           },
-          { label: 'Delete selected', icon: <Trash2 className="h-4 w-4" aria-hidden="true" />, disabled: !selected, onSelect: () => selectedId && removeItem(selectedId), title: 'Delete the selected item' },
+          { label: ui.tbDelete, icon: <Trash2 className="h-4 w-4" aria-hidden="true" />, disabled: !selected, onSelect: () => selectedId && removeItem(selectedId), title: ui.tbDeleteTitle },
         ]}
       />
 
@@ -277,8 +282,8 @@ export function EditorToolbar({
         type="button"
         onClick={undo}
         disabled={!canUndo}
-        title="Undo (Ctrl+Z)"
-        aria-label="Undo"
+        title={ui.tbUndoTitle}
+        aria-label={ui.tbUndo}
         className="shrink-0 rounded-lg p-2 text-slate-600 hover:bg-slate-100 disabled:text-slate-300"
       >
         <Undo2 className="h-4.5 w-4.5" aria-hidden="true" />
@@ -287,8 +292,8 @@ export function EditorToolbar({
         type="button"
         onClick={redo}
         disabled={!canRedo}
-        title="Redo (Ctrl+Shift+Z)"
-        aria-label="Redo"
+        title={ui.tbRedoTitle}
+        aria-label={ui.tbRedo}
         className="shrink-0 rounded-lg p-2 text-slate-600 hover:bg-slate-100 disabled:text-slate-300"
       >
         <Redo2 className="h-4.5 w-4.5" aria-hidden="true" />
@@ -298,25 +303,25 @@ export function EditorToolbar({
 
       {onExport ? (
         <ToolbarMenu
-          label={exportBusy ? 'Exporting…' : 'Export'}
+          label={exportBusy ? ui.tbExporting : ui.tbExport}
           icon={<ArrowDownToLine className="h-5 w-5" aria-hidden="true" />}
-          title="Download this PDF — with your edits — as PDF, Word, or Excel"
+          title={ui.tbExportTitle}
           disabled={exportBusy}
           items={[
-            { label: 'Export PDF', icon: <FileText className="h-4 w-4" aria-hidden="true" />, onSelect: () => onExport('pdf') },
-            { label: 'Export Word (.docx)', icon: <FileText className="h-4 w-4" aria-hidden="true" />, onSelect: () => onExport('word') },
-            { label: 'Export Excel (.xlsx)', icon: <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />, onSelect: () => onExport('excel') },
+            { label: ui.tbExportPdf, icon: <FileText className="h-4 w-4" aria-hidden="true" />, onSelect: () => onExport('pdf') },
+            { label: ui.tbExportWord, icon: <FileText className="h-4 w-4" aria-hidden="true" />, onSelect: () => onExport('word') },
+            { label: ui.tbExportExcel, icon: <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />, onSelect: () => onExport('excel') },
           ]}
         />
       ) : (
         <ToolbarMenu
-          label="Convert"
+          label={ui.tbConvert}
           icon={<FileText className="h-5 w-5" aria-hidden="true" />}
-          title={items.length > 0 ? 'Download your edited PDF first, then convert it' : 'Convert this PDF to Word or Excel'}
+          title={items.length > 0 ? ui.tbConvertTitleDirty : ui.tbConvertTitleClean}
           disabled={items.length > 0}
           items={[
-            { label: 'To Word…', icon: <FileText className="h-4 w-4" aria-hidden="true" />, onSelect: () => handOff('/pdf-to-word/') },
-            { label: 'To Excel…', icon: <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />, onSelect: () => handOff('/pdf-to-excel/') },
+            { label: ui.tbToWord, icon: <FileText className="h-4 w-4" aria-hidden="true" />, onSelect: () => handOff('/pdf-to-word/') },
+            { label: ui.tbToExcel, icon: <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />, onSelect: () => handOff('/pdf-to-excel/') },
           ]}
         />
       )}
@@ -326,21 +331,21 @@ export function EditorToolbar({
           onClick={onPrint}
           disabled={exportBusy}
           className={`${toolBtn(false)} disabled:text-slate-300`}
-          title="Print this PDF with your edits"
+          title={ui.tbPrintTitle}
         >
           <Printer className="h-5 w-5" aria-hidden="true" />
-          Print
+          {ui.tbPrint}
         </button>
       )}
       <ToolbarMenu
-        label="Secure"
+        label={ui.tbSecure}
         icon={<Lock className="h-5 w-5" aria-hidden="true" />}
-        title={items.length > 0 ? 'Download your edited PDF first, then protect it' : 'Protect or unlock this PDF'}
+        title={items.length > 0 ? ui.tbSecureTitleDirty : ui.tbSecureTitleClean}
         disabled={items.length > 0}
         items={[
-          { label: 'Password protect…', icon: <Lock className="h-4 w-4" aria-hidden="true" />, onSelect: () => handOff('/protect-pdf/') },
-          { label: 'Remove password…', icon: <LockOpen className="h-4 w-4" aria-hidden="true" />, onSelect: () => handOff('/unlock-pdf/') },
-          { label: 'Quantum-safe encrypt…', icon: <ShieldCheck className="h-4 w-4" aria-hidden="true" />, onSelect: () => handOff('/post-quantum-encryption/') },
+          { label: ui.tbPasswordProtect, icon: <Lock className="h-4 w-4" aria-hidden="true" />, onSelect: () => handOff('/protect-pdf/') },
+          { label: ui.tbRemovePassword, icon: <LockOpen className="h-4 w-4" aria-hidden="true" />, onSelect: () => handOff('/unlock-pdf/') },
+          { label: ui.tbQuantumEncrypt, icon: <ShieldCheck className="h-4 w-4" aria-hidden="true" />, onSelect: () => handOff('/post-quantum-encryption/') },
         ]}
       />
       <button
@@ -348,10 +353,10 @@ export function EditorToolbar({
         onClick={() => setSearchOpen((o) => !o)}
         aria-pressed={searchOpen}
         className={toolBtn(searchOpen)}
-        title="Find text in the document"
+        title={ui.tbSearchTitle}
       >
         <Search className="h-5 w-5" aria-hidden="true" />
-        Search
+        {ui.tbSearch}
       </button>
       {voice && voice.supported && (
         <button
@@ -360,10 +365,10 @@ export function EditorToolbar({
           aria-pressed={voice.recording}
           className={`${toolBtn(voice.recording)} ${voice.busy ? 'disabled:text-slate-300' : ''}`}
           disabled={voice.busy}
-          title={voice.recording ? 'Stop and run the command' : 'Say a command — click, speak, click again'}
+          title={voice.recording ? ui.tbVoiceTitleStop : ui.tbVoiceTitleStart}
         >
           <Mic className="h-5 w-5" aria-hidden="true" />
-          Voice
+          {ui.tbVoice}
         </button>
       )}
 
@@ -373,8 +378,8 @@ export function EditorToolbar({
           type="button"
           onClick={() => setZoom((z) => Math.max(ZOOM_MIN, z - 0.25))}
           disabled={zoom <= ZOOM_MIN}
-          title="Zoom out"
-          aria-label="Zoom out"
+          title={ui.tbZoomOut}
+          aria-label={ui.tbZoomOut}
           className="shrink-0 rounded-lg p-2 text-slate-600 hover:bg-slate-100 disabled:text-slate-300"
         >
           <ZoomOut className="h-4.5 w-4.5" aria-hidden="true" />
@@ -382,7 +387,7 @@ export function EditorToolbar({
         <button
           type="button"
           onClick={() => setZoom(1)}
-          title="Reset zoom (fit width)"
+          title={ui.tbZoomReset}
           className="min-w-12 rounded-lg px-1 py-2 text-center text-xs font-semibold text-slate-600 hover:bg-slate-100"
         >
           {Math.round(zoom * 100)}%
@@ -391,8 +396,8 @@ export function EditorToolbar({
           type="button"
           onClick={() => setZoom((z) => Math.min(ZOOM_MAX, z + 0.25))}
           disabled={zoom >= ZOOM_MAX}
-          title="Zoom in"
-          aria-label="Zoom in"
+          title={ui.tbZoomIn}
+          aria-label={ui.tbZoomIn}
           className="shrink-0 rounded-lg p-2 text-slate-600 hover:bg-slate-100 disabled:text-slate-300"
         >
           <ZoomIn className="h-4.5 w-4.5" aria-hidden="true" />
@@ -405,7 +410,7 @@ export function EditorToolbar({
           type="button"
           onClick={() => setPageIdx((p) => Math.max(0, p - 1))}
           disabled={pageIdx === 0}
-          aria-label="Previous page"
+          aria-label={SHARED_TOOL_UI[locale].prevPage}
           className="shrink-0 rounded-lg p-2 text-slate-600 hover:bg-slate-100 disabled:text-slate-300"
         >
           <ChevronLeft className="h-4 w-4" aria-hidden="true" />
@@ -417,7 +422,7 @@ export function EditorToolbar({
           type="button"
           onClick={() => setPageIdx((p) => Math.min(numPages - 1, p + 1))}
           disabled={pageIdx >= numPages - 1}
-          aria-label="Next page"
+          aria-label={SHARED_TOOL_UI[locale].nextPage}
           className="shrink-0 rounded-lg p-2 text-slate-600 hover:bg-slate-100 disabled:text-slate-300"
         >
           <ChevronRight className="h-4 w-4" aria-hidden="true" />

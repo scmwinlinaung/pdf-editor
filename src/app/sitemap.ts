@@ -4,6 +4,12 @@ import { SITE } from '@/lib/site';
 import { TOOLS } from '@/lib/tools';
 import { GUIDES } from '@/lib/guides';
 import { NON_EN_LOCALES, toolHreflangPaths, toolLocalePath } from '@/i18n/tools';
+import {
+  INFO_PAGE_SLUGS,
+  infoHreflangPaths,
+  infoLocalePath,
+  type InfoPageSlug,
+} from '@/i18n/infoLocales';
 
 export const dynamic = 'force-static';
 
@@ -20,13 +26,31 @@ function siteLastmod(): string {
   }
 }
 
-function toolAlternates(slug: string): { languages: Record<string, string> } {
-  const paths = toolHreflangPaths(slug);
+function toAbsLanguages(paths: Record<string, string>): { languages: Record<string, string> } {
   const languages: Record<string, string> = {};
   for (const [key, path] of Object.entries(paths)) {
     languages[key] = `${SITE.url}${path}`;
   }
   return { languages };
+}
+
+function toolAlternates(slug: string): { languages: Record<string, string> } {
+  return toAbsLanguages(toolHreflangPaths(slug));
+}
+
+function homeAlternates(): { languages: Record<string, string> } {
+  const languages: Record<string, string> = {
+    en: `${SITE.url}/`,
+  };
+  for (const loc of NON_EN_LOCALES) {
+    languages[loc] = `${SITE.url}/${loc}/`;
+  }
+  languages['x-default'] = `${SITE.url}/`;
+  return { languages };
+}
+
+function isInfoSlug(p: string): p is InfoPageSlug {
+  return (INFO_PAGE_SLUGS as readonly string[]).includes(p);
 }
 
 export default function sitemap(): MetadataRoute.Sitemap {
@@ -36,7 +60,28 @@ export default function sitemap(): MetadataRoute.Sitemap {
     lastModified: now,
     changeFrequency: 'monthly' as const,
     priority: p === '' ? 1 : 0.4,
+    ...(p === ''
+      ? { alternates: homeAlternates() }
+      : isInfoSlug(p)
+        ? { alternates: toAbsLanguages(infoHreflangPaths(p)) }
+        : {}),
   }));
+  const localizedHomePages = NON_EN_LOCALES.map((locale) => ({
+    url: `${SITE.url}/${locale}/`,
+    lastModified: now,
+    changeFrequency: 'monthly' as const,
+    priority: 0.9,
+    alternates: homeAlternates(),
+  }));
+  const localizedInfoPages = NON_EN_LOCALES.flatMap((locale) =>
+    INFO_PAGE_SLUGS.map((slug) => ({
+      url: `${SITE.url}${infoLocalePath(slug, locale)}`,
+      lastModified: now,
+      changeFrequency: 'monthly' as const,
+      priority: 0.35,
+      alternates: toAbsLanguages(infoHreflangPaths(slug)),
+    })),
+  );
   const guidesIndex = {
     url: `${SITE.url}/guides/`,
     lastModified: now,
@@ -72,5 +117,14 @@ export default function sitemap(): MetadataRoute.Sitemap {
       alternates: toolAlternates(t.slug),
     })),
   );
-  return [...staticPages, guidesIndex, ...guidePages, notesPage, ...toolPages, ...localizedToolPages];
+  return [
+    ...staticPages,
+    ...localizedHomePages,
+    ...localizedInfoPages,
+    guidesIndex,
+    ...guidePages,
+    notesPage,
+    ...toolPages,
+    ...localizedToolPages,
+  ];
 }

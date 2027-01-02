@@ -37,6 +37,9 @@ import {
   type DeleteCandidate,
   type OriginalLine,
 } from '@/lib/voice/deleteMatch';
+import { useLocale } from '@/i18n/LocaleProvider';
+import { clientLocalePath } from '@/i18n/toolCards';
+import { EDITOR_TOOLS_UI } from '@/i18n/toolUi/editor';
 
 interface PdfEditorProps {
   file: File;
@@ -76,6 +79,8 @@ interface CropEdges {
  * text (pdf.js text layer), white-out boxes, undo/redo, inline text editing.
  */
 export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = false, doneLabel = 'Done', onExport, onPrint, exportBusy }: PdfEditorProps) {
+  const { locale, fmt } = useLocale();
+  const ui = EDITOR_TOOLS_UI[locale];
   // phones render the item-options panel IN the toolbar flow (a floating
   // bottom card covered items just placed, e.g. signatures); desktop keeps
   // the bottom-right inspector. One instance at a time — duplicate panels
@@ -266,7 +271,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
   /** Hand the (unedited) original file to another tool via the homepage handoff. */
   function handOff(slug: string) {
     setPendingFiles([file]);
-    router.push(slug);
+    router.push(clientLocalePath(slug, locale));
   }
 
   const pageItems = items.filter((it) => it.pageIndex === pageIdx);
@@ -1453,29 +1458,29 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
             autoFocus
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Find text in the document…"
+            placeholder={ui.searchPlaceholder}
             className="min-w-0 flex-1 border-0 text-sm outline-none"
-            aria-label="Search text"
+            aria-label={ui.searchAria}
             onKeyDown={(e) => {
               if (e.key === 'Enter') cycleResult(1);
             }}
           />
           <span className="text-xs font-medium text-slate-500" role="status">
             {searching
-              ? 'Searching…'
+              ? ui.searching
               : searchQuery.trim().length < 2
-                ? 'Type at least 2 characters'
+                ? ui.searchMinChars
                 : searchResults && searchResults.length > 0
-                  ? `${searchIdx + 1} of ${searchResults.length}`
+                  ? `${searchIdx + 1} ${ui.searchOf} ${searchResults.length}`
                   : searchResults
-                    ? 'No matches'
+                    ? ui.searchNoMatches
                     : ''}
           </span>
           <button
             type="button"
             onClick={() => cycleResult(-1)}
             disabled={!searchResults || searchResults.length === 0}
-            aria-label="Previous result"
+            aria-label={ui.searchPrevAria}
             className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 disabled:text-slate-300"
           >
             <ChevronLeft className="h-4 w-4" aria-hidden="true" />
@@ -1484,7 +1489,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
             type="button"
             onClick={() => cycleResult(1)}
             disabled={!searchResults || searchResults.length === 0}
-            aria-label="Next result"
+            aria-label={ui.searchNextAria}
             className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 disabled:text-slate-300"
           >
             <ChevronRight className="h-4 w-4" aria-hidden="true" />
@@ -1492,7 +1497,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
           <button
             type="button"
             onClick={closeSearch}
-            aria-label="Close search"
+            aria-label={ui.searchCloseAria}
             className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"
           >
             <XIcon className="h-4 w-4" aria-hidden="true" />
@@ -1507,22 +1512,22 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
           role="status"
         >
           <span>
-            Tap anywhere on the page to place your{' '}
+            {ui.placingPrefix}{' '}
             {mode === 'sign'
-              ? 'signature'
+              ? ui.placingItemSignature
               : items.find((it) => it.id === placingId)?.type === 'rect'
-                ? 'white-out box'
+                ? ui.placingItemWhiteout
                 : items.find((it) => it.id === placingId)?.type === 'stamp'
-                  ? 'stamp'
-                  : 'item'}{' '}
-            — then drag the handle to resize.
+                  ? ui.placingItemStamp
+                  : ui.placingItemGeneric}{' '}
+            {ui.placingSuffix}
           </span>
           <button
             type="button"
             onClick={() => setPlacingId(null)}
             className="shrink-0 text-xs font-semibold text-brand-600 hover:underline"
           >
-            Cancel
+            {ui.cancelBtn}
           </button>
         </p>
       )}
@@ -1533,14 +1538,14 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
           className="flex items-center justify-between gap-3 rounded-xl bg-brand-50 px-4 py-2.5 text-sm font-medium text-brand-800"
           role="status"
         >
-          <span>Drag the round handles to choose the crop area.</span>
+          <span>{ui.cropHint}</span>
           <span className="flex shrink-0 gap-3">
             <button
               type="button"
               onClick={cancelCrop}
               className="text-xs font-semibold text-slate-500 hover:underline"
             >
-              Cancel
+              {ui.cancelBtn}
             </button>
             <button
               type="button"
@@ -1548,7 +1553,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
               disabled={transformBusy}
               className="text-xs font-semibold text-brand-600 hover:underline disabled:opacity-50"
             >
-              Apply crop
+              {ui.applyCropBtn}
             </button>
           </span>
         </p>
@@ -1558,14 +1563,14 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
         {/* Page thumbnail sidebar (desktop) */}
         {numPages > 0 && (
           <aside className="hidden w-28 shrink-0 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-2 lg:block max-h-full">
-            <p className="mb-2 px-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Pages</p>
+            <p className="mb-2 px-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">{ui.pagesHeading}</p>
             <ul className="space-y-2">
               {Array.from({ length: Math.min(numPages, MAX_THUMBS) }, (_, i) => (
                 <li key={i}>
                   <button
                     type="button"
                     onClick={() => setPageIdx(i)}
-                    aria-label={`Go to page ${i + 1}`}
+                    aria-label={`${ui.goToPageAria} ${i + 1}`}
                     aria-current={pageIdx === i}
                     className={`block w-full rounded-lg border-2 p-1 transition-colors ${
                       pageIdx === i ? 'border-brand-500 bg-brand-50' : 'border-transparent hover:bg-slate-50'
@@ -1573,7 +1578,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                   >
                     {thumbs[i] ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={thumbs[i]} alt={`Page ${i + 1}`} className="w-full rounded" draggable={false} />
+                      <img src={thumbs[i]} alt={`${ui.pageAlt} ${i + 1}`} className="w-full rounded" draggable={false} />
                     ) : (
                       <div className="h-28 w-full animate-pulse rounded bg-slate-100" />
                     )}
@@ -1603,12 +1608,12 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
             onPointerUp={onCanvasPointerUp}
           />
           {display && tool === 'edittext' && textSpans && (
-            <div aria-label="Existing text" className="absolute inset-0 overflow-hidden">
+            <div aria-label={ui.existingTextAria} className="absolute inset-0 overflow-hidden">
               {textSpans.map((s, i) => (
                 <button
                   key={i}
                   type="button"
-                  title={`Edit: ${s.str}`}
+                  title={`${ui.editSpanTitlePrefix} ${s.str}`}
                   onClick={() => editExistingText(s)}
                   className="absolute rounded-sm bg-transparent outline-1 outline-transparent transition-colors hover:bg-brand-200/50 hover:outline-brand-400"
                   style={{
@@ -1623,13 +1628,13 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
             </div>
           )}
           {display && tool === 'editimages' && (imageSpans || spanError) && (
-            <div aria-label="Existing images" className="absolute inset-0 overflow-hidden">
+            <div aria-label={ui.existingImagesAria} className="absolute inset-0 overflow-hidden">
               {imageSpans?.map((s, i) => (
                 <button
                   key={i}
                   type="button"
-                  aria-label={`Existing image ${i + 1}`}
-                  title="Edit this image"
+                  aria-label={`${ui.existingImageAria} ${i + 1}`}
+                  title={ui.editImageTitle}
                   onClick={() => setSelectedSpanIdx(i)}
                   className={`absolute rounded-sm outline-1 transition-colors ${
                     selectedSpanIdx === i
@@ -1763,7 +1768,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
                           src={item.src}
-                          alt="Placed item"
+                          alt={ui.placedItemAlt}
                           className={`pointer-events-none ${item.hFrac !== undefined ? 'h-full w-full' : 'w-full'}`}
                           draggable={false}
                         />
@@ -1815,7 +1820,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                     <>
                       <span
                         role="button"
-                        aria-label="Resize"
+                        aria-label={ui.resizeAria}
                         tabIndex={0}
                         onPointerDown={(e) => onItemPointerDown(e, item, 'resize')}
                         className="absolute -bottom-2 -right-2 h-5 w-5 cursor-se-resize rounded-full border-2 border-white bg-brand-600 shadow"
@@ -1824,14 +1829,14 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                         <>
                           <span
                             role="button"
-                            aria-label="Resize width"
+                            aria-label={ui.resizeWidthAria}
                             tabIndex={0}
                             onPointerDown={(e) => onItemPointerDown(e, item, 'resize-e')}
                             className="absolute -right-2 top-1/2 h-5 w-5 -translate-y-1/2 cursor-ew-resize rounded-full border-2 border-white bg-brand-600 shadow"
                           />
                           <span
                             role="button"
-                            aria-label="Resize height"
+                            aria-label={ui.resizeHeightAria}
                             tabIndex={0}
                             onPointerDown={(e) => onItemPointerDown(e, item, 'resize-s')}
                             className="absolute -bottom-2 left-1/2 h-5 w-5 -translate-x-1/2 cursor-ns-resize rounded-full border-2 border-white bg-brand-600 shadow"
@@ -1939,7 +1944,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                         <span
                           key={corner}
                           role="button"
-                          aria-label={`Crop handle ${corner}`}
+                          aria-label={`${ui.cropHandlePrefix} ${corner}`}
                           tabIndex={0}
                           onPointerDown={(e) => onCropHandleDown(e, corner)}
                           onPointerMove={onCropHandleMove}
@@ -2013,7 +2018,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                     })(),
                     minHeight: `${editing.fontSizeFrac * display.w * 1.4}px`,
                   }}
-                  aria-label="Inline text editor"
+                  aria-label={ui.inlineTextAria}
                 />
               );
             })()}

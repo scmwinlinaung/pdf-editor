@@ -73,4 +73,15 @@ export function readStoredLocale(): Locale | null {
   }
 }
 
+export function getLocale(locale: Locale): Dictionary {
+  return DICTIONARIES[locale];
+}
+
+/** Prefix a site-relative path ('/about/', '/merge-pdf/', '/') for a locale. */
+export function localePath(path: string, locale: Locale): string {
+  const normalized = path.startsWith('/') ? path : `/${path}`;
+  if (locale === 'en') return normalized;
+  return normalized === '/' ? `/${locale}/` : `/${locale}${normalized}`;
+}
+
 export { en, type Dictionary };

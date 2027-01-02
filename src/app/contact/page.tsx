@@ -2,11 +2,15 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { SITE } from '@/lib/site';
 import { Bug, BookOpen, Mail, ShieldCheck } from 'lucide-react';
+import { infoHreflangPaths } from '@/i18n/infoLocales';
 
 export const metadata: Metadata = {
   title: 'Contact',
   description: `Contact ${SITE.name} for bug reports, tool requests, privacy questions, or security feedback.`,
-  alternates: { canonical: `${SITE.url}/contact/` },
+  alternates: {
+    canonical: `${SITE.url}/contact/`,
+    languages: infoHreflangPaths('contact'),
+  },
 };
 
 export default function ContactPage() {

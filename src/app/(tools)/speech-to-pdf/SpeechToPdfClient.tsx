@@ -6,6 +6,8 @@ import { getTool } from '@/lib/tools';
 import { speechToPdf, LANGUAGES } from '@/lib/tools/speechToPdf';
 import { ToolWorkflow } from '@/components/tools/ToolWorkflow';
 import { Button, Label, Radio, Select } from '@/components/ui';
+import { useLocale } from '@/i18n/LocaleProvider';
+import { AI_TOOLS_UI } from '@/i18n/toolUi/ai';
 
 const tool = getTool('speech-to-pdf')!;
 
@@ -24,6 +26,8 @@ function extForMimeType(mimeType: string): string {
 
 /** Microphone capture card: record → preview → stage as the tool's input file. */
 function Recorder({ onRecorded }: { onRecorded: (file: File) => void }) {
+  const { locale } = useLocale();
+  const ui = AI_TOOLS_UI[locale];
   const [state, setState] = useState<'idle' | 'recording' | 'recorded'>('idle');
   const [seconds, setSeconds] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -73,7 +77,7 @@ function Recorder({ onRecorded }: { onRecorded: (file: File) => void }) {
         setState('recording');
       })
       .catch(() => {
-        setError('Microphone access was denied — you can upload an audio file instead.');
+        setError(ui.sttMicDenied);
       });
   }
 
@@ -94,15 +98,15 @@ function Recorder({ onRecorded }: { onRecorded: (file: File) => void }) {
     <div className="rounded-2xl border border-slate-200 bg-white p-5">
       <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800">
         <Mic className="h-4 w-4 text-brand-600" aria-hidden="true" />
-        Record your voice
+        {ui.sttRecordHeading}
       </h3>
       {state === 'idle' && (
         <div className="mt-3">
           <Button onClick={start}>
             <Mic className="h-4 w-4" aria-hidden="true" />
-            Start recording
+            {ui.sttStartBtn}
           </Button>
-          <p className="mt-2 text-xs text-slate-500">Or drop an audio file below — the result is the same.</p>
+          <p className="mt-2 text-xs text-slate-500">{ui.sttDropHint}</p>
         </div>
       )}
       {state === 'recording' && (
@@ -113,7 +117,7 @@ function Recorder({ onRecorded }: { onRecorded: (file: File) => void }) {
           </span>
           <Button onClick={stop} variant="secondary">
             <Square className="h-4 w-4" aria-hidden="true" />
-            Stop
+            {ui.sttStopBtn}
           </Button>
         </div>
       )}
@@ -123,7 +127,7 @@ function Recorder({ onRecorded }: { onRecorded: (file: File) => void }) {
           <div className="flex flex-wrap gap-2">
             <Button onClick={useRecording}>
               <Volume2 className="h-4 w-4" aria-hidden="true" />
-              Transcribe this recording
+              {ui.sttTranscribeRecBtn}
             </Button>
             <Button
               variant="secondary"
@@ -134,7 +138,7 @@ function Recorder({ onRecorded }: { onRecorded: (file: File) => void }) {
               }}
             >
               <RotateCcw className="h-4 w-4" aria-hidden="true" />
-              Record again
+              {ui.sttRecordAgainBtn}
             </Button>
           </div>
         </div>
@@ -149,6 +153,8 @@ function Recorder({ onRecorded }: { onRecorded: (file: File) => void }) {
 }
 
 export function SpeechToPdfClient() {
+  const { locale } = useLocale();
+  const ui = AI_TOOLS_UI[locale];
   const [language, setLanguage] = useState('');
   const [output, setOutput] = useState<'both' | 'pdf'>('both');
   const [staged, setStaged] = useState<File | null>(null);
@@ -157,7 +163,7 @@ export function SpeechToPdfClient() {
   const optionsForm = (
     <div className="space-y-4">
       <div>
-        <Label htmlFor="asr-language">Language</Label>
+        <Label htmlFor="asr-language">{ui.sttLangLabel}</Label>
         <Select id="asr-language" value={language} onChange={(e) => setLanguage(e.target.value)} className="mt-1">
           {LANGUAGES.map((l) => (
             <option key={l.id} value={l.id}>
@@ -167,24 +173,21 @@ export function SpeechToPdfClient() {
         </Select>
       </div>
       <fieldset className="space-y-2">
-        <legend className="mb-1 text-sm font-medium text-slate-700">Output</legend>
+        <legend className="mb-1 text-sm font-medium text-slate-700">{ui.sttOutputLegend}</legend>
         <Radio
-          label="Transcript PDF + text file"
-          description="The formatted document, plus a plain .txt for easy editing"
+          label={ui.sttOutBothLabel}
+          description={ui.sttOutBothDesc}
           checked={output === 'both'}
           onChange={() => setOutput('both')}
         />
         <Radio
-          label="PDF only"
-          description="Just the formatted transcript document"
+          label={ui.sttOutPdfLabel}
+          description={ui.sttOutPdfDesc}
           checked={output === 'pdf'}
           onChange={() => setOutput('pdf')}
         />
       </fieldset>
-      <p className="text-xs text-slate-500">
-        First transcription downloads the recognition model once (~40 MB) — your browser caches it afterwards,
-        and everything stays on your device.
-      </p>
+      <p className="text-xs text-slate-500">{ui.sttNote}</p>
     </div>
   );
 
@@ -202,7 +205,7 @@ export function SpeechToPdfClient() {
         run={speechToPdf}
         options={{ language, output }}
         optionsForm={optionsForm}
-        actionLabel="Transcribe"
+        actionLabel={ui.sttAction}
         zipName="speech-to-pdf.zip"
         initialFiles={staged ? [staged] : undefined}
       />

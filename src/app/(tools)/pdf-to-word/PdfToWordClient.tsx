@@ -4,10 +4,14 @@ import { useState } from 'react';
 import { getTool } from '@/lib/tools';
 import { pdfToDocx } from '@/lib/tools/pdfToDocx';
 import { ToolWorkflow } from '@/components/tools/ToolWorkflow';
+import { useLocale } from '@/i18n/LocaleProvider';
+import { CONVERT_TOOLS_UI } from '@/i18n/toolUi/convert';
 
 const tool = getTool('pdf-to-word')!;
 
 export function PdfToWordClient() {
+  const { locale } = useLocale();
+  const ui = CONVERT_TOOLS_UI[locale];
   const [pageBreaks, setPageBreaks] = useState(false);
 
   const optionsForm = (
@@ -19,12 +23,9 @@ export function PdfToWordClient() {
           onChange={(e) => setPageBreaks(e.target.checked)}
           className="h-4 w-4 rounded border-slate-300 accent-brand-600"
         />
-        Start a new Word page at every PDF page boundary
+        {ui.wordBreaksLabel}
       </label>
-      <p className="text-xs text-slate-500">
-        Headings, paragraphs, and lists are rebuilt as real, editable text — scanned pages are skipped and
-        pointed at the OCR tool.
-      </p>
+      <p className="text-xs text-slate-500">{ui.wordNote}</p>
     </div>
   );
 
@@ -34,7 +35,7 @@ export function PdfToWordClient() {
       run={pdfToDocx}
       options={{ pageBreaks }}
       optionsForm={optionsForm}
-      actionLabel="Convert to Word"
+      actionLabel={ui.wordAction}
       zipName="pdf-to-word.zip"
     />
   );

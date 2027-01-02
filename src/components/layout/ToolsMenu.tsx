@@ -14,7 +14,7 @@ import { useLocale } from '@/i18n/LocaleProvider';
 const categories = toolsByCategory();
 
 function ToolsDropdown() {
-  const { t } = useLocale();
+  const { t, toolText, localePath } = useLocale();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -53,22 +53,25 @@ function ToolsDropdown() {
                 <div className="px-3 pb-1 text-xs font-bold uppercase tracking-wider text-slate-400">
                   {t.categories[category] as string}
                 </div>
-                {tools.map((tool) => (
-                  <Link
-                    key={tool.slug}
-                    href={`/${tool.slug}/`}
-                    onClick={() => setOpen(false)}
-                    className="flex items-center gap-3 rounded-xl px-3 py-2 hover:bg-brand-50"
-                  >
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600">
-                      <ToolIcon icon={tool.icon} className="h-4.5 w-4.5" />
-                    </span>
-                    <span>
-                      <span className="block text-sm font-semibold text-slate-800">{tool.name}</span>
-                      <span className="block text-xs text-slate-500">{tool.tagline}</span>
-                    </span>
-                  </Link>
-                ))}
+                {tools.map((tool) => {
+                  const loc = toolText(tool.slug, tool);
+                  return (
+                    <Link
+                      key={tool.slug}
+                      href={localePath(`/${tool.slug}/`)}
+                      onClick={() => setOpen(false)}
+                      className="flex items-center gap-3 rounded-xl px-3 py-2 hover:bg-brand-50"
+                    >
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600">
+                        <ToolIcon icon={tool.icon} className="h-4.5 w-4.5" />
+                      </span>
+                      <span>
+                        <span className="block text-sm font-semibold text-slate-800">{loc.name}</span>
+                        <span className="block text-xs text-slate-500">{loc.tagline}</span>
+                      </span>
+                    </Link>
+                  );
+                })}
               </div>
             ))}
           </div>
@@ -79,7 +82,7 @@ function ToolsDropdown() {
 }
 
 function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { t } = useLocale();
+  const { t, toolText, localePath } = useLocale();
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
@@ -114,27 +117,30 @@ function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => void })
             <div className="px-1 pb-1 text-xs font-bold uppercase tracking-wider text-slate-400">
               {t.categories[category] as string}
             </div>
-            {tools.map((tool) => (
-              <Link
-                key={tool.slug}
-                href={`/${tool.slug}/`}
-                onClick={onClose}
-                className="flex items-center gap-3 rounded-xl px-2 py-2.5 hover:bg-brand-50"
-              >
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600">
-                  <ToolIcon icon={tool.icon} className="h-4 w-4" />
-                </span>
-                <span className="text-sm font-semibold text-slate-800">{tool.name}</span>
-              </Link>
-            ))}
+            {tools.map((tool) => {
+              const loc = toolText(tool.slug, tool);
+              return (
+                <Link
+                  key={tool.slug}
+                  href={localePath(`/${tool.slug}/`)}
+                  onClick={onClose}
+                  className="flex items-center gap-3 rounded-xl px-2 py-2.5 hover:bg-brand-50"
+                >
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600">
+                    <ToolIcon icon={tool.icon} className="h-4 w-4" />
+                  </span>
+                  <span className="text-sm font-semibold text-slate-800">{loc.name}</span>
+                </Link>
+              );
+            })}
           </div>
         ))}
         <div className="mt-6 space-y-1 border-t border-slate-200 pt-4">
           <LanguageToggle />
-          <Link href="/about/" onClick={onClose} className="block rounded-lg px-2 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">
+          <Link href={localePath('/about/')} onClick={onClose} className="block rounded-lg px-2 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">
             {t.menu.about}
           </Link>
-          <Link href="/privacy/" onClick={onClose} className="block rounded-lg px-2 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">
+          <Link href={localePath('/privacy/')} onClick={onClose} className="block rounded-lg px-2 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">
             {t.menu.privacy}
           </Link>
           <p className="flex items-center gap-1.5 px-2 pt-2 text-xs text-emerald-700">

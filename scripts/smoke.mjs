@@ -3143,6 +3143,160 @@ globalThis.fetch = realFetch;
   check('adsense: public/ads.txt declares publisher ID', adsTxt.includes('google.com, pub-3550184481313879, DIRECT, f08c47fec0942fa0'), adsTxt);
   const adScript = fs.readFileSync('src/components/ads/AdSenseScript.tsx', 'utf8');
   check('adsense: intrusive sticky bottom anchor overlay removed', !adScript.includes('data-overlay-bottom'));
+
+  // 66f. Stage 3 i18n Phase 3 — full UI dictionaries, toolCards, toolUi modules & 28 info pages
+  const i18nCore = await import('../src/i18n/index.ts');
+  const toolCards = await import('../src/i18n/toolCards.ts');
+  const sharedUi = await import('../src/i18n/toolUi/shared.ts');
+  const organizeUi = await import('../src/i18n/toolUi/organize.ts');
+  const convertUi = await import('../src/i18n/toolUi/convert.ts');
+  const aiUi = await import('../src/i18n/toolUi/ai.ts');
+  const securityUi = await import('../src/i18n/toolUi/security.ts');
+  const editorUi = await import('../src/i18n/toolUi/editor.ts');
+  const infoLocales = await import('../src/i18n/infoLocales/index.ts');
+
+  const collectStrings = (node, acc = []) => {
+    if (typeof node === 'string') {
+      acc.push(node);
+    } else if (Array.isArray(node)) {
+      for (const item of node) collectStrings(item, acc);
+    } else if (node && typeof node === 'object') {
+      for (const val of Object.values(node)) collectStrings(val, acc);
+    }
+    return acc;
+  };
+  const diffRatio = (enStrings, locStrings) => {
+    let len = Math.min(enStrings.length, locStrings.length);
+    let changed = 0;
+    for (let i = 0; i < len; i++) {
+      if (enStrings[i] !== locStrings[i]) changed++;
+    }
+    return len === 0 ? 1 : changed / len;
+  };
+
+  const enStrings = collectStrings(i18nCore.en);
+  let allCoreDictsValid = true;
+  for (const loc of i18nCore.LOCALES) {
+    const dict = i18nCore.DICTIONARIES[loc];
+    const strings = collectStrings(dict);
+    if (strings.length !== enStrings.length || strings.some((s) => !s.trim())) {
+      allCoreDictsValid = false;
+    }
+    if (loc !== 'en' && diffRatio(enStrings, strings) < 0.85) {
+      allCoreDictsValid = false;
+    }
+  }
+  check(
+    `i18n Phase 3: all 8 core UI dictionaries populated & translated (${enStrings.length} strings × 8 locales)`,
+    allCoreDictsValid,
+    `enStrings=${enStrings.length}`,
+  );
+
+  const uiModules = [
+    ['shared', sharedUi.SHARED_TOOL_UI],
+    ['organize', organizeUi.ORGANIZE_TOOLS_UI],
+    ['convert', convertUi.CONVERT_TOOLS_UI],
+    ['ai', aiUi.AI_TOOLS_UI],
+    ['security', securityUi.SECURITY_TOOLS_UI],
+    ['editor', editorUi.EDITOR_TOOLS_UI],
+  ];
+  let totalUiStrings = 0;
+  let allToolUiValid = true;
+  // Keys that may legitimately be empty in a locale because of JSX fragment syntax
+  const optionalEmptyUiKeys = new Set([
+    'pqcUnlockWithKeySuffix',
+    'pqcAlsoUnlocksManyPrefix',
+    'pqcPasteKeyPrefix',
+  ]);
+  for (const [modName, mod] of uiModules) {
+    const enUiStrings = collectStrings(mod.en);
+    totalUiStrings += enUiStrings.length;
+    const enKeys = Object.keys(mod.en);
+    const optionalIndices = new Set(
+      enKeys.map((k, idx) => (optionalEmptyUiKeys.has(k) ? idx : -1)).filter((i) => i >= 0),
+    );
+    for (const loc of i18nCore.LOCALES) {
+      const locUiStrings = collectStrings(mod[loc]);
+      if (locUiStrings.length !== enUiStrings.length) {
+        allToolUiValid = false;
+      }
+      for (let i = 0; i < Math.min(enUiStrings.length, locUiStrings.length); i++) {
+        if (enUiStrings[i].trim() && !locUiStrings[i].trim() && !optionalIndices.has(i)) {
+          allToolUiValid = false;
+        }
+      }
+      if (loc !== 'en' && diffRatio(enUiStrings, locUiStrings) < 0.85) {
+        allToolUiValid = false;
+      }
+    }
+  }
+  check(
+    `i18n Phase 3: all 6 toolUi modules translated across 8 locales (${totalUiStrings} English keys)`,
+    allToolUiValid,
+    `keys=${totalUiStrings}`,
+  );
+
+  let toolCardsValid = true;
+  for (const loc of i18nCore.LOCALES) {
+    const cards = toolCards.TOOL_CARDS[loc];
+    for (const t of TOOLS) {
+      const c = cards?.[t.slug];
+      if (!c?.name?.trim() || !c?.tagline?.trim()) toolCardsValid = false;
+    }
+  }
+  check('i18n Phase 3: TOOL_CARDS covers 20 tools × 8 locales', toolCardsValid);
+
+  const validTokens = new Set(['{site}', '{domain}', '{count}', '{notes}', ...TOOLS.map((t) => `{${t.slug}}`)]);
+  const unknownTokenRe = /\{[a-z0-9-]+\}/g;
+  let infoPagesValid = true;
+  let badTokenDetail = '';
+  let infoPageCount = 0;
+  for (const loc of i18nTools.NON_EN_LOCALES) {
+    const bundle = infoLocales.getLocalizedInfoBundle(loc);
+    if (!bundle) {
+      infoPagesValid = false;
+      continue;
+    }
+    const allBundleStrings = collectStrings(bundle);
+    for (const s of allBundleStrings) {
+      const matches = s.match(unknownTokenRe) || [];
+      for (const tok of matches) {
+        if (!validTokens.has(tok)) {
+          infoPagesValid = false;
+          badTokenDetail = `${loc}: ${tok}`;
+        }
+      }
+    }
+    const { about: ab, contact: co, privacy: pr, terms: tm } = bundle;
+    if (
+      !ab?.h1 || !ab?.metaTitle || !ab?.metaDescription || ab.categories?.length !== 6 || !ab?.ctaTools || !ab?.freeHeading || !ab?.openSourceHeading ||
+      !co?.h1 || !co?.metaTitle || !co?.metaDescription || !co?.intro || !co?.bugTitle || !co?.privacySecTitle || (co.faqItems?.length ?? 0) < 3 ||
+      !pr?.h1 || !pr?.metaTitle || !pr?.metaDescription || !pr?.s1Heading || !pr?.s9Heading || pr.s6Bullets?.length !== 4 || !pr.s6Outro?.before || !pr.s6Outro?.after ||
+      !tm?.h1 || !tm?.metaTitle || !tm?.metaDescription || !tm?.s1Heading || !tm?.s9Heading || !tm?.s9BeforeEmail
+    ) {
+      infoPagesValid = false;
+      badTokenDetail = `${loc}: missing required info field`;
+    }
+    infoPageCount += infoLocales.INFO_PAGE_SLUGS.length;
+  }
+  check(
+    'i18n Phase 3: all 28 localized info bundles (about/contact/privacy/terms × 7 locales) complete with valid tokens',
+    infoPagesValid && infoPageCount === 28,
+    badTokenDetail || `pages=${infoPageCount}`,
+  );
+
+  const infoHrefs = infoLocales.infoHreflangPaths('privacy');
+  check(
+    'i18n Phase 3: localePath + infoHreflangPaths cover all 8 locales + x-default',
+    i18nCore.localePath('/', 'my') === '/my/' &&
+      i18nCore.localePath('/about/', 'es') === '/es/about/' &&
+      i18nCore.localePath('/about/', 'en') === '/about/' &&
+      Object.keys(infoHrefs).length === 9 &&
+      infoHrefs.en === '/privacy/' &&
+      infoHrefs.ja === '/ja/privacy/' &&
+      infoHrefs['x-default'] === '/privacy/',
+    JSON.stringify(infoHrefs),
+  );
 }
 
 console.log(out.join('\n'));

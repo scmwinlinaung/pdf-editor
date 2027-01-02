@@ -27,7 +27,20 @@ export const metadata: Metadata = {
     'ocr pdf',
     'sign pdf online',
   ],
-  alternates: { canonical: `${SITE.url}/` },
+  alternates: {
+    canonical: `${SITE.url}/`,
+    languages: {
+      en: `${SITE.url}/`,
+      my: `${SITE.url}/my/`,
+      es: `${SITE.url}/es/`,
+      de: `${SITE.url}/de/`,
+      ru: `${SITE.url}/ru/`,
+      hi: `${SITE.url}/hi/`,
+      zh: `${SITE.url}/zh/`,
+      ja: `${SITE.url}/ja/`,
+      'x-default': `${SITE.url}/`,
+    },
+  },
   openGraph: {
     title: `${SITE.name} — Free & Secure Online PDF Tools`,
     description: SITE.description,

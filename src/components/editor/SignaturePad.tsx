@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 
 import { Eraser, PenLine, Type } from 'lucide-react';
 import { Button, TextInput } from '@/components/ui';
+import { useLocale } from '@/i18n/LocaleProvider';
+import { EDITOR_TOOLS_UI } from '@/i18n/toolUi/editor';
 
 interface SignaturePadProps {
   onInsert: (dataUrl: string) => void;
@@ -13,13 +15,6 @@ interface SignaturePadProps {
 type Mode = 'draw' | 'type';
 
 const CAVEAT_FAMILY = 'CaveatEditor';
-
-/** Stroke thickness presets for the draw mode. */
-const STROKES = [
-  { label: 'Fine', width: 2 },
-  { label: 'Normal', width: 3.5 },
-  { label: 'Bold', width: 6 },
-] as const;
 
 async function ensureCaveat(): Promise<string> {
   if (document.fonts.check(`700 30px ${CAVEAT_FAMILY}`)) return CAVEAT_FAMILY;
@@ -35,6 +30,13 @@ async function ensureCaveat(): Promise<string> {
 
 /** Draw-or-type signature modal. Returns a transparent PNG data URL. */
 export function SignaturePad({ onInsert, onClose }: SignaturePadProps) {
+  const { locale } = useLocale();
+  const ui = EDITOR_TOOLS_UI[locale];
+  const strokes = [
+    { label: ui.sigFine, width: 2 },
+    { label: ui.sigNormal, width: 3.5 },
+    { label: ui.sigBold, width: 6 },
+  ] as const;
   const [mode, setMode] = useState<Mode>('draw');
   const [name, setName] = useState('');
   const [strokeIdx, setStrokeIdx] = useState(1);
@@ -43,8 +45,8 @@ export function SignaturePad({ onInsert, onClose }: SignaturePadProps) {
   const drawingRef = useRef(false);
   const lastRef = useRef<{ x: number; y: number } | null>(null);
   const [hasInk, setHasInk] = useState(false);
-  const strokeRef = useRef<number>(STROKES[1].width);
-  strokeRef.current = STROKES[strokeIdx].width;
+  const strokeRef = useRef<number>(3.5);
+  strokeRef.current = strokes[strokeIdx].width;
   const previewRef = useRef<HTMLCanvasElement>(null);
 
   // live stroke preview — redraws whenever the thickness changes
@@ -56,7 +58,7 @@ export function SignaturePad({ onInsert, onClose }: SignaturePadProps) {
     const h = (canvas.height = 96);
     ctx.clearRect(0, 0, w, h);
     ctx.strokeStyle = '#111827';
-    ctx.lineWidth = STROKES[strokeIdx].width * 2;
+    ctx.lineWidth = strokes[strokeIdx].width * 2;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.beginPath();
@@ -147,7 +149,7 @@ export function SignaturePad({ onInsert, onClose }: SignaturePadProps) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-slate-900/50" onClick={onClose} aria-hidden="true" />
-      <div role="dialog" aria-modal="true" aria-label="Create signature" className="relative w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl">
+      <div role="dialog" aria-modal="true" aria-label={ui.sigDialogAria} className="relative w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl">
         <div className="flex gap-2" role="tablist">
           <button
             type="button"
@@ -157,7 +159,7 @@ export function SignaturePad({ onInsert, onClose }: SignaturePadProps) {
             className={`flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold ${mode === 'draw' ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-600'}`}
           >
             <PenLine className="h-4 w-4" aria-hidden="true" />
-            Draw
+            {ui.sigTabDraw}
           </button>
           <button
             type="button"
@@ -167,17 +169,17 @@ export function SignaturePad({ onInsert, onClose }: SignaturePadProps) {
             className={`flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold ${mode === 'type' ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-600'}`}
           >
             <Type className="h-4 w-4" aria-hidden="true" />
-            Type
+            {ui.sigTabType}
           </button>
         </div>
 
         {mode === 'draw' ? (
           <div className="mt-4">
-            <div className="mb-3 flex items-center gap-2" role="radiogroup" aria-label="Signature thickness">
-              <span className="text-xs font-medium text-slate-500">Thickness:</span>
-              {STROKES.map((s, i) => (
+            <div className="mb-3 flex items-center gap-2" role="radiogroup" aria-label={ui.sigThicknessAria}>
+              <span className="text-xs font-medium text-slate-500">{ui.sigThicknessLabel}</span>
+              {strokes.map((s, i) => (
                 <button
-                  key={s.label}
+                  key={i}
                   type="button"
                   role="radio"
                   aria-checked={strokeIdx === i}
@@ -207,17 +209,17 @@ export function SignaturePad({ onInsert, onClose }: SignaturePadProps) {
               onPointerUp={endDraw}
               onPointerLeave={endDraw}
               className="w-full touch-none rounded-xl border-2 border-dashed border-slate-300 bg-slate-50"
-              aria-label="Draw your signature"
+              aria-label={ui.sigCanvasAria}
             />
             <div className="mt-4 flex items-center justify-between">
               <Button variant="ghost" onClick={clearCanvas} disabled={!hasInk}>
                 <Eraser className="h-4 w-4" aria-hidden="true" />
-                Clear
+                {ui.sigClearBtn}
               </Button>
               <div className="flex gap-2">
-                <Button variant="secondary" onClick={onClose}>Cancel</Button>
+                <Button variant="secondary" onClick={onClose}>{ui.cancelBtn}</Button>
                 <Button onClick={() => hasInk && canvasRef.current && onInsert(canvasRef.current.toDataURL('image/png'))} disabled={!hasInk}>
-                  Insert signature
+                  {ui.sigInsertBtn}
                 </Button>
               </div>
             </div>
@@ -228,8 +230,8 @@ export function SignaturePad({ onInsert, onClose }: SignaturePadProps) {
               <TextInput
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Type your name"
-                aria-label="Your name for the signature"
+                placeholder={ui.sigNamePlaceholder}
+                aria-label={ui.sigNameAria}
                 autoFocus
                 className="flex-1"
               />
@@ -244,7 +246,7 @@ export function SignaturePad({ onInsert, onClose }: SignaturePadProps) {
                     : 'bg-white text-slate-600 ring-slate-300 hover:bg-slate-50'
                 }`}
               >
-                Bold
+                {ui.sigBoldToggle}
               </button>
             </div>
             <div
@@ -252,12 +254,12 @@ export function SignaturePad({ onInsert, onClose }: SignaturePadProps) {
               style={{ fontFamily: 'var(--font-caveat, cursive)', fontWeight: bold ? 700 : 400 }}
               aria-hidden="true"
             >
-              {name.trim() || 'Preview'}
+              {name.trim() || ui.previewPlaceholder}
             </div>
             <div className="mt-4 flex items-center justify-end gap-2">
-              <Button variant="secondary" onClick={onClose}>Cancel</Button>
+              <Button variant="secondary" onClick={onClose}>{ui.cancelBtn}</Button>
               <Button onClick={() => void insertTyped()} disabled={!name.trim()}>
-                Insert signature
+                {ui.sigInsertBtn}
               </Button>
             </div>
           </div>
