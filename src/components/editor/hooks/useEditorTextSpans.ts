@@ -26,6 +26,9 @@ export interface TextSpan {
   /** weight 900 ("Black"/"Heavy") — heavier than bold; flattening it into
    * `bold` visibly lightened heavy text in Edit Text */
   black?: boolean;
+  /** original /BaseFont (e.g. "WZZSSZ+CenturySchoolbook") — lets the export
+   * re-embed the PDF's own font program instead of a standard-14 substitute */
+  origFontName?: string;
 }
 
 /** One show-text op from the rendering operator list: its decoded text and
@@ -157,6 +160,29 @@ export interface SpanWeight {
   black: boolean;
 }
 
+/** pdf.js's own serif/monospace name tables miss spaced-less subset names
+ * ("CenturySchoolbook" vs the table's "Century Schoolbook") and descriptors
+ * that omit the /Flags Serif bit — such fonts report the default sans-serif
+ * and Edit Text re-drew a serif page in Helvetica. Cross-check the ORIGINAL
+ * font name (fontExtraProperties keeps it on the font object) against a
+ * broader list; pdf.js's serif/monospace verdicts still win when present. */
+const SERIF_NAME_RE =
+  /serif|schoolbook|century|times|roman|garamond|georgia|palatino|book|antiqua|minion|caslon|baskerville|cambria|constantia|charter|clarendon|bodoni|didot|goudy|utopia|merriweather|playfair|crimson|lora/i;
+const MONO_NAME_RE = /mono|courier|consolas|menlo|monaco|fixed/i;
+
+export function spanFamily(
+  pdfjsFamily: SpanFontFamily | undefined,
+  fontName: string | undefined,
+): SpanFontFamily {
+  if (pdfjsFamily === 'serif' || pdfjsFamily === 'monospace') return pdfjsFamily;
+  const name = fontName ?? '';
+  if (MONO_NAME_RE.test(name)) return 'monospace';
+  // gothic faces are sans even when "Century"/"Book" appear ("Century Gothic")
+  if (/gothic/i.test(name)) return 'sans-serif';
+  if (SERIF_NAME_RE.test(name)) return 'serif';
+  return 'sans-serif';
+}
+
 /** Weight/slant flags from the loaded font object (page.commonObjs, populated
  * by the render pass). pdf.js computes bold/italic from the name only on its
  * system-fallback path; EMBEDDED fonts leave the flags undefined, so fall
@@ -203,16 +229,18 @@ export async function extractPageTextSpans(
     itemIdx += 1;
     if (!item.str.trim()) continue;
     const style = content.styles[item.fontName];
-    const fontFamily = style?.fontFamily as SpanFontFamily | undefined;
     let weight: SpanWeight = { bold: false, italic: false, black: false };
+    let fontName: string | undefined;
     try {
       const fontObj = page.commonObjs.get(item.fontName) as
         | { bold?: boolean; italic?: boolean; black?: boolean; name?: string }
         | null;
+      fontName = fontObj?.name;
       weight = spanWeight(fontObj);
     } catch {
       // font not transferred yet — fall back to regular weight
     }
+    const fontFamily = spanFamily(style?.fontFamily as SpanFontFamily | undefined, fontName);
     const tx = pdfjs.Util.transform(viewport.transform, item.transform);
     const fontHeight = Math.hypot(tx[2], tx[3]);
     if (fontHeight <= 0) continue;
@@ -225,11 +253,12 @@ export async function extractPageTextSpans(
       hFrac: fontHeight / viewport.height,
       wFrac: width / viewport.width,
       fontSizeFrac: fontHeight / viewport.width,
-      fontFamily: fontFamily === 'serif' || fontFamily === 'monospace' ? fontFamily : 'sans-serif',
+      fontFamily,
       color,
       bold: weight.bold || undefined,
       italic: weight.italic || undefined,
       black: weight.black || undefined,
+      origFontName: fontName,
     });
   }
   return spans;

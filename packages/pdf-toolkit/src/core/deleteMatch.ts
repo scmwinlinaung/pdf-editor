@@ -13,6 +13,14 @@ export interface TextSpanLike {
   hFrac: number;
   /** font size as a fraction of page width (carried through when present) */
   fontSizeFrac?: number;
+  /** original look of the span — carried through so an editable line keeps
+   * it (optional: plain TextSpanLike inputs may omit them) */
+  color?: string;
+  fontFamily?: 'serif' | 'monospace' | 'sans-serif';
+  bold?: boolean;
+  italic?: boolean;
+  black?: boolean;
+  origFontName?: string;
 }
 
 export interface MatchBox {

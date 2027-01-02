@@ -2750,5 +2750,114 @@ globalThis.fetch = realFetch;
   check('tidyAiSummary strips + tidies', ai.tidyAiSummary('<think>x</think>Good summary. Good summary. Good summary.') === 'Good summary.' || !ai.tidyAiSummary('<think>x</think>Good summary.').includes('<think>'));
 }
 
+// 53. edit-text original-font preservation — pdf.js's fallbackName misses
+// serif subsets whose name isn't in its table ("CenturySchoolbook" vs the
+// table's "Century Schoolbook") and whose /Flags lack the Serif bit, so a
+// serif page opened as sans. spanFamily cross-checks the real /BaseFont; the
+// burn re-embeds the PDF's own font program (identical look) and SKIPS a
+// span edit closed without a text change (untouched glyphs are exact).
+{
+  const { spanFamily, spanWeight } = await import('../src/components/editor/hooks/useEditorTextSpans.ts');
+  check('spanFamily: pdf.js serif verdict wins', spanFamily('serif', 'Arial') === 'serif');
+  check('spanFamily: pdf.js monospace verdict wins', spanFamily('monospace', undefined) === 'monospace');
+  check('spanFamily: CenturySchoolbook (no space, wrong flags) → serif', spanFamily('sans-serif', 'WZZSSZ+CenturySchoolbook') === 'serif');
+  check('spanFamily: Lora / PTSerif / LiberationSerif / EB Garamond → serif', ['Lora-Regular', 'PTSerif', 'LiberationSerif', 'EBGaramond'].every((n) => spanFamily('sans-serif', n) === 'serif'));
+  check('spanFamily: Calibri / Helvetica stay sans', ['Calibri', 'OYOJDU+Calibri', 'Helvetica'].every((n) => spanFamily('sans-serif', n) === 'sans-serif'));
+  check('spanFamily: Century Gothic stays sans despite "Century"', spanFamily('sans-serif', 'CenturyGothic') === 'sans-serif');
+  check('spanFamily: JetBrainsMono / Consolas → monospace', spanFamily('sans-serif', 'JetBrainsMono-Regular') === 'monospace' && spanFamily('sans-serif', 'Consolas') === 'monospace');
+
+  const { fontFamilyFromName, getOriginalFont, cssFontStack } = await import('../packages/pdf-toolkit/src/core/fonts.ts');
+  check('fontFamilyFromName: subset tag + style suffix stripped', fontFamilyFromName('WZZSSZ+CenturySchoolbook-Bold') === 'Century Schoolbook');
+  check('fontFamilyFromName: camelCase split', fontFamilyFromName('PTSerif') === 'PT Serif');
+  check('fontFamilyFromName: null-safe', fontFamilyFromName(undefined) === null);
+  check('cssFontStack: orig family prepended for the overlay', (cssFontStack('serif', 'WZZSSZ+CenturySchoolbook') ?? '').startsWith("'Century Schoolbook'"));
+
+  // burn behavior: embed a real TTF as the "original" font, then edit a span
+  const { getPdfLib } = await import('../packages/pdf-toolkit/src/core/pdfLib.ts');
+  const { PDFDocument } = await getPdfLib();
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([595.28, 841.89]);
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const path = String(url instanceof URL ? url.pathname : url);
+    if (path.startsWith('/fonts/')) {
+      const buf = await readFileAsset(`public${path}`);
+      return { ok: true, status: 200, arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) };
+    }
+    return prevFetch(url); // the online tier stays null offline
+  };
+  try {
+    const fontkit = (await import('@pdf-lib/fontkit')).default;
+    doc.registerFontkit(fontkit);
+    const noto = await doc.embedFont(await readFileAsset('public/fonts/NotoSans-Regular.ttf'));
+    page.drawText('Body line of text', { x: 50, y: 700, size: 14, font: noto });
+    const bytes = await doc.save();
+    // read the font's ACTUAL /BaseFont back (pdf-lib suffixes it, e.g.
+    // "NotoSans-Regular-9742") — same key pdf.js hands the editor as
+    // origFontName
+    const { PDFName } = await getPdfLib();
+    const savedDoc = await getPdfLib().then(({ PDFDocument: PL }) => PL.load(bytes));
+    const resources = savedDoc.context.lookup(savedDoc.getPage(0).node.get(PDFName.of('Resources')));
+    const fontsDict = savedDoc.context.lookup(resources?.get(PDFName.of('Font')));
+    const fontDict = savedDoc.context.lookup(fontsDict.entries()[0][1]);
+    const baseFont = fontDict.get(PDFName.of('BaseFont')).toString().slice(1);
+    const burn = async (items) => {
+      const { annotatePdf } = await import('../packages/pdf-toolkit/src/engines/annotate.ts');
+      const out = await annotatePdf({
+        files: [new File([new Uint8Array(bytes)], 'f.pdf', { type: 'application/pdf' })],
+        options: { outputSuffix: 'edited', items },
+        report: () => {},
+        signal: new AbortController().signal,
+      });
+      return new Uint8Array(await out[0].blob.arrayBuffer());
+    };
+    const fontNames = async (b) => {
+      const { PDFName } = await getPdfLib();
+      const d = await getPdfLib().then(({ PDFDocument: PL }) => PL.load(b));
+      const names = [];
+      for (const [, obj] of d.context.enumerateIndirectObjects()) {
+        const bf = obj?.get?.(PDFName.of('BaseFont'));
+        if (bf) names.push(bf.toString());
+      }
+      return names;
+    };
+    const origCount = (await fontNames(bytes)).length;
+    const mk = (text) => ({
+      id: 't1', type: 'text', pageIndex: 0,
+      xFrac: 50 / 595.28, yFrac: 1 - 700 / 841.89 - 0.02,
+      text, fontSizeFrac: 14 / 595.28, color: '#000000',
+      origText: 'Body line of text', origFontName: baseFont,
+      backgroundColor: '#ffffff',
+    });
+    const unchanged = await burn([mk('Body line of text')]);
+    check('orig font: unchanged span edit burns NOTHING (no fonts added)', (await fontNames(unchanged)).length === origCount, `${(await fontNames(unchanged)).length} vs ${origCount}`);
+    const changed = await burn([mk('Body line EDITED')]);
+    const changedNames = await fontNames(changed);
+    // a Type0 re-embed adds 2 /BaseFont dicts (parent + descendant); the key
+    // signal: a NEW NotoSans copy beside the original
+    check('orig font: changed span re-embeds the PDF font (BaseFont kept)', changedNames.length > origCount
+      && changedNames.filter((n) => n.includes('NotoSans-Regular')).length > changedNames.filter((n) => n.includes('Helvetica')).length, JSON.stringify(changedNames));
+
+    const { fontCoversText, splitTextByCoverage } = await import('../packages/pdf-toolkit/src/core/fonts.ts');
+  {
+    const fake = { getCharacterSet: () => [65, 66, 67] }; // A B C only
+    const runs = splitTextByCoverage(fake, 'ABçD');
+    check('splitTextByCoverage: uncovered runs isolated for fallback', JSON.stringify(runs.map((r) => r.text)) === '["AB","çD"]' && runs[0].covered && !runs[1].covered, JSON.stringify(runs));
+    check('splitTextByCoverage: whitespace counts as covered', JSON.stringify(splitTextByCoverage(fake, 'A B').map((r) => r.text)) === '["A B"]');
+  }
+    const { PDFDocument: PL2 } = await getPdfLib();
+    const probe = await PL2.load(changed);
+    const reembed = await getOriginalFont(probe, baseFont, 'Body line EDITED');
+    check('orig font: getOriginalFont resolves the embedded program', !!reembed, `baseFont=${baseFont}`);
+    check('orig font: coverage check passes for covered text', reembed ? fontCoversText(reembed, 'Body line EDITED') : false);
+    await getOriginalFont(probe, 'TOTALLY+FakeFont', 'x').then((f) => {
+      // offline: no embedded bytes, no Google Fonts → standard fallback path (null)
+      check('orig font: unresolvable font → null (caller falls back to standard-14)', f === null);
+    });
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+}
+
 console.log(out.join('\n'));
 console.log(`\n${out.filter((l) => l.startsWith('PASS')).length}/${out.length} passed`);

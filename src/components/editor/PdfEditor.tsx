@@ -243,8 +243,10 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
   const pageItems = items.filter((it) => it.pageIndex === pageIdx);
 
   /** Create a white-backed, pre-filled text item over existing text. The
-   * span's original color, font family, and weight ride along so the
-   * replacement keeps the original look (see getFontFor / cssFontStack). */
+   * span's original color, font family, weight, and /BaseFont ride along so
+   * the replacement keeps the original look (see getOriginalFont /
+   * cssFontStack). Closing the editor without a text change removes the
+   * item again — the untouched original glyphs are the exact look. */
   function editExistingText(span: TextSpan) {
     const item: EditorItem = {
       id: nextId(),
@@ -259,6 +261,8 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
       bold: span.bold,
       italic: span.italic,
       black: span.black,
+      origText: span.str,
+      origFontName: span.origFontName,
       backgroundColor: '#ffffff',
       wFrac: Math.min(span.wFrac + 0.02, 0.9),
     };
@@ -267,6 +271,18 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
     setPlacingId(null);
     // open the inline editor immediately — typing updates the page live
     setEditingId(item.id);
+  }
+
+  /** Close the inline text editor. A span edit whose text was reverted/kept
+   * identical is a no-op cover — drop it so the original (exact font and
+   * metrics) stays visible instead of a white box + redraw. */
+  function closeTextEditor() {
+    const editing = editingId ? (items.find((it) => it.id === editingId) as EditorTextItem | undefined) : undefined;
+    if (editing?.origText !== undefined && editing.text === editing.origText) {
+      removeItem(editing.id);
+      return;
+    }
+    setEditingId(null);
   }
 
   // --- voice delete/edit-by-content helpers ---
@@ -348,8 +364,15 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
     return `Covered "${m.text}" with a white-out box on page ${m.pageIndex + 1}`;
   }
 
-  /** Editable white-backed text item over an original-text line (voice edit path). */
+  /** Editable white-backed text item over an original-text line (voice edit
+   * path). The member spans' first-known color/family/weight and /BaseFont
+   * ride along so the replacement keeps the original look. */
   function editExistingLine(line: OriginalLine) {
+    const color = line.spans.find((s) => s.color)?.color;
+    const family = line.spans.find((s) => s.fontFamily)?.fontFamily;
+    const bold = line.spans.some((s) => s.bold);
+    const italic = line.spans.some((s) => s.italic);
+    const black = line.spans.some((s) => s.black);
     const item: EditorTextItem = {
       id: nextId(),
       type: 'text',
@@ -358,7 +381,13 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
       yFrac: Math.max(line.box.yFrac, 0),
       text: line.text,
       fontSizeFrac: line.fontSizeFrac ?? line.box.hFrac,
-      color: '#111827',
+      color: color ?? '#111827',
+      fontFamily: family,
+      bold: bold || undefined,
+      italic: italic || undefined,
+      black: black || undefined,
+      origText: line.text,
+      origFontName: line.spans.find((s) => s.origFontName)?.origFontName,
       backgroundColor: '#ffffff',
       wFrac: Math.min(line.box.wFrac + 0.02, 0.9),
     };
@@ -1574,8 +1603,10 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                           top: `${item.yFrac * 100}%`,
                           fontSize: `${item.fontSizeFrac * display.w}px`,
                           color: item.color,
-                          // match the font getFontFor will burn (Times/Courier + variant)
-                          fontFamily: cssFontStack(item.fontFamily),
+                          // match the font the burn uses (original re-embed →
+                          // Times/Courier + variant) — the literal /BaseFont
+                          // family first so a locally-installed copy shows
+                          fontFamily: cssFontStack(item.fontFamily, item.origFontName),
                           fontWeight: item.black ? 900 : item.bold ? 700 : undefined,
                           fontStyle: item.italic ? 'italic' : undefined,
                           lineHeight: 1.25,
@@ -1843,9 +1874,9 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                   autoFocus
                   value={editing.text}
                   onChange={(e) => updateItem(editing.id, { text: e.target.value })}
-                  onBlur={() => setEditingId(null)}
+                  onBlur={() => closeTextEditor()}
                   onKeyDown={(e) => {
-                    if (e.key === 'Escape') setEditingId(null);
+                    if (e.key === 'Escape') closeTextEditor();
                     e.stopPropagation();
                   }}
                   rows={Math.max(1, editing.text.split('\n').length + (editing.wFrac !== undefined ? Math.floor(editing.text.length * editing.fontSizeFrac * 0.62 / Math.max(editing.wFrac, 0.05)) : 0))}
@@ -1856,7 +1887,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                     width: editing.wFrac !== undefined ? `${editing.wFrac * 100}%` : '40%',
                     fontSize: `${editing.fontSizeFrac * display.w}px`,
                     color: editing.color,
-                    fontFamily: cssFontStack(editing.fontFamily),
+                    fontFamily: cssFontStack(editing.fontFamily, editing.origFontName),
                     fontWeight: editing.black ? 900 : editing.bold ? 700 : undefined,
                     fontStyle: editing.italic ? 'italic' : undefined,
                     minHeight: `${editing.fontSizeFrac * display.w * 1.4}px`,

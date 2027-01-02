@@ -3,8 +3,9 @@
 // they survive window resizes; burning maps fractions to PDF points.
 
 import { getPdfLib, loadPdf } from '../core/pdfLib';
-import { getFontFor, type StandardFamily } from '../core/fonts';
+import { getFontFor, getOriginalFont, splitTextByCoverage, type StandardFamily } from '../core/fonts';
 import { fileToUint8Array } from '../core/files';
+import type { PDFFont } from '@cantoo/pdf-lib';
 import type { OutputFile, ToolContext } from '../types';
 
 export interface EditorTextItem {
@@ -31,6 +32,15 @@ export interface EditorTextItem {
   backgroundColor?: string;
   /** optional fixed box width (fraction of page width) — text wraps inside */
   wFrac?: number;
+  /** text of the original span this item edits — when the user closed the
+   * editor without changing it, the item is a no-op cover: skip burning it
+   * so the untouched glyphs (original font, exact metrics) stay in place. */
+  origText?: string;
+  /** /BaseFont of the span's original font (e.g. "WZZSSZ+CenturySchoolbook")
+   * — the burn re-embeds the PDF's own font program (or fetches the family
+   * online for chars missing from the subset) before falling back to the
+   * standard-14 approximation. */
+  origFontName?: string;
 }
 
 /** Greedy word-wrap to fit `maxWidth` pt. */
@@ -285,8 +295,19 @@ export async function annotatePdf({ files, options, report, signal }: ToolContex
       const yTopPt = item.yFrac * pageH;
 
       if (item.type === 'text') {
+        // span edit closed without a text change — the white box + redraw
+        // would only degrade the original (exact font/metrics); skip so the
+        // untouched glyphs stay
+        if (item.origText !== undefined && item.text === item.origText) continue;
         const fontSizePt = item.fontSizeFrac * pageW;
-        const font = await getFontFor(doc, item.text, item.fontFamily, item.bold, item.italic, item.black);
+        // tier 1: the PDF's own font (identical look) …
+        const original =
+          item.origFontName
+            ? await getOriginalFont(doc, item.origFontName, item.text, item.bold, item.italic)
+            : null;
+        // … tier 2/3: the standard-14 / Noto approximation
+        const font = original ?? (await getFontFor(doc, item.text, item.fontFamily, item.bold, item.italic, item.black));
+        let subFont: PDFFont | null = null;
         const { r, g, b } = hexToRgb(item.color);
         const lineHeight = fontSizePt * 1.25;
         const boxW = item.wFrac !== undefined ? item.wFrac * pageW : undefined;
@@ -312,13 +333,23 @@ export async function annotatePdf({ files, options, report, signal }: ToolContex
         }
 
         for (const line of lines) {
-          page.drawText(line, {
-            x: xPt,
-            y: Math.max(baselineY, 0),
-            size: fontSizePt,
-            font,
-            color: rgb(r, g, b),
-          });
+          // embedded subsets can lack a glyph or two (e.g. a curly quote with
+          // a dropped cmap entry) — draw covered runs with the ORIGINAL font
+          // and only the gaps with the standard-font approximation
+          let x = xPt;
+          for (const run of original ? splitTextByCoverage(original, line) : [{ text: line, covered: true as const }]) {
+            const runFont = run.covered
+              ? (original ?? font)
+              : (subFont ??= await getFontFor(doc, run.text, item.fontFamily, item.bold, item.italic, item.black));
+            page.drawText(run.text, {
+              x,
+              y: Math.max(baselineY, 0),
+              size: fontSizePt,
+              font: runFont,
+              color: rgb(r, g, b),
+            });
+            x += runFont.widthOfTextAtSize(run.text, fontSizePt);
+          }
           baselineY -= lineHeight;
         }
       } else if (item.type === 'rect') {
