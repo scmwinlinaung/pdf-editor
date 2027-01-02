@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.12 — Edit Text burns the PDF's own fonts
+## 0.1.13 — Edit Text burns the PDF's own fonts
 
 - **Original-font preservation for the Edit PDF editor.** `annotatePdf` text
   items gain `origText` and `origFontName` (the span's `/BaseFont`). An item
