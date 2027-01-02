@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.1.12 — Edit Text burns the PDF's own fonts
+
+- **Original-font preservation for the Edit PDF editor.** `annotatePdf` text
+  items gain `origText` and `origFontName` (the span's `/BaseFont`). An item
+  whose text was not changed is skipped entirely, so the untouched glyphs
+  keep their exact font and metrics. A changed item is redrawn with the
+  font program embedded in the PDF itself (`getOriginalFont`), falling back
+  to the standard-14/Noto approximation only when that is impossible.
+- `getOriginalFont(doc, baseFontName, text, bold?, italic?)` extracts and
+  re-embeds the PDF's own `/FontFile` bytes (handles CID/Type0 descriptors
+  on the `DescendantFonts` child dict, `decodePDFRawStream` filters) and,
+  when the embedded subset lacks a needed glyph, tries the full family from
+  Google Fonts (`fetchFontOnline`, OFL families, cached). Standard-14 fonts
+  are never re-fetched.
+- `splitTextByCoverage(font, text)` splits a line into drawable/not-drawable
+  runs so one missing glyph (a curly quote with a dropped cmap entry) no
+  longer degrades the whole line — covered runs burn in the original font,
+  only the gaps in the fallback.
+- `fontFamilyFromName()` strips subset tags and style suffixes
+  (`WZZSSZ+CenturySchoolbook-Bold` → `Century Schoolbook`);
+  `cssFontStack(family, origName?)` prepends the literal family so hosts can
+  preview a locally-installed copy.
+
 ## 0.1.8 — browser fix for AES-GCM `additionalData`
 
 - **Browsers only:** Chromium rejects
