@@ -293,6 +293,56 @@ async function canvasBox(page) {
   await page.close();
 }
 
+// --- Test 7b2: change font properties live while inline editing + untouched discard ---
+{
+  const page = await newPage();
+  await page.goto(`${BASE}/edit-pdf/`, { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles('/tmp/test-a.pdf');
+  await page.getByRole('button', { name: 'Edit Text' }).waitFor({ timeout: 30000 });
+  await page.getByRole('button', { name: 'Edit Text' }).click();
+  await page.waitForTimeout(1000);
+  const canvas = page.locator('canvas').first();
+  const box = await canvas.boundingBox();
+  await page.mouse.click(box.x + box.width * 0.18, box.y + box.height * 0.1);
+  const inline = page.locator('textarea[aria-label="Inline text editor"]');
+  await inline.waitFor({ timeout: 10000 });
+  // Text options panel must be visible WHILE inline editing (not hidden!)
+  const textOpts = page.getByText('Text options');
+  check('edit text: Text options panel stays visible while inline editing', await textOpts.isVisible());
+  // Switching font family / italic inside the panel must NOT blur-close the inline editor
+  await page.getByRole('button', { name: 'Serif', exact: true }).click();
+  await page.getByRole('button', { name: 'Italic', exact: true }).click();
+  await page.waitForTimeout(150);
+  const stillOpen = await inline.isVisible();
+  const inlineStyle = await inline.evaluate((el) => ({
+    fontStyle: el.style.fontStyle,
+    fontFamily: el.style.fontFamily,
+  }));
+  check(
+    'edit text: changing family + italic updates live without closing inline editor',
+    stillOpen && inlineStyle.fontStyle === 'italic' && inlineStyle.fontFamily.includes('Times'),
+    JSON.stringify(inlineStyle),
+  );
+  // Closing after style-only edit (text unchanged) keeps the edited item
+  await page.getByRole('button', { name: 'Finish editing', exact: true }).click();
+  await page.waitForTimeout(150);
+  check(
+    'edit text: style-only edit is preserved when closing inline editor',
+    !(await inline.isVisible()) && (await textOpts.isVisible()),
+  );
+  // Resetting back to Original and closing without changes drops the no-op cover
+  await page.getByRole('button', { name: 'Original', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit inline', exact: true }).click();
+  await inline.waitFor({ timeout: 5000 });
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  check(
+    'edit text: untouched span edit (reverted to Original, no text change) is discarded on close',
+    !(await textOpts.isVisible()),
+  );
+  await page.close();
+}
+
 // --- Test 7c: edit images — detect embedded image, cover it ---
 {
   const page = await newPage();

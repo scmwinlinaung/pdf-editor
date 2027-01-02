@@ -5,8 +5,17 @@
 
 export { getPdfLib, loadPdf, probePdf, PdfEncryptedError, PdfPasswordError } from './pdfLib';
 export { getPdfJs } from './pdfjs';
-export { getFontFor, getStampFontFor, cssFontStack, isWinAnsi, loadCaveat } from './fonts';
-export type { NotoVariant, StandardFamily } from './fonts';
+export {
+  getFontFor,
+  getStampFontFor,
+  cssFontStack,
+  fontFamilyFromName,
+  hasTextStyleChange,
+  canUseOriginalFont,
+  isWinAnsi,
+  loadCaveat,
+} from './fonts';
+export type { NotoVariant, StandardFamily, TextStyleSnapshot } from './fonts';
 export { parsePageRanges } from './ranges';
 export type { RangeParseResult } from './ranges';
 export { hexToRgb01 } from './colors';

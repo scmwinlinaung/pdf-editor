@@ -89,6 +89,7 @@ interface EditorToolbarProps {
   onDone?: () => void;
   doneDisabled?: boolean;
   doneLabel?: string;
+  onToolbarPointerDown?: () => void;
   voice?: VoiceToolbarApi;
   /** present → the Convert menu becomes a direct Export menu that flattens
    * the CURRENT edits into the download (no handoff, no download-first) */
@@ -135,6 +136,7 @@ export function EditorToolbar({
   onDone,
   doneDisabled,
   doneLabel = 'Done',
+  onToolbarPointerDown,
   voice,
   onExport,
   exportBusy = false,
@@ -145,7 +147,11 @@ export function EditorToolbar({
     // that don't sit in their own stacking context
     // phones: single scrollable tool strip (the wrapped grid ate 5 rows of
     // a phone screen); ≥md keeps the wrapped grid
-    <div className="relative z-30 flex flex-nowrap items-center gap-1 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-2 shadow-sm [scrollbar-width:none] md:flex-wrap md:overflow-visible [&::-webkit-scrollbar]:hidden">
+    <div
+      data-editor-toolbar="true"
+      onPointerDown={() => onToolbarPointerDown?.()}
+      className="relative z-30 flex flex-nowrap items-center gap-1 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-2 shadow-sm [scrollbar-width:none] md:flex-wrap md:overflow-visible [&::-webkit-scrollbar]:hidden"
+    >
       <button type="button" onClick={() => { setTool('move'); setStroke(null); }} className={toolBtn(tool === 'move' && !placingId)} title="Select and move items">
         <Move className="h-5 w-5" aria-hidden="true" />
         Move

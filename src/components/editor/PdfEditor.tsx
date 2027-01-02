@@ -8,7 +8,13 @@ import type { EditorImageItem, EditorInkItem, EditorItem, EditorRectItem, Editor
 import { stampLayout, STAMP_BORDER_W, STAMP_DOUBLE_INSET, STAMP_LINE_HEIGHT, STAMP_PAD_X } from '@/lib/tools/annotate';
 import type { ImageSpan } from '@/lib/tools/imageSpans';
 import { cropImage, flipImage, loadImage, rotateImage, sampleCoverColor } from '@/lib/tools/imageTransforms';
-import { cssFontStack, getStampFontFor, isWinAnsi } from '@/lib/pdf/fonts';
+import {
+  canUseOriginalFont,
+  cssFontStack,
+  getStampFontFor,
+  hasTextStyleChange,
+  isWinAnsi,
+} from '@/lib/pdf/fonts';
 import { SignaturePad } from './SignaturePad';
 import { StampPad } from './StampPad';
 import { inkBBox, inkSegmentPoints } from './inkGeometry';
@@ -145,13 +151,32 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
   // undo/redo history
   const pastRef = useRef<EditorItem[][]>([]);
   const futureRef = useRef<EditorItem[][]>([]);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  // prevents textarea blur from closing/discarding inline editing when the
+  // user clicks or drags a control inside the Text options panel
+  const keepEditingRef = useRef(false);
   const [, setHistV] = useState(0);
   const bumpHist = () => setHistV((v) => v + 1);
 
+  function handlePanelPointerDown() {
+    keepEditingRef.current = true;
+    const release = () => {
+      setTimeout(() => {
+        keepEditingRef.current = false;
+      }, 0);
+      window.removeEventListener('pointerup', release);
+      window.removeEventListener('pointercancel', release);
+    };
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
+  }
+
   /** Push current items onto the undo stack and apply the next state. */
   function commit(next: EditorItem[]) {
-    pastRef.current = [...pastRef.current.slice(-49), items];
+    pastRef.current = [...pastRef.current.slice(-49), itemsRef.current];
     futureRef.current = [];
+    itemsRef.current = next;
     onChange(next);
     bumpHist();
   }
@@ -181,11 +206,13 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
   }
 
   function updateItem(id: string, patch: Partial<EditorItem>) {
-    onChange(items.map((it) => (it.id === id ? ({ ...it, ...patch } as EditorItem) : it)));
+    const next = itemsRef.current.map((it) => (it.id === id ? ({ ...it, ...patch } as EditorItem) : it));
+    itemsRef.current = next;
+    onChange(next);
   }
 
   function removeItem(id: string) {
-    commit(items.filter((it) => it.id !== id));
+    commit(itemsRef.current.filter((it) => it.id !== id));
     setSelectedId(null);
     setEditingId(null);
   }
@@ -248,6 +275,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
    * cssFontStack). Closing the editor without a text change removes the
    * item again — the untouched original glyphs are the exact look. */
   function editExistingText(span: TextSpan) {
+    const color = span.color ?? '#111827';
     const item: EditorItem = {
       id: nextId(),
       type: 'text',
@@ -256,29 +284,42 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
       yFrac: Math.max(span.yFrac, 0),
       text: span.str,
       fontSizeFrac: span.fontSizeFrac,
-      color: span.color ?? '#111827',
+      color,
       fontFamily: span.fontFamily,
       bold: span.bold,
       italic: span.italic,
       black: span.black,
       origText: span.str,
       origFontName: span.origFontName,
+      origFontSizeFrac: span.fontSizeFrac,
+      origColor: color,
+      origFontFamily: span.fontFamily,
+      origBold: span.bold,
+      origItalic: span.italic,
+      origBlack: span.black,
       backgroundColor: '#ffffff',
       wFrac: Math.min(span.wFrac + 0.02, 0.9),
     };
-    commit([...items, item]);
+    commit([...itemsRef.current, item]);
     setSelectedId(item.id);
     setPlacingId(null);
     // open the inline editor immediately — typing updates the page live
     setEditingId(item.id);
   }
 
-  /** Close the inline text editor. A span edit whose text was reverted/kept
+  /** Close the inline text editor. A span edit whose text AND style were kept
    * identical is a no-op cover — drop it so the original (exact font and
-   * metrics) stays visible instead of a white box + redraw. */
+   * metrics) stays visible instead of a white box + redraw. Style-only edits
+   * (size, color, family, weight, italic) are preserved and burned. */
   function closeTextEditor() {
-    const editing = editingId ? (items.find((it) => it.id === editingId) as EditorTextItem | undefined) : undefined;
-    if (editing?.origText !== undefined && editing.text === editing.origText) {
+    const editing = editingId
+      ? (itemsRef.current.find((it) => it.id === editingId) as EditorTextItem | undefined)
+      : undefined;
+    if (
+      editing?.origText !== undefined &&
+      editing.text === editing.origText &&
+      !hasTextStyleChange(editing)
+    ) {
       removeItem(editing.id);
       return;
     }
@@ -368,11 +409,13 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
    * path). The member spans' first-known color/family/weight and /BaseFont
    * ride along so the replacement keeps the original look. */
   function editExistingLine(line: OriginalLine) {
-    const color = line.spans.find((s) => s.color)?.color;
+    const color = line.spans.find((s) => s.color)?.color ?? '#111827';
     const family = line.spans.find((s) => s.fontFamily)?.fontFamily;
     const bold = line.spans.some((s) => s.bold);
     const italic = line.spans.some((s) => s.italic);
     const black = line.spans.some((s) => s.black);
+    const fontSizeFrac = line.fontSizeFrac ?? line.box.hFrac;
+    const origFontName = line.spans.find((s) => s.origFontName)?.origFontName;
     const item: EditorTextItem = {
       id: nextId(),
       type: 'text',
@@ -380,18 +423,24 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
       xFrac: line.box.xFrac,
       yFrac: Math.max(line.box.yFrac, 0),
       text: line.text,
-      fontSizeFrac: line.fontSizeFrac ?? line.box.hFrac,
-      color: color ?? '#111827',
+      fontSizeFrac,
+      color,
       fontFamily: family,
       bold: bold || undefined,
       italic: italic || undefined,
       black: black || undefined,
       origText: line.text,
-      origFontName: line.spans.find((s) => s.origFontName)?.origFontName,
+      origFontName,
+      origFontSizeFrac: fontSizeFrac,
+      origColor: color,
+      origFontFamily: family,
+      origBold: bold || undefined,
+      origItalic: italic || undefined,
+      origBlack: black || undefined,
       backgroundColor: '#ffffff',
       wFrac: Math.min(line.box.wFrac + 0.02, 0.9),
     };
-    commit([...items, item]);
+    commit([...itemsRef.current, item]);
     setSelectedId(item.id);
     setPlacingId(null);
     setEditingId(item.id);
@@ -600,6 +649,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
       setPlacingId(null);
       return;
     }
+    if (editingId) closeTextEditor();
     setSelectedId(null);
     setSelectedSpanIdx(null);
   }
@@ -1352,6 +1402,7 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
         onDone={onDone}
         doneDisabled={doneDisabled}
         doneLabel={doneLabel}
+        onToolbarPointerDown={handlePanelPointerDown}
         voice={voiceApi}
         onExport={onExport}
         exportBusy={exportBusy}
@@ -1603,10 +1654,13 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                           top: `${item.yFrac * 100}%`,
                           fontSize: `${item.fontSizeFrac * display.w}px`,
                           color: item.color,
-                          // match the font the burn uses (original re-embed →
-                          // Times/Courier + variant) — the literal /BaseFont
-                          // family first so a locally-installed copy shows
-                          fontFamily: cssFontStack(item.fontFamily, item.origFontName),
+                          // match the font the burn uses: keep the original /BaseFont
+                          // while family/weight/italic match the span, otherwise
+                          // switch preview to the newly chosen family/variant
+                          fontFamily: cssFontStack(
+                            item.fontFamily,
+                            canUseOriginalFont(item) ? item.origFontName : undefined,
+                          ),
                           fontWeight: item.black ? 900 : item.bold ? 700 : undefined,
                           fontStyle: item.italic ? 'italic' : undefined,
                           lineHeight: 1.25,
@@ -1874,9 +1928,21 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                   autoFocus
                   value={editing.text}
                   onChange={(e) => updateItem(editing.id, { text: e.target.value })}
-                  onBlur={() => closeTextEditor()}
+                  onBlur={(e) => {
+                    const next = e.relatedTarget as HTMLElement | null;
+                    if (
+                      keepEditingRef.current ||
+                      next?.closest('[data-text-options-panel]') ||
+                      next?.closest('[data-editor-toolbar]')
+                    ) {
+                      return;
+                    }
+                    closeTextEditor();
+                  }}
                   onKeyDown={(e) => {
-                    if (e.key === 'Escape') closeTextEditor();
+                    if (e.key === 'Escape' || ((e.metaKey || e.ctrlKey) && e.key === 'Enter')) {
+                      closeTextEditor();
+                    }
                     e.stopPropagation();
                   }}
                   rows={Math.max(1, editing.text.split('\n').length + (editing.wFrac !== undefined ? Math.floor(editing.text.length * editing.fontSizeFrac * 0.62 / Math.max(editing.wFrac, 0.05)) : 0))}
@@ -1887,7 +1953,10 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
                     width: editing.wFrac !== undefined ? `${editing.wFrac * 100}%` : '40%',
                     fontSize: `${editing.fontSizeFrac * display.w}px`,
                     color: editing.color,
-                    fontFamily: cssFontStack(editing.fontFamily, editing.origFontName),
+                    fontFamily: cssFontStack(
+                      editing.fontFamily,
+                      canUseOriginalFont(editing) ? editing.origFontName : undefined,
+                    ),
                     fontWeight: editing.black ? 900 : editing.bold ? 700 : undefined,
                     fontStyle: editing.italic ? 'italic' : undefined,
                     minHeight: `${editing.fontSizeFrac * display.w * 1.4}px`,
@@ -1908,6 +1977,8 @@ export function PdfEditor({ file, mode, items, onChange, onDone, doneDisabled = 
         editingId={editingId}
         setSelectedId={setSelectedId}
         setEditingId={setEditingId}
+        onCloseEditing={closeTextEditor}
+        onPanelPointerDown={handlePanelPointerDown}
         updateItem={updateItem}
         removeItem={removeItem}
         reorderSelected={reorderSelected}

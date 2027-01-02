@@ -247,6 +247,63 @@ export function splitTextByCoverage(
   return runs;
 }
 
+/** Style snapshot for an edited text span — lets style-only edits (resizing,
+ * recoloring, switching family/weight/italic without changing text) still burn
+ * instead of being treated as a no-op, and drops the embedded-font override
+ * once the user picks a different family, weight, or slant. */
+export interface TextStyleSnapshot {
+  fontSizeFrac: number;
+  color: string;
+  fontFamily?: StandardFamily;
+  bold?: boolean;
+  italic?: boolean;
+  black?: boolean;
+  origFontSizeFrac?: number;
+  origColor?: string;
+  origFontFamily?: StandardFamily;
+  origBold?: boolean;
+  origItalic?: boolean;
+  origBlack?: boolean;
+}
+
+/** True when any visual text property differs from the edited span's initial
+ * snapshot (always false for brand-new text items that carry no snapshot). */
+export function hasTextStyleChange(item: TextStyleSnapshot): boolean {
+  if (
+    item.origFontSizeFrac !== undefined &&
+    Math.abs(item.fontSizeFrac - item.origFontSizeFrac) > 1e-6
+  ) {
+    return true;
+  }
+  if (
+    item.origColor !== undefined &&
+    item.color.toLowerCase() !== item.origColor.toLowerCase()
+  ) {
+    return true;
+  }
+  if ((item.fontFamily ?? 'sans-serif') !== (item.origFontFamily ?? 'sans-serif')) return true;
+  if (!!item.bold !== !!item.origBold) return true;
+  if (!!item.italic !== !!item.origItalic) return true;
+  if (!!item.black !== !!item.origBlack) return true;
+  return false;
+}
+
+/** True when an edited span should still use its embedded original PDF font:
+ * the original /BaseFont is known AND the user hasn't switched family, weight,
+ * or italic. Resizing or recoloring still keeps the exact original font;
+ * changing family/weight/slant switches to the requested font variant (an
+ * embedded single-face font program cannot be re-weighted or re-slanted). */
+export function canUseOriginalFont(
+  item: TextStyleSnapshot & { origFontName?: string },
+): boolean {
+  if (!item.origFontName) return false;
+  if ((item.fontFamily ?? 'sans-serif') !== (item.origFontFamily ?? 'sans-serif')) return false;
+  if (!!item.bold !== !!item.origBold) return false;
+  if (!!item.italic !== !!item.origItalic) return false;
+  if (!!item.black !== !!item.origBlack) return false;
+  return true;
+}
+
 /** Fetch the full font for `family` from Google Fonts (css2 API; OFL
  * families only — commercial fonts 404 → null). A plain UA keeps Google
  * serving .ttf URLs, which fontkit can embed (woff2 it cannot). Null on any
@@ -259,9 +316,9 @@ export function fetchFontOnline(
   italic?: boolean,
 ): Promise<Uint8Array | null> {
   const key = `${family}|${bold ? 'b' : ''}${italic ? 'i' : ''}`;
-  fetchedFonts.set(
-    key,
-    (async () => {
+  const hit = fetchedFonts.get(key);
+  if (hit) return hit;
+  const pending = (async () => {
       try {
         const axes: string[] = [];
         if (italic) axes.push('ital');
@@ -282,9 +339,9 @@ export function fetchFontOnline(
       } catch {
         return null;
       }
-    })(),
-  );
-  return fetchedFonts.get(key) as Promise<Uint8Array | null>;
+    })();
+  fetchedFonts.set(key, pending);
+  return pending;
 }
 
 /** The original font of an edited span, able to draw `text`: the font bytes

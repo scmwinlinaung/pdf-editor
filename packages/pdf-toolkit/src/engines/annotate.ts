@@ -3,7 +3,14 @@
 // they survive window resizes; burning maps fractions to PDF points.
 
 import { getPdfLib, loadPdf } from '../core/pdfLib';
-import { getFontFor, getOriginalFont, splitTextByCoverage, type StandardFamily } from '../core/fonts';
+import {
+  canUseOriginalFont,
+  getFontFor,
+  getOriginalFont,
+  hasTextStyleChange,
+  splitTextByCoverage,
+  type StandardFamily,
+} from '../core/fonts';
 import { fileToUint8Array } from '../core/files';
 import type { PDFFont } from '@cantoo/pdf-lib';
 import type { OutputFile, ToolContext } from '../types';
@@ -39,8 +46,18 @@ export interface EditorTextItem {
   /** /BaseFont of the span's original font (e.g. "WZZSSZ+CenturySchoolbook")
    * — the burn re-embeds the PDF's own font program (or fetches the family
    * online for chars missing from the subset) before falling back to the
-   * standard-14 approximation. */
+   * standard-14 approximation. Dropped automatically once the user changes
+   * fontFamily, bold, italic, or black. */
   origFontName?: string;
+  /** initial visual properties of the edited span — lets style-only edits
+   * (size, color, family, weight, italic without changing text) still burn
+   * instead of being skipped as a no-op */
+  origFontSizeFrac?: number;
+  origColor?: string;
+  origFontFamily?: StandardFamily;
+  origBold?: boolean;
+  origItalic?: boolean;
+  origBlack?: boolean;
 }
 
 /** Greedy word-wrap to fit `maxWidth` pt. */
@@ -295,14 +312,18 @@ export async function annotatePdf({ files, options, report, signal }: ToolContex
       const yTopPt = item.yFrac * pageH;
 
       if (item.type === 'text') {
-        // span edit closed without a text change — the white box + redraw
-        // would only degrade the original (exact font/metrics); skip so the
-        // untouched glyphs stay
-        if (item.origText !== undefined && item.text === item.origText) continue;
+        // span edit closed with neither text nor style changes — the white box
+        // + redraw would only degrade the original (exact font/metrics); skip
+        // so the untouched glyphs stay
+        if (item.origText !== undefined && item.text === item.origText && !hasTextStyleChange(item)) {
+          continue;
+        }
         const fontSizePt = item.fontSizeFrac * pageW;
-        // tier 1: the PDF's own font (identical look) …
+        // tier 1: the PDF's own font (identical look) while family/weight/slant
+        // still match the original span — resizing or recoloring preserves it,
+        // while switching family/weight/italic uses the chosen variant instead
         const original =
-          item.origFontName
+          canUseOriginalFont(item) && item.origFontName
             ? await getOriginalFont(doc, item.origFontName, item.text, item.bold, item.italic)
             : null;
         // … tier 2/3: the standard-14 / Noto approximation

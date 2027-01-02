@@ -8,6 +8,7 @@ import {
   Eraser,
   FlipHorizontal,
   FlipVertical,
+  Italic,
   Pencil,
   RotateCcw,
   RotateCw,
@@ -16,6 +17,7 @@ import {
 } from 'lucide-react';
 import type { EditorItem } from '@/lib/tools/annotate';
 import type { ImageSpan } from '@/lib/tools/imageSpans';
+import { canUseOriginalFont, fontFamilyFromName } from '@/lib/pdf/fonts';
 import type { EditorTool } from '../toolbar/EditorToolbar';
 import { loadSavedStamps } from '../StampPad';
 import { Button, Range, TextInput } from '@/components/ui';
@@ -44,6 +46,8 @@ interface ItemPanelsProps {
   editingId: string | null;
   setSelectedId: (id: string | null) => void;
   setEditingId: (id: string) => void;
+  onCloseEditing?: () => void;
+  onPanelPointerDown?: () => void;
   updateItem: (id: string, patch: Partial<EditorItem>) => void;
   removeItem: (id: string) => void;
   reorderSelected: (dir: 'front' | 'back') => void;
@@ -70,6 +74,8 @@ export function ItemPanels({
   editingId,
   setSelectedId,
   setEditingId,
+  onCloseEditing,
+  onPanelPointerDown,
   updateItem,
   removeItem,
   reorderSelected,
@@ -102,17 +108,39 @@ export function ItemPanels({
   // z-60: the consent banner (z-50) must not block panel controls.
   // Phones (`inline` variant) render IN the toolbar flow instead — a bottom
   // card covered the item just placed (signatures sat dead center).
+  const origActive =
+    selected?.type === 'text' ? canUseOriginalFont(selected) : false;
+  const origLabel =
+    selected?.type === 'text' && selected.origFontName
+      ? fontFamilyFromName(selected.origFontName)
+      : null;
+  const activeFamily = selected?.type === 'text' ? (selected.fontFamily ?? 'sans-serif') : 'sans-serif';
+  const isCustomColor =
+    selected?.type === 'text' &&
+    !TEXT_COLORS.some((c) => c.toLowerCase() === selected.color.toLowerCase());
+
   const panel = (
-    <div className="pointer-events-auto max-h-[68vh] w-full max-w-sm overflow-y-auto overscroll-contain rounded-2xl bg-white shadow-2xl">
-        {/* Selected text item editor */}
-      {selected?.type === 'text' && editingId !== selected.id && (
+    <div
+      data-text-options-panel="true"
+      onPointerDown={() => onPanelPointerDown?.()}
+      className="pointer-events-auto max-h-[68vh] w-full max-w-sm overflow-y-auto overscroll-contain rounded-2xl bg-white shadow-2xl"
+    >
+        {/* Selected text item editor — stays open during inline editing so the
+            user can adjust font family, size, weight, italic, and color live */}
+      {selected?.type === 'text' && (
         <div className="rounded-2xl border border-brand-200 bg-brand-50/50 p-4">
-          <div className="mb-2 flex items-center justify-between">
+          <div className="mb-2 flex items-center justify-between gap-2">
             <p className="text-sm font-bold text-slate-700">Text options</p>
-            <div className="flex gap-2">
-              <Button size="md" variant="ghost" onClick={() => setEditingId(selected.id)}>
-                Edit inline
-              </Button>
+            <div className="flex gap-1.5">
+              {editingId === selected.id && onCloseEditing ? (
+                <Button size="md" variant="secondary" onClick={onCloseEditing}>
+                  Finish editing
+                </Button>
+              ) : (
+                <Button size="md" variant="ghost" onClick={() => setEditingId(selected.id)}>
+                  Edit inline
+                </Button>
+              )}
               <Button size="md" variant="ghost" onClick={() => removeItem(selected.id)}>
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
                 Remove
@@ -123,12 +151,69 @@ export function ItemPanels({
             </div>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-medium text-slate-500">Font</p>
+                {origActive && origLabel && (
+                  <span className="truncate text-[11px] font-medium text-brand-700" title={`Preserving original font: ${origLabel}`}>
+                    Original: {origLabel}
+                  </span>
+                )}
+              </div>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {selected.origFontName && (
+                  <button
+                    type="button"
+                    aria-pressed={origActive}
+                    onClick={() =>
+                      updateItem(selected.id, {
+                        fontFamily: selected.origFontFamily,
+                        bold: selected.origBold,
+                        italic: selected.origItalic,
+                        black: selected.origBlack,
+                      })
+                    }
+                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold ring-1 ring-inset transition-colors ${
+                      origActive
+                        ? 'bg-brand-600 text-white ring-brand-600'
+                        : 'bg-white text-slate-600 ring-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    Original
+                  </button>
+                )}
+                {(
+                  [
+                    { id: 'sans-serif', label: 'Sans', sample: 'font-sans' },
+                    { id: 'serif', label: 'Serif', sample: 'font-serif' },
+                    { id: 'monospace', label: 'Mono', sample: 'font-mono' },
+                  ] as const
+                ).map((f) => {
+                  const active = !origActive && activeFamily === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => updateItem(selected.id, { fontFamily: f.id })}
+                      className={`${f.sample} rounded-lg px-2.5 py-1 text-xs font-semibold ring-1 ring-inset transition-colors ${
+                        active
+                          ? 'bg-brand-600 text-white ring-brand-600'
+                          : 'bg-white text-slate-600 ring-slate-300 hover:bg-slate-50'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
             <div>
               <p className="text-xs font-medium text-slate-500">Size ({Math.round(selected.fontSizeFrac * 1000) / 10}% of width)</p>
               <Range
                 min={0.008}
-                max={0.09}
-                step={0.002}
+                max={0.12}
+                step={0.001}
                 value={selected.fontSizeFrac}
                 onChange={(e) => updateItem(selected.id, { fontSizeFrac: Number(e.target.value) })}
                 aria-label="Text size"
@@ -136,24 +221,61 @@ export function ItemPanels({
             </div>
             <div>
               <p className="text-xs font-medium text-slate-500">Color</p>
-              <div className="mt-1.5 flex gap-2">
+              <div className="mt-1.5 flex items-center gap-2">
                 {TEXT_COLORS.map((c) => (
                   <button
                     key={c}
                     type="button"
                     aria-label={`Text color ${c}`}
-                    aria-pressed={selected.color === c}
+                    aria-pressed={selected.color.toLowerCase() === c.toLowerCase()}
                     onClick={() => updateItem(selected.id, { color: c })}
-                    className={`h-7 w-7 rounded-full ring-2 ring-offset-2 transition-all ${selected.color === c ? 'ring-brand-600' : 'ring-transparent'}`}
+                    className={`h-7 w-7 rounded-full ring-2 ring-offset-2 transition-all ${
+                      selected.color.toLowerCase() === c.toLowerCase() ? 'ring-brand-600' : 'ring-transparent'
+                    }`}
                     style={{ backgroundColor: c }}
                   />
                 ))}
+                <label
+                  title="Custom text color"
+                  aria-label="Custom text color"
+                  className={`relative flex h-7 w-7 cursor-pointer items-center justify-center rounded-full ring-2 ring-offset-2 transition-all ${
+                    isCustomColor ? 'ring-brand-600' : 'ring-slate-300'
+                  }`}
+                  style={{
+                    background: isCustomColor
+                      ? selected.color
+                      : 'conic-gradient(#ef4444, #f59e0b, #10b981, #3b82f6, #8b5cf6, #ec4899, #ef4444)',
+                  }}
+                >
+                  <input
+                    type="color"
+                    aria-label="Custom text color"
+                    value={selected.color}
+                    onChange={(e) => updateItem(selected.id, { color: e.target.value })}
+                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  />
+                </label>
               </div>
             </div>
             <div className="sm:col-span-2">
-              <p className="text-xs font-medium text-slate-500">
-                Weight ({TEXT_WEIGHTS[selectedWeightIdx].label})
-              </p>
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-medium text-slate-500">
+                  Weight ({TEXT_WEIGHTS[selectedWeightIdx].label})
+                </p>
+                <button
+                  type="button"
+                  aria-pressed={!!selected.italic}
+                  onClick={() => updateItem(selected.id, { italic: !selected.italic })}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold ring-1 ring-inset transition-colors ${
+                    selected.italic
+                      ? 'bg-brand-600 text-white ring-brand-600'
+                      : 'bg-white text-slate-600 ring-slate-300 hover:bg-slate-50'
+                  }`}
+                >
+                  <Italic className="h-3.5 w-3.5" aria-hidden="true" />
+                  Italic
+                </button>
+              </div>
               <Range
                 min={1}
                 max={TEXT_WEIGHTS.length}

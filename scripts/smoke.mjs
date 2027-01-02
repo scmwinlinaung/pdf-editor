@@ -2766,11 +2766,55 @@ globalThis.fetch = realFetch;
   check('spanFamily: Century Gothic stays sans despite "Century"', spanFamily('sans-serif', 'CenturyGothic') === 'sans-serif');
   check('spanFamily: JetBrainsMono / Consolas → monospace', spanFamily('sans-serif', 'JetBrainsMono-Regular') === 'monospace' && spanFamily('sans-serif', 'Consolas') === 'monospace');
 
-  const { fontFamilyFromName, getOriginalFont, cssFontStack } = await import('../packages/pdf-toolkit/src/core/fonts.ts');
+  const { fontFamilyFromName, getOriginalFont, cssFontStack, hasTextStyleChange, canUseOriginalFont } = await import('../packages/pdf-toolkit/src/core/fonts.ts');
   check('fontFamilyFromName: subset tag + style suffix stripped', fontFamilyFromName('WZZSSZ+CenturySchoolbook-Bold') === 'Century Schoolbook');
   check('fontFamilyFromName: camelCase split', fontFamilyFromName('PTSerif') === 'PT Serif');
   check('fontFamilyFromName: null-safe', fontFamilyFromName(undefined) === null);
   check('cssFontStack: orig family prepended for the overlay', (cssFontStack('serif', 'WZZSSZ+CenturySchoolbook') ?? '').startsWith("'Century Schoolbook'"));
+
+  // style snapshot + original-font gating (preserving untouched properties vs
+  // letting the user explicitly switch family / weight / italic / size / color)
+  {
+    const base = {
+      fontSizeFrac: 0.02,
+      color: '#111827',
+      fontFamily: 'serif',
+      bold: false,
+      italic: false,
+      black: false,
+      origFontName: 'WZZSSZ+CenturySchoolbook',
+      origFontSizeFrac: 0.02,
+      origColor: '#111827',
+      origFontFamily: 'serif',
+      origBold: false,
+      origItalic: false,
+      origBlack: false,
+    };
+    check('hasTextStyleChange: untouched snapshot → false', hasTextStyleChange(base) === false);
+    check('hasTextStyleChange: brand-new item (no orig*) → false', hasTextStyleChange({ fontSizeFrac: 0.02, color: '#111827' }) === false);
+    check('hasTextStyleChange: size-only change → true', hasTextStyleChange({ ...base, fontSizeFrac: 0.03 }) === true);
+    check('hasTextStyleChange: color-only change → true', hasTextStyleChange({ ...base, color: '#dc2626' }) === true);
+    check('hasTextStyleChange: family change → true', hasTextStyleChange({ ...base, fontFamily: 'sans-serif' }) === true);
+    check('hasTextStyleChange: bold/italic/black change → true',
+      hasTextStyleChange({ ...base, bold: true }) &&
+      hasTextStyleChange({ ...base, italic: true }) &&
+      hasTextStyleChange({ ...base, bold: true, black: true }));
+
+    check('canUseOriginalFont: untouched edited span → true', canUseOriginalFont(base) === true);
+    check('canUseOriginalFont: size-only or color-only edit STILL keeps original font',
+      canUseOriginalFont({ ...base, fontSizeFrac: 0.035 }) === true &&
+      canUseOriginalFont({ ...base, color: '#dc2626' }) === true);
+    check('canUseOriginalFont: family switch drops original override', canUseOriginalFont({ ...base, fontFamily: 'sans-serif' }) === false);
+    check('canUseOriginalFont: weight/italic switch drops original override',
+      canUseOriginalFont({ ...base, bold: true }) === false &&
+      canUseOriginalFont({ ...base, italic: true }) === false &&
+      canUseOriginalFont({ ...base, bold: true, black: true }) === false);
+    check('canUseOriginalFont: bold span stays original until un-bolded',
+      canUseOriginalFont({ ...base, bold: true, origBold: true }) === true &&
+      canUseOriginalFont({ ...base, bold: false, origBold: true }) === false);
+    check('canUseOriginalFont: new text box (no origFontName) → false',
+      canUseOriginalFont({ fontSizeFrac: 0.02, color: '#111827' }) === false);
+  }
 
   // burn behavior: embed a real TTF as the "original" font, then edit a span
   const { getPdfLib } = await import('../packages/pdf-toolkit/src/core/pdfLib.ts');
@@ -2822,12 +2866,14 @@ globalThis.fetch = realFetch;
       return names;
     };
     const origCount = (await fontNames(bytes)).length;
-    const mk = (text) => ({
+    const mk = (text, extra = {}) => ({
       id: 't1', type: 'text', pageIndex: 0,
       xFrac: 50 / 595.28, yFrac: 1 - 700 / 841.89 - 0.02,
       text, fontSizeFrac: 14 / 595.28, color: '#000000',
       origText: 'Body line of text', origFontName: baseFont,
+      origFontSizeFrac: 14 / 595.28, origColor: '#000000',
       backgroundColor: '#ffffff',
+      ...extra,
     });
     const unchanged = await burn([mk('Body line of text')]);
     check('orig font: unchanged span edit burns NOTHING (no fonts added)', (await fontNames(unchanged)).length === origCount, `${(await fontNames(unchanged)).length} vs ${origCount}`);
@@ -2837,6 +2883,31 @@ globalThis.fetch = realFetch;
     // signal: a NEW NotoSans copy beside the original
     check('orig font: changed span re-embeds the PDF font (BaseFont kept)', changedNames.length > origCount
       && changedNames.filter((n) => n.includes('NotoSans-Regular')).length > changedNames.filter((n) => n.includes('Helvetica')).length, JSON.stringify(changedNames));
+
+    // style-only edit (same text, bigger font / red color) MUST burn and STILL
+    // keep the original embedded font
+    const styleOnly = await burn([mk('Body line of text', { fontSizeFrac: 20 / 595.28, color: '#dc2626' })]);
+    const styleOnlyNames = await fontNames(styleOnly);
+    check('orig font: style-only size/color edit burns AND keeps original embedded font',
+      styleOnlyNames.length > origCount && styleOnlyNames.some((n) => n.includes('NotoSans-Regular')) && !styleOnlyNames.some((n) => n.includes('Helvetica')),
+      JSON.stringify(styleOnlyNames));
+
+    // explicit family/weight/italic override MUST switch away from the original
+    // embedded font to the user's chosen font variant (Helvetica-Bold / Times-BoldItalic)
+    const origNotoCount = (await fontNames(bytes)).filter((n) => n.includes('NotoSans-Regular')).length;
+    const switchedBold = await burn([mk('Body line of text', { fontFamily: 'serif', bold: true, italic: true })]);
+    const switchedBoldNames = await fontNames(switchedBold);
+    check('orig font: explicit bold+italic override switches to Times-BoldItalic instead of forcing original font',
+      switchedBoldNames.some((n) => n.includes('Times-BoldItalic'))
+      && switchedBoldNames.filter((n) => n.includes('NotoSans-Regular')).length === origNotoCount,
+      JSON.stringify(switchedBoldNames));
+
+    const switchedSans = await burn([mk('Body line EDITED', { fontFamily: 'sans-serif', bold: true })]);
+    const switchedSansNames = await fontNames(switchedSans);
+    check('orig font: explicit family switch (sans + bold) embeds Helvetica-Bold without duplicating original font',
+      switchedSansNames.some((n) => n.includes('Helvetica-Bold'))
+      && switchedSansNames.filter((n) => n.includes('NotoSans-Regular')).length === origNotoCount,
+      JSON.stringify(switchedSansNames));
 
     const { fontCoversText, splitTextByCoverage } = await import('../packages/pdf-toolkit/src/core/fonts.ts');
   {
